@@ -13,7 +13,6 @@ import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import StartupLayout from './Layouts/Startup';
-import MarketplaceRoute from './Marketplace';
 import { codeSetupRoute } from './CodeSetup';
 import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
@@ -30,21 +29,6 @@ const AuthLayout = () => (
     </WithRum>
   </AuthContextProvider>
 );
-
-const loadInlinePromptsView = () =>
-  importWithRecovery(() => import('~/components/Prompts/layouts/InlinePromptsView')).then((m) => ({
-    Component: m.default,
-  }));
-
-const loadSkillsView = () =>
-  importWithRecovery(() => import('~/components/Skills/layouts/SkillsView')).then((m) => ({
-    Component: m.default,
-  }));
-
-const loadInsightsView = () =>
-  importWithRecovery(() => import('~/components/Insights')).then((m) => ({
-    Component: m.default,
-  }));
 
 const loadAdminUsersView = () =>
   import('~/components/AdminUsers').then((m) => ({
@@ -153,41 +137,8 @@ export const router = createBrowserRouter(
                   element: <Search />,
                 },
                 {
-                  path: 'prompts',
-                  element: <Navigate to="/c/new" replace={true} />,
-                },
-                {
-                  /** Prompts are created from a dialog, so there is no "new" page to land on */
-                  path: 'prompts/new',
-                  element: <Navigate to="/c/new" replace={true} />,
-                },
-                {
-                  path: 'prompts/:promptId',
-                  lazy: loadInlinePromptsView,
-                },
-                {
-                  path: 'skills',
-                  lazy: loadSkillsView,
-                },
-                {
-                  path: 'insights',
-                  lazy: loadInsightsView,
-                },
-                {
                   path: 'users',
                   lazy: loadAdminUsersView,
-                },
-                {
-                  path: 'skills/new',
-                  lazy: loadSkillsView,
-                },
-                {
-                  path: 'skills/:skillId',
-                  lazy: loadSkillsView,
-                },
-                {
-                  path: 'skills/:skillId/edit',
-                  lazy: loadSkillsView,
                 },
                 {
                   path: 'projects',
@@ -196,14 +147,6 @@ export const router = createBrowserRouter(
                 {
                   path: 'projects/:projectId',
                   lazy: loadProjectWorkspace,
-                },
-                {
-                  path: 'agents',
-                  element: <MarketplaceRoute />,
-                },
-                {
-                  path: 'agents/:category',
-                  element: <MarketplaceRoute />,
                 },
               ],
             },

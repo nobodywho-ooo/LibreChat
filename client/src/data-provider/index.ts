@@ -4,7 +4,6 @@ export * from './Endpoints';
 export * from './Skills';
 export * from './Files';
 export * from './Langfuse';
-export * from './Insights';
 export * from './AdminUsers';
 /* Memories */
 export * from './Memories';

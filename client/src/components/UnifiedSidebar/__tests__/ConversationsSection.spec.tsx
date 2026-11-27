@@ -103,7 +103,7 @@ jest.mock('~/data-provider', () => ({
     return mockConversationsResult;
   },
   usePinnedConversationsQuery: () => mockPinnedResult,
-  /** The section reads the same projects ProjectsSection does, to tell an empty
+  /** The section reads the same projects the Projects page does, to tell an empty
    *  unassigned list from an empty account; these specs carry no projects. */
   useProjectsInfiniteQuery: () => mockUseProjectsInfiniteQuery(),
   useTitleGeneration: () => mockUseTitleGeneration(),
@@ -152,11 +152,6 @@ jest.mock('~/components/Conversations', () => {
   });
   return { __esModule: true, Conversations: ConversationsStub };
 });
-
-jest.mock('~/components/Conversations/ProjectsSection', () => ({
-  __esModule: true,
-  default: () => <div data-testid="projects-stub" />,
-}));
 
 jest.mock('~/components/Conversations/PinnedSection', () => {
   const { memo } = jest.requireActual('react');
@@ -245,17 +240,13 @@ const renderSection = (searchQuery = '') =>
   );
 
 describe('ConversationsSection section order', () => {
-  it('renders Pinned between Projects and Chats', async () => {
+  it('renders Pinned before Chats', async () => {
     const { getByTestId } = renderSection();
     await settleRenders();
 
-    const projects = getByTestId('projects-stub');
     const pinned = getByTestId('pinned-stub');
     const chats = getByTestId('conversations-stub');
 
-    expect(
-      projects.compareDocumentPosition(pinned) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     expect(pinned.compareDocumentPosition(chats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
@@ -449,7 +440,7 @@ describe('ConversationsSection search refetch', () => {
         });
       });
 
-      expect(screen.getByTestId('projects-stub')).toBeInTheDocument();
+      expect(screen.getByTestId('pinned-stub')).toBeInTheDocument();
       expect(screen.queryByText('Old search match')).not.toBeInTheDocument();
       expect(screen.getByTestId('search-spinner')).toBeInTheDocument();
     } finally {

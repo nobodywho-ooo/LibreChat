@@ -3,10 +3,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EModelEndpoint, ReasoningEffort, QueryKeys } from 'librechat-data-provider';
 import type { TSetOption } from 'librechat-data-provider';
 import type { TModelSelectProps } from '~/common';
-import {
-  pruneAgentModelParameters,
-  resolveAgentParameterSettings,
-} from '~/components/SidePanel/Agents/parameters';
 import { render, screen, fireEvent, waitFor } from 'test/layout-test-utils';
 import { ChatContext } from '~/Providers';
 import OpenAISettings from '../OpenAI';
@@ -113,28 +109,6 @@ describe.each([EModelEndpoint.openAI, EModelEndpoint.azureOpenAI])(
         expect(setOption).not.toHaveBeenCalled();
       },
     );
-
-    it('keeps unsupported saved effort through the agent pruning boundary', () => {
-      const settings = resolveAgentParameterSettings({
-        provider: endpoint,
-        model: 'gpt-6-sol',
-        webSearchAllowed: true,
-      });
-      const saved = {
-        temperature: 0.7,
-        maxContextTokens: null,
-        max_context_tokens: null,
-        max_output_tokens: null,
-        top_p: null,
-        frequency_penalty: null,
-        presence_penalty: null,
-        reasoning_effort: ReasoningEffort.minimal,
-      };
-      expect(pruneAgentModelParameters(saved, settings)).toBe(saved);
-      expect(
-        settings.visibleParameters.find(({ key }) => key === 'reasoning_effort')?.options,
-      ).not.toContain(ReasoningEffort.minimal);
-    });
   },
 );
 

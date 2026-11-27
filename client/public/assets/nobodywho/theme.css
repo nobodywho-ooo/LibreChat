@@ -1,0 +1,144 @@
+/* nobodywho brand theme, aligned with the NobodyWho Design System
+ * (claude.ai/design, "VISUAL FOUNDATIONS" + "ICONOGRAPHY"). Light uses the
+ * white/paper tones with rust accents; dark uses the ink tone (#141011) with
+ * amber accents - no garnet reds in dark mode.
+ *
+ * Colour tokens only map through the shared adapter.css. The "Brand
+ * primitives" block at the end holds brand-wide shape rules (radius, shadows,
+ * icon stroke) that are specific to this brand, so they live here rather than
+ * in the shared adapter. *
+ * Colour tokens are space-separated RGB triplets ("248 245 240"), not hex:
+ * LibreChat v0.8.8 renders themed colours as rgb(var(--x) / <alpha>). Translucent
+ * values from the design are pre-blended onto that mode's background.
+ */
+
+@font-face {
+  font-family: 'Inter Tight';
+  src: url('InterTight-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('IBMPlexMono-400-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('IBMPlexMono-500-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
+/* Light: t-white (#f8f5f0) ground, t-paper (#e9e2d8) sidebar, rust accents. */
+html:root {
+  --brand-font: 'Inter Tight', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --brand-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* "Radius is 0 everywhere", "Shadows: none" (LibreChat v0.8.8 theme vars). */
+  --brand-radius-control: 0;
+  --brand-radius-round: 0;
+  --brand-radius-surface: 0;
+  --brand-radius-large: 0;
+  --brand-elevation: none;
+
+  --brand-bg: 248 245 240;
+  --brand-bg-sunken: 248 245 240;
+  --brand-sidebar: 233 226 216;
+  --brand-surface: 233 226 216;
+  --brand-surface-alt: 233 226 216;
+  --brand-surface-raised: 248 245 240;    /* form fields: "transparent fill" */
+  /* Hover/active must be solid: LibreChat stacks them (a selected sidebar row
+   * and its title area), and translucent tints would compound into two shades.
+   * These are ink at 6% / 10% pre-blended onto paper. */
+  --brand-hover: 221 214 204;
+  --brand-active: 213 205 197;
+
+  --brand-text: 28 20 22;
+  --brand-text-muted: 112 106 105;
+  --brand-text-subtle: 138 132 131;
+
+  --brand-border: 204 200 196;
+  --brand-border-medium: 182 178 175;
+  --brand-border-strong: 164 160 157;
+
+  --brand-accent: 201 80 31;          /* rust: accent on light tones */
+  --brand-accent-hover: 184 67 26;
+  --brand-on-accent: 248 245 240;
+  --brand-action: 184 67 26;          /* rust-deep: keeps button text readable */
+  --brand-action-hover: 201 80 31;
+  --brand-on-action: 248 245 240;
+  --brand-ring: 201 80 31;
+
+  --brand-link: 184 67 26;
+
+  --brand-code-keyword: 184 67 26;
+  --brand-code-builtin: 180 70 24;
+  --brand-code-string: 114 40 26;
+  --brand-code-number: 78 20 17;
+  --brand-code-title: 28 20 22;
+  --brand-code-comment: 112 106 105;
+}
+
+/* Dark: t-ink (#141011) ground, cream ink, amber accents. */
+html.dark {
+  --brand-bg: 20 16 17;
+  --brand-bg-sunken: 20 16 17;
+  --brand-sidebar: 28 20 22;
+  --brand-surface: 28 20 22;
+  --brand-surface-alt: 34 24 26;
+  --brand-surface-raised: 20 16 17;
+  --brand-hover: 45 37 39;   /* cream at 8% / 14% on #1c1416 */
+  --brand-active: 58 50 51;
+
+  --brand-text: 244 237 230;
+  --brand-text-muted: 168 162 158;
+  --brand-text-subtle: 132 126 124;
+
+  --brand-border: 56 51 51;
+  --brand-border-medium: 92 87 85;
+  --brand-border-strong: 132 126 124;
+
+  --brand-accent: 242 160 46;          /* amber: accent on dark tones */
+  --brand-accent-hover: 236 154 44;
+  --brand-on-accent: 20 16 17;
+  --brand-action: 242 160 46;
+  --brand-action-hover: 236 154 44;
+  --brand-on-action: 20 16 17;
+  --brand-ring: 242 160 46;
+
+  --brand-link: 242 160 46;
+
+  --brand-code-keyword: 242 160 46;
+  --brand-code-builtin: 226 116 38;
+  --brand-code-string: 226 116 38;
+  --brand-code-number: 236 154 44;
+  --brand-code-title: 244 237 230;
+  --brand-code-comment: 132 126 124;
+}
+
+/* --- Brand primitives ----------------------------------------------------
+ * "Radius is 0 everywhere." "Shadows: none, inner or outer."
+ * "Lucide at a 1.5px stroke in currentColor." */
+
+*, *::before, *::after {
+  border-radius: 0 !important;
+}
+/* Exception: user avatars stay round, so they sit well next to the round
+ * assistant face in a conversation. */
+img[alt$='avatar'] {
+  border-radius: 9999px !important;
+}
+/* Includes pseudo-elements: e.g. .shadow-stroke draws the icon outline as an
+ * inset shadow on ::after. */
+[class*='shadow']:not(.webkit-dark-styles),
+[class*='shadow']::before,
+[class*='shadow']::after {
+  box-shadow: none !important;
+}
+svg.lucide {
+  stroke-width: 1.5;
+}

@@ -3,15 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <base href="/" />
-    <meta name="theme-color" content="#171717" />
+    <meta name="theme-color" content="#f8f5f0" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta
-      name="description"
-      content="LibreChat - An open source chat application with support for multiple AI models"
-    />
-    <title>LibreChat</title>
+    <meta name="description" content="nobodywho - private, local AI chat" />
+    <title>nobodywho</title>
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon-180x180.png" />
@@ -111,7 +108,7 @@
           /* `system`, and anything unset or unrecognised, which ThemeProvider also
            * resolves as `system`. The OS decides the scheme and the contrast, and
            * a contrast request moves the dark canvas to pure black, so keying off
-           * the scheme alone would flash #0d0d0d behind the black palette.
+           * the scheme alone would flash #141011 behind the black palette.
            * The three contrast queries mirror ThemeProvider's `CONTRAST_QUERIES`:
            * a Windows Contrast Theme reports `forced-colors: active` with
            * `prefers-contrast: custom`, never `more`. */
@@ -124,7 +121,7 @@
             return window.matchMedia(query).matches;
           });
         }
-        let backgroundColor = dark ? (contrast ? '#000000' : '#0d0d0d') : '#ffffff';
+        let backgroundColor = dark ? (contrast ? '#000000' : '#141011') : '#f8f5f0';
         const root = document.documentElement;
         root.classList.add(dark ? 'dark' : 'light');
 
@@ -413,6 +410,17 @@
     <script defer type="module" src="/src/main.jsx"></script>
   </head>
   <body>
+    <!-- brand -->
+    <link rel="stylesheet" href="assets/nobodywho/adapter.css" />
+    <link rel="stylesheet" href="assets/nobodywho/theme.css" />
+    <script>
+      try {
+        if (localStorage.getItem('showThinking') === null) {
+          localStorage.setItem('showThinking', 'false');
+        }
+      } catch (e) {}
+    </script>
+    <!-- /brand -->
     <div id="root">
       <div id="loading-container"></div>
     </div>

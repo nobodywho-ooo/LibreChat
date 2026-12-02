@@ -1,0 +1,53 @@
+# Local dependencies for the Rust server: Postgres (app + Kratos databases),
+# Kratos and a mail catcher for Kratos' recovery/verification emails.
+#   docker compose -f server/compose.yml up -d
+name: librechat-server
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: librechat
+      POSTGRES_PASSWORD: librechat
+      POSTGRES_DB: librechat
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U librechat -d librechat"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kratos-migrate:
+    image: oryd/kratos:v1.3.1
+    command: migrate sql -e --yes
+    environment:
+      DSN: postgres://kratos:kratos@postgres:5432/kratos?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  kratos:
+    image: oryd/kratos:v1.3.1
+    command: serve -c /etc/config/kratos/kratos.yml --dev --watch-courier
+    environment:
+      DSN: postgres://kratos:kratos@postgres:5432/kratos?sslmode=disable
+    ports:
+      - "127.0.0.1:4433:4433" # public
+      - "127.0.0.1:4434:4434" # admin
+    volumes:
+      - ./docker/kratos:/etc/config/kratos:ro
+    depends_on:
+      kratos-migrate:
+        condition: service_completed_successfully
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:8025:8025" # web UI
+
+volumes:
+  postgres:

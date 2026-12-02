@@ -1,0 +1,57 @@
+# Development config. Step 1 (auth) fills in the self-service UI routes and
+# the methods we enable (TOTP, passkeys, OIDC); this is enough for Kratos to boot.
+version: v1.3.1
+
+serve:
+  public:
+    base_url: http://localhost:4433/
+  admin:
+    base_url: http://kratos:4434/
+
+selfservice:
+  default_browser_return_url: http://localhost:3090/
+  allowed_return_urls:
+    - http://localhost:3090
+  methods:
+    password:
+      enabled: true
+  flows:
+    error:
+      ui_url: http://localhost:3090/auth/error
+    login:
+      ui_url: http://localhost:3090/login
+    registration:
+      # Invite-only: accounts are created through the admin API.
+      enabled: false
+      ui_url: http://localhost:3090/register
+    settings:
+      ui_url: http://localhost:3090/settings
+    recovery:
+      enabled: true
+      use: code
+      ui_url: http://localhost:3090/forgot-password
+    verification:
+      enabled: true
+      use: code
+      ui_url: http://localhost:3090/verify
+
+identity:
+  default_schema_id: default
+  schemas:
+    - id: default
+      url: file:///etc/config/kratos/identity.schema.json
+
+secrets:
+  cookie:
+    - dev-cookie-secret-change-me-0123456789
+  cipher:
+    - dev-cipher-secret-32-chars-xxxxx
+
+courier:
+  smtp:
+    connection_uri: smtp://mailpit:1025/?disable_starttls=true
+    from_address: no-reply@localhost
+
+log:
+  level: info
+  format: text

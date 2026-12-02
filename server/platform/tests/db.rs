@@ -1,11 +1,14 @@
-use platform::{Db, ReadAccess};
+#![allow(clippy::unwrap_used)]
+
+use platform::Db;
+use shared::Actor;
 
 /// Every table attaches `touch_row()` as a BEFORE UPDATE trigger; it must bump
 /// `version` and `updated_at` without the application setting them.
 #[sqlx::test(migrations = "../migrations")]
 async fn touch_row_bumps_version_and_updated_at(pool: sqlx::PgPool) -> sqlx::Result<()> {
     let db = Db::from_pool(pool);
-    let mut tx = db.write().await?;
+    let mut tx = db.write(Actor::System).await?;
 
     sqlx::query(
         "CREATE TABLE things (
@@ -43,7 +46,7 @@ async fn touch_row_bumps_version_and_updated_at(pool: sqlx::PgPool) -> sqlx::Res
 #[sqlx::test(migrations = "../migrations")]
 async fn read_tx_rejects_writes(pool: sqlx::PgPool) -> sqlx::Result<()> {
     let db = Db::from_pool(pool);
-    let mut tx = db.read().await?;
+    let mut tx = db.read(Actor::System).await?;
     let result = sqlx::query("CREATE TABLE nope (id int)").execute(tx.conn()).await;
     assert!(result.is_err());
     Ok(())

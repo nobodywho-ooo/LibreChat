@@ -13,6 +13,7 @@ pub enum ConfigError {
 pub struct Config {
     pub database_url: String,
     pub bind_addr: SocketAddr,
+    /// Kratos public API as this server reaches it (whoami, proxied flows).
     pub kratos_public_url: String,
     pub db_max_connections: u32,
 }

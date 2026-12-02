@@ -22,6 +22,9 @@ pub enum ApiError {
     Conflict,
     #[error("not implemented")]
     NotImplemented,
+    /// A dependency we call (Kratos) is unreachable or answered unexpectedly.
+    #[error("upstream unavailable")]
+    BadGateway,
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -40,6 +43,7 @@ impl ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
+            Self::BadGateway => (StatusCode::BAD_GATEWAY, "upstream_unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }

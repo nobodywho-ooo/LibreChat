@@ -6,7 +6,7 @@ answer `501 {"code":"not_implemented"}`.
 
 ## Layout
 
-    platform/   Db, ReadTx/WriteTx, Committed<T>, ApiError, config, telemetry
+    platform/   Db, Tx, Committed<T>, ApiError, config, telemetry
     shared/     types several modules need (ids, Actor); no business logic
     modules/    one folder per bounded context: domain/, application/, infrastructure/
     app/        composition root; bins: api, worker, migrate
@@ -20,7 +20,8 @@ infrastructure → its application + domain, shared, platform. app → infrastru
 - Handlers open `db.read()` / `db.write()`, build repositories on the
   transaction, call the use case and return `tx.commit(value)`. Dropping a
   transaction rolls it back.
-- Repositories that write take `impl WriteAccess`; read-only ones take `impl ReadAccess`.
+- One repository port per aggregate, constructed on a `Tx`. `db.read()` opens it
+  READ ONLY, so Postgres rejects writes made through it.
 - Every table has `created_at`, `updated_at`, `version` and attaches the
   `touch_row()` trigger from the first migration:
 

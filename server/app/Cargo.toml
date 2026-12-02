@@ -19,6 +19,8 @@ path = "src/bin/migrate.rs"
 
 [dependencies]
 platform.workspace = true
+shared.workspace = true
+user-management-infrastructure = { path = "../modules/user-management/infrastructure" }
 
 anyhow.workspace = true
 axum.workspace = true

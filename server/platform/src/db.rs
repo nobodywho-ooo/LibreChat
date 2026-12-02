@@ -5,6 +5,7 @@
 //! transaction without committing rolls it back.
 
 use axum::response::{IntoResponse, Response};
+use shared::Actor;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -29,14 +30,17 @@ impl Db {
     }
 
     /// Opens a `READ ONLY` transaction; Postgres rejects any write made through it.
-    pub async fn read(&self) -> Result<ReadTx, sqlx::Error> {
+    pub async fn read(&self, actor: Actor) -> Result<Tx, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION READ ONLY").execute(&mut *tx).await?;
-        Ok(ReadTx(tx))
+        Ok(Tx { actor, tx })
     }
 
-    pub async fn write(&self) -> Result<WriteTx, sqlx::Error> {
-        Ok(WriteTx(self.pool.begin().await?))
+    pub async fn write(&self, actor: Actor) -> Result<Tx, sqlx::Error> {
+        Ok(Tx {
+            actor,
+            tx: self.pool.begin().await?,
+        })
     }
 
     pub async fn migrate(&self, migrator: &Migrator) -> Result<(), MigrateError> {
@@ -44,42 +48,23 @@ impl Db {
     }
 }
 
-/// Connection access for queries that only read. Implemented by both transaction kinds.
-pub trait ReadAccess: Send {
-    fn conn(&mut self) -> &mut PgConnection;
+/// A unit of work: an open transaction and the actor it runs on behalf of.
+pub struct Tx {
+    actor: Actor,
+    tx: Transaction<'static, Postgres>,
 }
 
-/// Marker for transactions that may write and enqueue jobs. Only `WriteTx` implements it.
-pub trait WriteAccess: ReadAccess {}
-
-pub struct ReadTx(Transaction<'static, Postgres>);
-
-pub struct WriteTx(Transaction<'static, Postgres>);
-
-impl ReadAccess for ReadTx {
-    fn conn(&mut self) -> &mut PgConnection {
-        &mut self.0
+impl Tx {
+    pub fn actor(&self) -> &Actor {
+        &self.actor
     }
-}
 
-impl ReadAccess for WriteTx {
-    fn conn(&mut self) -> &mut PgConnection {
-        &mut self.0
+    pub fn conn(&mut self) -> &mut PgConnection {
+        &mut self.tx
     }
-}
 
-impl WriteAccess for WriteTx {}
-
-impl ReadTx {
     pub async fn commit<T>(self, value: T) -> Result<Committed<T>, sqlx::Error> {
-        self.0.commit().await?;
-        Ok(Committed(value))
-    }
-}
-
-impl WriteTx {
-    pub async fn commit<T>(self, value: T) -> Result<Committed<T>, sqlx::Error> {
-        self.0.commit().await?;
+        self.tx.commit().await?;
         Ok(Committed(value))
     }
 }

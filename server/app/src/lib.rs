@@ -5,7 +5,9 @@ use axum::Router;
 use axum::extract::{FromRef, State};
 use axum::http::{HeaderName, Request};
 use axum::routing::get;
-use platform::{ApiError, Committed, Db, ReadAccess};
+use platform::kratos::{self, Identity};
+use platform::{ApiError, Authenticator, Committed, Db, KratosClient};
+use shared::Actor;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
 
@@ -16,6 +18,7 @@ const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
+    pub kratos: KratosClient,
 }
 
 impl FromRef<AppState> for Db {
@@ -24,10 +27,29 @@ impl FromRef<AppState> for Db {
     }
 }
 
+impl FromRef<AppState> for KratosClient {
+    fn from_ref(state: &AppState) -> Self {
+        state.kratos.clone()
+    }
+}
+
+impl Authenticator for AppState {
+    fn kratos(&self) -> &KratosClient {
+        &self.kratos
+    }
+
+    async fn resolve_actor(&self, identity: &Identity) -> Result<Committed<Actor>, ApiError> {
+        user_management_infrastructure::resolve_actor(&self.db, identity).await
+    }
+}
+
 pub fn router(state: AppState) -> Router {
     // Module routers merge here as they are ported. Anything else under /api is
     // not ported yet and answers 501 so the frontend shows what is missing.
-    let api = Router::new().fallback(not_implemented);
+    let api = Router::new()
+        .merge(user_management_infrastructure::router())
+        .nest("/identity", kratos::proxy::router())
+        .fallback(not_implemented);
 
     Router::new()
         .route("/health", get(health))
@@ -51,7 +73,7 @@ async fn health() -> &'static str {
 }
 
 async fn ready(State(db): State<Db>) -> Result<Committed<&'static str>, ApiError> {
-    let mut tx = db.read().await?;
+    let mut tx = db.read(Actor::System).await?;
     sqlx::query("SELECT 1").execute(tx.conn()).await?;
     Ok(tx.commit("ok").await?)
 }

@@ -1,0 +1,68 @@
+name: Rust server
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/server.yml'
+  push:
+    branches: [main, dev]
+    paths:
+      - 'server/**'
+      - '.github/workflows/server.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: librechat
+          POSTGRES_PASSWORD: librechat
+          POSTGRES_DB: librechat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U librechat -d librechat"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://librechat:librechat@localhost:5432/librechat
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+
+      # rust-toolchain.toml pins the version and components.
+      - name: Install toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --version '~0.8.6' --locked --no-default-features --features rustls,postgres
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Migrate
+        run: cargo run --locked --bin migrate
+
+      - name: Offline query cache is current
+        run: cargo sqlx prepare --workspace --check -- --all-targets
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --workspace

@@ -1,6 +1,46 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "api"
+path = "src/bin/api.rs"
+
+[[bin]]
+name = "worker"
+path = "src/bin/worker.rs"
+
+[[bin]]
+name = "migrate"
+path = "src/bin/migrate.rs"
+
+[dependencies]
+shared-application.workspace = true
+shared-domain.workspace = true
+shared-infrastructure.workspace = true
+user-management-infrastructure = { path = "modules/user-management/infrastructure" }
+
+anyhow.workspace = true
+axum.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+serde_json.workspace = true
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true
+
 [workspace]
 resolver = "3"
-members = ["app", "platform", "shared", "modules/*/*"]
+members = ["shared/*", "modules/*/*"]
 
 [workspace.package]
 edition = "2024"
@@ -8,8 +48,9 @@ rust-version = "1.91"
 publish = false
 
 [workspace.dependencies]
-platform = { path = "platform" }
-shared = { path = "shared" }
+shared-domain = { path = "shared/domain" }
+shared-application = { path = "shared/application" }
+shared-infrastructure = { path = "shared/infrastructure" }
 
 anyhow = "1"
 axum = "0.8"

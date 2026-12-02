@@ -1,6 +1,5 @@
-use shared::Actor;
+use shared_domain::Actor;
 
-/// Only the system maps Kratos identities to users (session resolution).
 pub fn can_map_identities(actor: &Actor) -> bool {
     matches!(actor, Actor::System)
 }
@@ -8,7 +7,7 @@ pub fn can_map_identities(actor: &Actor) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::{Role, UserId};
+    use shared_domain::{Role, UserId};
 
     #[test]
     fn users_cannot_map_identities() {

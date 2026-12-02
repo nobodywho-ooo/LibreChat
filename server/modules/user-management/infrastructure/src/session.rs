@@ -1,19 +1,22 @@
-use platform::kratos::Identity;
-use platform::{ApiError, Committed, Db};
-use shared::Actor;
-use user_management_application::{
-    ProvisionUserError, Resolution, ResolveUserError, provision_user, resolve_user,
-};
+use shared_application::{Committed, Db};
+use shared_domain::Actor;
+use shared_infrastructure::ApiError;
+use shared_infrastructure::kratos::Identity;
+use user_management_application::{ProvisionUserError, Resolution, ResolveUserError};
 use user_management_domain::{IdentityId, User};
 
-/// Maps a Kratos session's identity to our actor; called by the `CurrentActor`
-/// extractor on every authenticated request. The common case is one read
-/// transaction; first sign-in adds a write transaction.
-pub async fn resolve_actor(db: &Db, identity: &Identity) -> Result<Committed<Actor>, ApiError> {
+use crate::Service;
+
+pub async fn resolve_actor(
+    db: &Db,
+    user_management: &Service,
+    identity: &Identity,
+) -> Result<Committed<Actor>, ApiError> {
     let identity_id = IdentityId(identity.id);
 
     let mut tx = db.read(Actor::System).await?;
-    let resolution = resolve_user(&mut tx, identity_id)
+    let resolution = user_management
+        .resolve_user(&mut tx, identity_id)
         .await
         .map_err(|err| match err {
             ResolveUserError::Forbidden => ApiError::Forbidden,
@@ -25,7 +28,8 @@ pub async fn resolve_actor(db: &Db, identity: &Identity) -> Result<Committed<Act
     drop(tx);
 
     let mut tx = db.write(Actor::System).await?;
-    let user = provision_user(&mut tx, identity_id)
+    let user = user_management
+        .provision_user(&mut tx, identity_id)
         .await
         .map_err(|err| match err {
             ProvisionUserError::Forbidden => ApiError::Forbidden,

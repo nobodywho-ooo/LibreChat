@@ -1,0 +1,25 @@
+[package]
+name = "shared-infrastructure"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shared-application = { workspace = true, features = ["http"] }
+shared-domain.workspace = true
+
+anyhow.workspace = true
+axum.workspace = true
+dotenvy.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

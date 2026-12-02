@@ -33,24 +33,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "http-body-util",
- "platform",
- "serde_json",
- "shared",
- "sqlx",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "user-management-infrastructure",
-]
-
-[[package]]
 name = "atoi"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1110,25 +1092,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
-name = "platform"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "dotenvy",
- "reqwest",
- "serde",
- "serde_json",
- "shared",
- "sqlx",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1515,6 +1478,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "http-body-util",
+ "serde_json",
+ "shared-application",
+ "shared-domain",
+ "shared-infrastructure",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "user-management-infrastructure",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1546,10 +1528,41 @@ dependencies = [
 ]
 
 [[package]]
-name = "shared"
+name = "shared-application"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "shared-domain",
+ "sqlx",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "shared-domain"
 version = "0.1.0"
 dependencies = [
  "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "shared-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "dotenvy",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "shared-application",
+ "shared-domain",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 
@@ -2163,19 +2176,17 @@ dependencies = [
 name = "user-management-application"
 version = "0.1.0"
 dependencies = [
- "platform",
- "shared",
- "sqlx",
+ "shared-application",
+ "shared-domain",
  "thiserror",
  "user-management-domain",
- "uuid",
 ]
 
 [[package]]
 name = "user-management-domain"
 version = "0.1.0"
 dependencies = [
- "shared",
+ "shared-domain",
  "uuid",
 ]
 
@@ -2185,10 +2196,11 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "platform",
  "serde",
  "serde_json",
- "shared",
+ "shared-application",
+ "shared-domain",
+ "shared-infrastructure",
  "sqlx",
  "tokio",
  "tower",

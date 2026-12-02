@@ -1,4 +1,4 @@
-use shared::{Role, UserId};
+use shared_domain::{Role, UserId};
 use uuid::Uuid;
 
 /// The Kratos identity a user signs in with.

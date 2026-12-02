@@ -6,22 +6,16 @@ answer `501 {"code":"not_implemented"}`.
 
 ## Layout
 
-    platform/   Db, Tx, Committed<T>, ApiError, config, telemetry
-    shared/     types several modules need (ids, Actor); no business logic
+    src/        composition root; bins: api, worker, migrate
+    shared/     domain/, application/, infrastructure/ used by every module
     modules/    one folder per bounded context: domain/, application/, infrastructure/
-    app/        composition root; bins: api, worker, migrate
     migrations/ plain SQL for every module, applied by `migrate`
-
-Dependency rules: domain → shared. application → its domain + shared.
-infrastructure → its application + domain, shared, platform. app → infrastructure crates.
 
 ## Conventions
 
-- Handlers open `db.read()` / `db.write()`, build repositories on the
-  transaction, call the use case and return `tx.commit(value)`. Dropping a
-  transaction rolls it back.
-- One repository port per aggregate, constructed on a `Tx`. `db.read()` opens it
-  READ ONLY, so Postgres rejects writes made through it.
+- Handlers open `db.read()` / `db.write()`, call the use case with the
+  Postgres repositories and return `tx.commit(value)`. Dropping a transaction
+  rolls it back. `db.read()` is READ ONLY.
 - Every table has `created_at`, `updated_at`, `version` and attaches the
   `touch_row()` trigger from the first migration:
 

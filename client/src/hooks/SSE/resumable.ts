@@ -47,7 +47,7 @@ export function useResumableServices({
   setStreamId,
 }: ResumableStreamParams): () => ResumableServices {
   const { auth, config } = useChatSettings();
-  const { token, isAuthenticated = false } = auth;
+  const { isAuthenticated = false } = auth;
   const transport = useChatTransport();
   const { setMessages, getMessages, setConversation, setIsSubmitting, newConversation } = chat;
 
@@ -90,7 +90,7 @@ export function useResumableServices({
       events,
       usage,
       messages: { get: getMessages, set: setMessages },
-      stream: transport.stream({ token }),
+      stream: transport.stream(),
       start: (request, options) => transport.start(request, options),
       exposeDebugControls: import.meta.env.DEV
         ? ({ killNetwork, closeClean }) => {
@@ -105,6 +105,6 @@ export function useResumableServices({
         : undefined,
       parts: resumableParts,
     }),
-    [cache, queue, pane, steers, events, usage, getMessages, setMessages, transport, token],
+    [cache, queue, pane, steers, events, usage, getMessages, setMessages, transport],
   );
 }

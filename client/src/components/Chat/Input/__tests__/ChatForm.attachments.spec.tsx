@@ -23,6 +23,8 @@ import { SteerHostTestProvider } from 'test/steerHost';
 import ChatForm from '../ChatForm';
 import store from '~/store';
 
+jest.mock('../TokenUsage', () => ({ __esModule: true, default: () => null }));
+
 const mockUpload = jest.fn();
 const mockAsk = jest.fn();
 

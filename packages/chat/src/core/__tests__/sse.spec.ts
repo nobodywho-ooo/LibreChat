@@ -1,4 +1,3 @@
-import { request } from 'librechat-data-provider';
 import type { ChatEvent, TPayload } from 'librechat-data-provider';
 import { createSSETransport } from '../transport';
 
@@ -67,13 +66,6 @@ class FakeXHR {
 const message = (data: object | string) =>
   `event: message\ndata: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`;
 
-const enrollmentPayload = {
-  code: 'two_factor_enrollment_required',
-  twoFASetupRequired: true,
-  tempToken: 'setup-token',
-};
-const enrollmentBody = JSON.stringify(enrollmentPayload);
-
 const turn = {
   server: '/api/assistants/v2/chat',
   payload: { text: 'Hello', conversationId: null, isContinued: false } as TPayload,
@@ -86,8 +78,8 @@ describe('createSSETransport', () => {
   let controller: AbortController;
 
   const current = () => xhrs[xhrs.length - 1];
-  const send = (token = 'token-1') =>
-    createSSETransport({ token }).send(turn, {
+  const send = () =>
+    createSSETransport().send(turn, {
       signal: controller.signal,
       onEvent: (event) => events.push(event),
     });
@@ -111,14 +103,11 @@ describe('createSSETransport', () => {
     jest.restoreAllMocks();
   });
 
-  it('posts the payload with the bearer token', () => {
+  it('posts the payload as JSON', () => {
     send();
 
     expect(current().body).toBe(JSON.stringify(turn.payload));
-    expect(current().headers).toEqual({
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer token-1',
-    });
+    expect(current().headers).toEqual({ 'Content-Type': 'application/json' });
   });
 
   it('emits open, then created, sync and final frames in wire order', () => {
@@ -181,102 +170,13 @@ describe('createSSETransport', () => {
     expect(events).toEqual([{ type: 'error', data: undefined }]);
   });
 
-  it('refreshes the token once on a 401 and retries on a new connection', async () => {
-    jest.spyOn(request, 'refreshToken').mockResolvedValue({ token: 'token-2' } as never);
-    const dispatchTokenUpdated = jest
-      .spyOn(request, 'dispatchTokenUpdatedEvent')
-      .mockImplementation(() => undefined);
-    send();
-    current().status = 401;
-    current().write('Unauthorized');
-
-    await new Promise(process.nextTick);
-
-    expect(xhrs).toHaveLength(2);
-    expect(current().headers.Authorization).toBe('Bearer token-2');
-    expect(dispatchTokenUpdated).toHaveBeenCalledWith('token-2');
-    expect(events).toEqual([]);
-  });
-
-  it('reports a second 401 instead of refreshing again', async () => {
-    const refreshToken = jest
-      .spyOn(request, 'refreshToken')
-      .mockResolvedValue({ token: 'token-2' } as never);
-    jest.spyOn(request, 'dispatchTokenUpdatedEvent').mockImplementation(() => undefined);
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    send();
-    current().status = 401;
-    current().write('Unauthorized');
-    await new Promise(process.nextTick);
-
-    current().status = 401;
-    current().write('Unauthorized');
-    await new Promise(process.nextTick);
-
-    expect(refreshToken).toHaveBeenCalledTimes(1);
-    expect(xhrs).toHaveLength(2);
-    expect(events).toEqual([{ type: 'error', data: undefined }]);
-  });
-
-  it('leaves for setup on an enrollment 403 instead of reporting a stream error', () => {
-    const redirect = jest.spyOn(request, 'redirectIfTwoFactorSetupPayload').mockReturnValue(true);
-    send();
-    current().status = 403;
-    current().write(enrollmentBody);
-
-    expect(redirect).toHaveBeenCalledWith(enrollmentBody);
-    expect(events).toEqual([]);
-  });
-
-  it('reports a 403 that is not an enrollment response', () => {
+  it('reports a 403 as a stream error', () => {
     send();
     current().status = 403;
     current().write(JSON.stringify({ message: 'Forbidden' }));
 
     expect(events).toEqual([{ type: 'error', data: { message: 'Forbidden' } }]);
   });
-
-  it('leaves for setup when the 401 refresh answers with enrollment', async () => {
-    jest.spyOn(request, 'refreshToken').mockResolvedValue(enrollmentPayload as never);
-    const redirect = jest.spyOn(request, 'redirectIfTwoFactorSetupPayload').mockReturnValue(true);
-    const dispatchTokenUpdated = jest
-      .spyOn(request, 'dispatchTokenUpdatedEvent')
-      .mockImplementation(() => undefined);
-    send();
-    current().status = 401;
-    current().write('Unauthorized');
-    await new Promise(process.nextTick);
-
-    expect(redirect).toHaveBeenCalledWith(enrollmentPayload);
-    expect(xhrs).toHaveLength(1);
-    expect(dispatchTokenUpdated).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
-  });
-
-  it.each([
-    ['succeeds', () => Promise.resolve({ token: 'token-2' })],
-    ['fails', () => Promise.reject(new Error('refresh failed'))],
-  ])(
-    'cancels, and stays closed, when aborted while a 401 refresh %s',
-    async (_outcome, refresh) => {
-      jest.spyOn(console, 'log').mockImplementation(() => undefined);
-      jest.spyOn(request, 'refreshToken').mockImplementation(refresh as never);
-      const dispatchTokenUpdated = jest
-        .spyOn(request, 'dispatchTokenUpdatedEvent')
-        .mockImplementation(() => undefined);
-      send();
-      current().status = 401;
-      current().write('Unauthorized');
-
-      controller.abort();
-      await new Promise(process.nextTick);
-
-      expect(xhrs).toHaveLength(1);
-      expect(dispatchTokenUpdated).not.toHaveBeenCalled();
-      expect(events).toEqual([{ type: 'abort' }]);
-    },
-  );
 
   it('emits abort when the caller aborts mid-stream, then goes quiet', () => {
     send();
@@ -320,8 +220,8 @@ describe('createSSETransport().reconnectToStream', () => {
   let controller: AbortController;
 
   const current = () => xhrs[xhrs.length - 1];
-  const attach = (token = 'token-1') =>
-    createSSETransport({ token }).reconnectToStream(stream, {
+  const attach = () =>
+    createSSETransport().reconnectToStream(stream, {
       signal: controller.signal,
       onEvent: (event) => events.push(event),
     });
@@ -345,15 +245,12 @@ describe('createSSETransport().reconnectToStream', () => {
     jest.restoreAllMocks();
   });
 
-  it('attaches with a GET carrying the bearer token and the request headers', () => {
+  it('attaches with a GET carrying the request headers', () => {
     attach();
 
     expect(current().method).toBe('GET');
     expect(current().url).toBe(stream.url);
-    expect(current().headers).toEqual({
-      Authorization: 'Bearer token-1',
-      'X-LibreChat-Generation-Protocol': '2',
-    });
+    expect(current().headers).toEqual({ 'X-LibreChat-Generation-Protocol': '2' });
   });
 
   it('normalizes the resume snapshot and the frames behind it', () => {
@@ -466,122 +363,12 @@ describe('createSSETransport().reconnectToStream', () => {
     expect(events.map((event) => event.type)).toEqual(['open', 'final']);
   });
 
-  it('reports a body that ends without the final frame after a 401 reattachment', async () => {
-    jest.spyOn(request, 'refreshToken').mockResolvedValue({ token: 'token-2' } as never);
-    jest.spyOn(request, 'dispatchTokenUpdatedEvent').mockImplementation(() => undefined);
-    attach();
-    current().status = 401;
-    current().write('Unauthorized');
-
-    await new Promise(process.nextTick);
-    current().receiveHeaders();
-    current().write(message({ created: true, message: {} }));
-    current().emit('load');
-
-    expect(events).toEqual([
-      { type: 'open' },
-      { type: 'created', data: { created: true, message: {} } },
-      { type: 'error', status: 0 },
-    ]);
-  });
-
-  it('refreshes the token on a 401 and reattaches with the request headers', async () => {
-    jest.spyOn(request, 'refreshToken').mockResolvedValue({ token: 'token-2' } as never);
-    const dispatchTokenUpdated = jest
-      .spyOn(request, 'dispatchTokenUpdatedEvent')
-      .mockImplementation(() => undefined);
-    attach();
-    current().status = 401;
-    current().write('Unauthorized');
-
-    await new Promise(process.nextTick);
-
-    expect(dispatchTokenUpdated).toHaveBeenCalledWith('token-2');
-    expect(xhrs).toHaveLength(2);
-    expect(current().method).toBe('GET');
-    expect(current().headers).toEqual({
-      Authorization: 'Bearer token-2',
-      'X-LibreChat-Generation-Protocol': '2',
-    });
-    expect(events).toEqual([]);
-  });
-
-  it('reports a second 401 instead of refreshing again', async () => {
-    const refreshToken = jest
-      .spyOn(request, 'refreshToken')
-      .mockResolvedValue({ token: 'token-2' } as never);
-    jest.spyOn(request, 'dispatchTokenUpdatedEvent').mockImplementation(() => undefined);
-    attach();
-
-    for (const _attempt of [1, 2]) {
-      current().status = 401;
-      current().write('Unauthorized');
-      await new Promise(process.nextTick);
-    }
-
-    expect(refreshToken).toHaveBeenCalledTimes(1);
-    expect(xhrs).toHaveLength(2);
-    expect(events).toEqual([{ type: 'error', status: 401, data: undefined }]);
-  });
-
-  it('reports the 401 when the token refresh fails', async () => {
-    jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    jest.spyOn(request, 'refreshToken').mockRejectedValue(new Error('refresh failed'));
-    attach();
-    current().status = 401;
-    current().write('Unauthorized');
-
-    await new Promise(process.nextTick);
-
-    expect(xhrs).toHaveLength(1);
-    expect(events).toEqual([{ type: 'error', status: 401, data: undefined }]);
-  });
-
-  it('leaves for setup on an enrollment 403 instead of reporting a failure', () => {
-    const redirect = jest.spyOn(request, 'redirectIfTwoFactorSetupPayload').mockReturnValue(true);
-    attach();
-    current().status = 403;
-    current().write(enrollmentBody);
-
-    expect(redirect).toHaveBeenCalledWith(enrollmentBody);
-    expect(events).toEqual([]);
-  });
-
-  it('reports a 403 that is not an enrollment response with its status', () => {
+  it('reports a 403 with its status', () => {
     attach();
     current().status = 403;
     current().write(JSON.stringify({ message: 'Forbidden' }));
 
     expect(events).toEqual([{ type: 'error', status: 403, data: { message: 'Forbidden' } }]);
-  });
-
-  it('leaves for setup when the 401 refresh answers with enrollment', async () => {
-    jest.spyOn(request, 'refreshToken').mockResolvedValue(enrollmentPayload as never);
-    jest.spyOn(request, 'redirectIfTwoFactorSetupPayload').mockReturnValue(true);
-    attach();
-    current().status = 401;
-    current().write('Unauthorized');
-    await new Promise(process.nextTick);
-
-    expect(xhrs).toHaveLength(1);
-    expect(events).toEqual([]);
-  });
-
-  it('stays closed when the caller aborts while a 401 refresh is in flight', async () => {
-    jest.spyOn(request, 'refreshToken').mockResolvedValue({ token: 'token-2' } as never);
-    const dispatchTokenUpdated = jest
-      .spyOn(request, 'dispatchTokenUpdatedEvent')
-      .mockImplementation(() => undefined);
-    attach();
-    current().status = 401;
-    current().write('Unauthorized');
-
-    controller.abort();
-    await new Promise(process.nextTick);
-
-    expect(xhrs).toHaveLength(1);
-    expect(dispatchTokenUpdated).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
   });
 
   it('never opens a connection for an already-aborted signal', () => {

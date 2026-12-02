@@ -8,6 +8,7 @@ import type {
 } from './types/traces';
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
 import type { ScheduleMCPConsentView, ConfirmScheduleMCPConsent } from './types/scheduleConsent';
+import type { IdentityFlow, IdentityLoginRequest, IdentityLogoutFlow } from './types/identity';
 import type { TAdminUsersParams, TAdminUsersResponse } from './types/adminUsers';
 import type { CodeSetupAttempt, CodeSetupApprovalRequest } from './codeSetup';
 import type { TFileConfig } from './file-config';
@@ -16,7 +17,6 @@ import type * as t from './types';
 import { codeSetupAttemptSchema, codeSetupApprovalRequestSchema } from './codeSetup';
 import { TOOL_CALL_PREVIEWS_PARAM, TOOL_CALL_PREVIEWS_VERSION } from './previews';
 import * as permissions from './accessPermissions';
-import { setClientLimits } from './clientLimits';
 import * as endpoints from './api-endpoints';
 import { uploadEventStream } from './upload';
 import * as mcp from './types/mcpServers';
@@ -366,34 +366,21 @@ export function getUserBalance(): Promise<t.TBalanceResponse> {
   return request.get(endpoints.balance());
 }
 
-export const login = (payload: t.TLoginUser): Promise<t.TLoginResponse> => {
-  return request.post(endpoints.login(), payload);
-};
+export const createLoginFlow = (): Promise<IdentityFlow> => request.get(endpoints.loginFlow());
 
-export const logout = (): Promise<m.TLogoutResponse> => {
-  return request.post(endpoints.logout());
-};
+export const getLoginFlow = (flowId: string): Promise<IdentityFlow> =>
+  request.get(endpoints.loginFlowById(flowId));
 
-export const register = (payload: t.TRegisterUser) => {
-  return request.post(endpoints.register(), payload);
+export const submitLoginFlow = (flowId: string, payload: IdentityLoginRequest): Promise<unknown> =>
+  request.post(endpoints.submitLoginFlow(flowId), payload);
+
+export const logout = async (): Promise<void> => {
+  const flow: IdentityLogoutFlow = await request.get(endpoints.logoutFlow());
+  await request.get(endpoints.logout(flow.logout_token));
 };
 
 export const userKeyQuery = (name: string): Promise<t.TCheckUserKeyResponse> =>
   request.get(endpoints.userKeyQuery(name));
-
-export const requestPasswordReset = (
-  payload: t.TRequestPasswordReset,
-): Promise<t.TRequestPasswordResetResponse> => {
-  return request.post(endpoints.requestPasswordReset(), payload);
-};
-
-export const resetPassword = (payload: t.TResetPassword) => {
-  return request.post(endpoints.resetPassword(), payload);
-};
-
-export const verifyEmail = (payload: t.TVerifyEmail): Promise<t.VerifyEmailResponse> => {
-  return request.post(endpoints.verifyEmail(), payload);
-};
 
 export const requestEmailChange = (
   payload: t.TRequestEmailChange,
@@ -405,12 +392,6 @@ export const confirmEmailChange = (
   payload: t.TConfirmEmailChange,
 ): Promise<t.TEmailChangeResponse> => {
   return request.post(endpoints.confirmEmailChange(), payload);
-};
-
-export const resendVerificationEmail = (
-  payload: t.TResendVerificationEmail,
-): Promise<t.VerifyEmailResponse> => {
-  return request.post(endpoints.resendVerificationEmail(), payload);
 };
 
 export const updateUserPlugins = (payload: t.TUpdateUserPlugins) => {
@@ -451,20 +432,43 @@ export type StartupConfigOptions = {
   context?: config.StartupConfigContext;
 };
 
+/** The deployment's configuration is fixed in the client; login methods come from the identity
+ *  provider's login flow instead. */
 export const getStartupConfig = (
-  options?: StartupConfigOptions,
+  _options?: StartupConfigOptions,
 ): Promise<
   config.TStartupConfig & {
     mcpCustomUserVars?: Record<string, { title: string; description: string }>;
   }
-> => {
-  return request
-    .get<config.TStartupConfig>(endpoints.config(options?.context))
-    .then((startupConfig) => {
-      setClientLimits(startupConfig?.clientLimits);
-      return startupConfig;
-    });
-};
+> =>
+  Promise.resolve({
+    appTitle: 'LibreChat',
+    serverDomain: window.location.origin,
+    helpAndFaqURL: '',
+    showBirthdayIcon: false,
+    emailEnabled: false,
+    allowEmailChange: false,
+    allowAccountDeletion: false,
+    sharedLinksEnabled: true,
+    publicSharedLinksEnabled: false,
+    emailLoginEnabled: false,
+    registrationEnabled: false,
+    socialLoginEnabled: false,
+    passwordResetEnabled: false,
+    passkeyLoginEnabled: false,
+    discordLoginEnabled: false,
+    facebookLoginEnabled: false,
+    githubLoginEnabled: false,
+    googleLoginEnabled: false,
+    openidLoginEnabled: false,
+    appleLoginEnabled: false,
+    samlLoginEnabled: false,
+    openidLabel: '',
+    openidImageUrl: '',
+    openidAutoRedirect: false,
+    samlLabel: '',
+    samlImageUrl: '',
+  });
 
 export const getAIEndpoints = (): Promise<t.TEndpointsConfig> => {
   return request.get(endpoints.aiEndpoints());
@@ -1763,100 +1767,6 @@ export function updateFeedback(
   payload: t.TUpdateFeedbackRequest,
 ): Promise<t.TUpdateFeedbackResponse> {
   return request.put(endpoints.feedback(conversationId, messageId), payload);
-}
-
-// 2FA
-export function enableTwoFactor(payload?: t.TEnable2FARequest): Promise<t.TEnable2FAResponse> {
-  return request.post(endpoints.enableTwoFactor(), payload);
-}
-
-export function enableTwoFactorSetup(
-  payload: t.TEnable2FASetupRequest,
-): Promise<t.TEnable2FAResponse> {
-  return request.post(endpoints.enableTwoFactorSetup(), payload);
-}
-
-export function confirmTwoFactorSetup(
-  payload: t.TConfirm2FASetupRequest,
-): Promise<t.TConfirm2FASetupResponse> {
-  return request.post(endpoints.confirmTwoFactorSetup(), payload);
-}
-
-export function acknowledgeTwoFactorSetup(
-  payload: t.TAcknowledge2FASetupRequest,
-): Promise<t.TAcknowledge2FASetupResponse> {
-  return request.post(endpoints.acknowledgeTwoFactorSetup(), payload);
-}
-
-export function finalizeTwoFactorSetup(
-  payload: t.TFinalize2FASetupRequest,
-): Promise<t.TFinalize2FASetupResponse> {
-  return request.post(endpoints.finalizeTwoFactorSetup(), payload);
-}
-
-export function verifyTwoFactor(payload: t.TVerify2FARequest): Promise<t.TVerify2FAResponse> {
-  return request.post(endpoints.verifyTwoFactor(), payload);
-}
-
-export function confirmTwoFactor(payload: t.TVerify2FARequest): Promise<t.TVerify2FAResponse> {
-  return request.post(endpoints.confirmTwoFactor(), payload);
-}
-
-export function disableTwoFactor(payload?: t.TDisable2FARequest): Promise<t.TDisable2FAResponse> {
-  return request.post(endpoints.disableTwoFactor(), payload);
-}
-
-export function regenerateBackupCodes(
-  payload?: t.TRegenerateBackupCodesRequest,
-): Promise<t.TRegenerateBackupCodesResponse> {
-  return request.post(endpoints.regenerateBackupCodes(), payload);
-}
-
-export function verifyTwoFactorTemp(
-  payload: t.TVerify2FATempRequest,
-): Promise<t.TVerify2FATempResponse> {
-  return request.post(endpoints.verifyTwoFactorTemp(), payload);
-}
-
-// Passkeys (WebAuthn)
-export function getPasskeys(): Promise<t.TPasskeysResponse> {
-  return request.get(endpoints.passkeys());
-}
-
-export function getPasskeyRegistrationOptions(
-  payload: t.TPasskeyRegistrationOptionsRequest,
-): Promise<t.TPasskeyCreationOptions> {
-  return request.post(endpoints.passkeyRegistrationOptions(), payload);
-}
-
-export function verifyPasskeyRegistration(
-  payload: t.TVerifyPasskeyRegistrationRequest,
-): Promise<t.TPasskeyResponse> {
-  return request.post(endpoints.passkeyRegistrationVerify(), payload);
-}
-
-export function getPasskeyLoginOptions(): Promise<t.TPasskeyAuthenticationOptionsResponse> {
-  return request.post(endpoints.passkeyLoginOptions(), {});
-}
-
-export function verifyPasskeyLogin(
-  payload: t.TVerifyPasskeyLoginRequest,
-): Promise<t.TLoginResponse> {
-  return request.post(endpoints.passkeyLoginVerify(), payload);
-}
-
-export function renamePasskey({
-  passkeyId,
-  name,
-}: t.TRenamePasskeyRequest): Promise<t.TPasskeyResponse> {
-  return request.patch(endpoints.passkey(passkeyId), { name });
-}
-
-export function deletePasskey({
-  passkeyId,
-  password,
-}: t.TDeletePasskeyRequest): Promise<{ message: string }> {
-  return request.deleteWithOptions(endpoints.passkey(passkeyId), { data: { password } });
 }
 
 /* Memories */

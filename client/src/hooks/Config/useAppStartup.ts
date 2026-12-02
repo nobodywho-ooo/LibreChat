@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useRecoilState } from 'recoil';
 import { installCloudFrontImageRetry } from '@librechat/client';
 import {
-  getTokenHeader,
   LocalStorageKeys,
   PermissionTypes,
   Permissions,
@@ -77,6 +76,6 @@ export default function useAppStartup({
   }, [defaultPreset, setDefaultPreset, startupConfig?.modelSpecs?.list]);
 
   useEffect(() => {
-    return installCloudFrontImageRetry(startupConfig, { getAuthorizationHeader: getTokenHeader });
+    return installCloudFrontImageRetry(startupConfig);
   }, [startupConfig]);
 }

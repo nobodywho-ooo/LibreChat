@@ -1,11 +1,6 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import {
-  AgentCapabilities,
-  Permissions,
-  PermissionTypes,
-  isTwoFactorPolicyProvider,
-} from 'librechat-data-provider';
+import { AgentCapabilities, Permissions, PermissionTypes } from 'librechat-data-provider';
 import type { SettingsContextValue } from './types';
 import { useGetStartupConfig, usePullRequestConnectionStatus } from '~/data-provider';
 import useProviderKeys from '../SettingsTabs/ProviderKeys/useProviderKeys';
@@ -41,13 +36,10 @@ export function useSettingsContext(): SettingsContextValue {
   const isLocalProvider = user?.provider === 'local';
   const emailEnabled = startupConfig?.emailEnabled === true;
   const allowEmailChange = startupConfig?.allowEmailChange === true;
-  const passkeyLoginEnabled = startupConfig?.passkeyLoginEnabled === true;
   /** Also while a stored grant outlives its app, so it can still be disconnected. */
   const hasPullRequestConnect =
     pullRequestConnection?.connected === true ||
     (startupConfig?.pullRequestsConnect != null && pullRequestConnection?.configured !== false);
-  const twoFactorPolicyProvider = user != null && isTwoFactorPolicyProvider(user.provider);
-  const twoFactorEnabled = user?.twoFactorEnabled === true;
   const allowAccountDeletion = startupConfig?.allowAccountDeletion !== false;
   const aboutEnabled = startupConfig?.interface?.buildInfo !== false;
   /* Offered only once the deployment has answered, so an operator's opt-out never flashes the row. */
@@ -87,10 +79,7 @@ export function useSettingsContext(): SettingsContextValue {
       isLocalProvider,
       emailEnabled,
       allowEmailChange,
-      passkeyLoginEnabled,
       hasPullRequestConnect,
-      isTwoFactorPolicyProvider: twoFactorPolicyProvider,
-      twoFactorEnabled,
       allowAccountDeletion,
       aboutEnabled,
       mascotAllowed,
@@ -115,10 +104,7 @@ export function useSettingsContext(): SettingsContextValue {
       isLocalProvider,
       emailEnabled,
       allowEmailChange,
-      passkeyLoginEnabled,
       hasPullRequestConnect,
-      twoFactorPolicyProvider,
-      twoFactorEnabled,
       allowAccountDeletion,
       aboutEnabled,
       mascotAllowed,

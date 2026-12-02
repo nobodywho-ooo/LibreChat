@@ -56,7 +56,7 @@ export default function ChatSettingsProvider({ children }: { children: ReactNode
   const getEphemeralAgent = useGetEphemeralAgent();
   const addedConversation = useRecoilValue(store.conversationByKeySelector(1));
   const { data: startupConfig, isFetched: startupConfigLoaded } = useGetStartupConfig();
-  const { user, token, isAuthenticated } = useAuthContext();
+  const { user, isAuthenticated } = useAuthContext();
 
   const config = useMemo<ChatConfig>(() => {
     const ui = startupConfig?.interface;
@@ -72,10 +72,7 @@ export default function ChatSettingsProvider({ children }: { children: ReactNode
       balanceEnabled: startupConfig?.balance?.enabled ?? false,
     };
   }, [startupConfig, startupConfigLoaded]);
-  const auth = useMemo<ChatAuth>(
-    () => ({ user, token, isAuthenticated }),
-    [user, token, isAuthenticated],
-  );
+  const auth = useMemo<ChatAuth>(() => ({ user, isAuthenticated }), [user, isAuthenticated]);
   const getPaneConversations = usePaneConversations();
 
   const settings = useMemo<ChatSettings>(

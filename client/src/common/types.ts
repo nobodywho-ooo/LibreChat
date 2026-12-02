@@ -366,22 +366,14 @@ export type TResError = {
 
 export type TAuthContext = {
   user: t.TUser | undefined;
-  token: string | undefined;
   isAuthenticated: boolean;
   isAuthReady: boolean;
   error: string | undefined;
-  login: (data: t.TLoginUser) => void;
-  logout: (redirect?: string) => void;
-  completeAuthentication: (token: string, user: t.TUser) => void;
   setError: React.Dispatch<React.SetStateAction<string | undefined>>;
+  /** Loads the user for the session a login flow just created and leaves the login page. */
+  completeLogin: () => Promise<void>;
+  logout: (redirect?: string) => void;
   roles?: Record<string, t.TRole | null | undefined>;
-};
-
-export type TUserContext = {
-  user?: t.TUser | undefined;
-  token: string | undefined;
-  isAuthenticated: boolean;
-  redirect?: string;
 };
 
 export type TAuthConfig = {
@@ -451,13 +443,8 @@ export type TOptionSettings = PaneOptionSettings;
 export type { ExtendedFile, TOptions, TAskProps, TAskFunction, NewConversationParams };
 
 export type TLoginLayoutContext = {
-  startupConfig: t.TStartupConfig | null;
-  startupConfigError: unknown;
-  isFetching: boolean;
-  error: string | null;
-  setError: React.Dispatch<React.SetStateAction<string | null>>;
-  headerText: string;
-  setHeaderText: React.Dispatch<React.SetStateAction<string>>;
+  error: TranslationKeys | null;
+  setError: React.Dispatch<React.SetStateAction<TranslationKeys | null>>;
 };
 
 export type ConvoGenerator = (params: NewConversationParams) => void | t.TConversation;

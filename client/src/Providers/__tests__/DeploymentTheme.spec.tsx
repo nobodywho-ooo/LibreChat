@@ -827,28 +827,6 @@ describe('DeploymentTheme cache', () => {
     expect(localStorage.getItem(THEME_CACHE_KEY)).toBeNull();
   });
 
-  it.each([
-    ['fails', () => Promise.reject(new Error('expired'))],
-    ['returns no token', () => Promise.resolve(undefined)],
-  ])('clears the cache when the silent refresh %s before any user is set', async (_, refresh) => {
-    cacheTheme();
-    pending();
-    renderTheme(queryClient);
-
-    await runMutation(MutationKeys.refreshToken, refresh);
-    expect(localStorage.getItem(THEME_CACHE_KEY)).toBeNull();
-    expect(sessionStorage.getItem(THEME_OWNER_KEY)).toBeNull();
-  });
-
-  it('keeps the cache when the silent refresh restores a session', async () => {
-    cacheTheme();
-    pending();
-    renderTheme(queryClient);
-
-    await runMutation(MutationKeys.refreshToken, () => Promise.resolve({ token: 't', user }));
-    expect(cachedEntry()?.source).toBe('clickhouse');
-  });
-
   it('clears the cache when the user query fails', async () => {
     cacheTheme();
     pending();

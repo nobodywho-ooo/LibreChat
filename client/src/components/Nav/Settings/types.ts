@@ -51,10 +51,7 @@ export interface SettingsContextValue {
   isLocalProvider: boolean;
   emailEnabled: boolean;
   allowEmailChange: boolean;
-  passkeyLoginEnabled: boolean;
   hasPullRequestConnect: boolean;
-  isTwoFactorPolicyProvider: boolean;
-  twoFactorEnabled: boolean;
   allowAccountDeletion: boolean;
   aboutEnabled: boolean;
   mascotAllowed: boolean;

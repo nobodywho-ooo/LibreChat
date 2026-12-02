@@ -10,17 +10,14 @@ import * as requests from '~/data-provider';
  * hooks in `~/data-provider` read this context and so import this module back.
  */
 export const defaultChatTransport: Transport = {
-  stream: ({ token }) => createSSETransport({ token }),
+  stream: () => createSSETransport(),
   start: ({ server, payload }, options) =>
     requests.postGenerationRequest<unknown>(server, payload, options),
   abort: (params) => requests.abortStream(params),
-  abortRun: ({ endpoint, abortKey }, { token }) =>
+  abortRun: ({ endpoint, abortKey }) =>
     fetch(`${EndpointURLs[endpoint]}/abort`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ abortKey, endpoint }),
     }),
   steer: (params) => requests.steerMessage(params),

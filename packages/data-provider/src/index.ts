@@ -39,6 +39,7 @@ export * from './roles';
 /* types (exports schemas from `./types` as they contain needed in other defs) */
 export * from './types';
 export * from './types/agents';
+export * from './types/identity';
 export * from './types/assistants';
 export * from './types/content';
 export * from './types/tools';
@@ -76,13 +77,7 @@ export * from './accessPermissions';
 export * from './keys';
 /* api call helpers */
 export * from './headers-helpers';
-export {
-  loginPage,
-  registerPage,
-  apiBaseUrl,
-  sharedFileDownload,
-  buildLoginRedirectUrl,
-} from './api-endpoints';
+export { loginPage, apiBaseUrl, sharedFileDownload, buildLoginRedirectUrl } from './api-endpoints';
 export { default as request } from './request';
 export { dataService };
 import * as dataService from './data-service';
@@ -94,7 +89,6 @@ export * from './svg';
 export * from './utils';
 export * from './zod';
 export * from './actions';
-export * from './twoFactor';
 export { default as createPayload } from './createPayload';
 // /* react query hooks */
 // export * from './react-query/react-query-service';

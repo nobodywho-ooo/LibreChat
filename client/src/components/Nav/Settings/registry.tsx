@@ -24,7 +24,6 @@ import {
 } from '../SettingsTabs/Speech/STT';
 import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
 import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
-import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
@@ -32,7 +31,6 @@ import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
-import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
 import { EngineSTTSetting, EngineTTSSetting } from './SpeechControls';
 import UiScaleSelector from '../SettingsTabs/General/UiScaleSelector';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
@@ -53,7 +51,6 @@ import { TokenCredits, AutoRefill } from './BillingControls';
 import AdminPanel from '../SettingsTabs/General/AdminPanel';
 import SharedLinks from '../SettingsTabs/Data/SharedLinks';
 import ImageResize from '../SettingsTabs/Chat/ImageResize';
-import Passkeys from '../SettingsTabs/Account/Passkeys';
 import { showThinkingAtom } from '~/store/showThinking';
 import ProviderKeys from '../SettingsTabs/ProviderKeys';
 import { showLiaAtom } from '~/components/Lia/store';
@@ -803,32 +800,6 @@ export const registry: SettingEntry[] = [
     keywords: ['email', 'address', 'account'],
     show: (ctx) => ctx.isLocalProvider && ctx.emailEnabled && ctx.allowEmailChange,
     Component: ChangeEmail,
-  },
-  // Account · Security
-  {
-    id: 'twoFactor',
-    tab: ACCOUNT,
-    section: 'security',
-    labelKey: 'com_ui_settings_label_2fa',
-    show: (ctx) => ctx.isTwoFactorPolicyProvider,
-    Component: EnableTwoFactorItem,
-  },
-  {
-    id: 'backupCodes',
-    tab: ACCOUNT,
-    section: 'security',
-    labelKey: 'com_ui_settings_label_backup_codes',
-    show: (ctx) => ctx.isTwoFactorPolicyProvider && ctx.twoFactorEnabled,
-    Component: BackupCodesItem,
-  },
-  {
-    id: 'passkeys',
-    tab: ACCOUNT,
-    section: 'security',
-    labelKey: 'com_ui_passkeys',
-    keywords: ['passkey', 'webauthn', 'fido', 'security key', 'passwordless'],
-    show: (ctx) => ctx.passkeyLoginEnabled,
-    Component: Passkeys,
   },
   // Account · Connected accounts
   {

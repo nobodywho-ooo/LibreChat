@@ -110,13 +110,11 @@ function accessContext(canUseFileSearch?: boolean): TAuthContext {
               },
             },
           },
-    token: undefined,
     isAuthenticated: true,
     isAuthReady: true,
     error: undefined,
-    login: jest.fn(),
+    completeLogin: jest.fn(),
     logout: jest.fn(),
-    completeAuthentication: jest.fn(),
     setError: jest.fn(),
   };
 }

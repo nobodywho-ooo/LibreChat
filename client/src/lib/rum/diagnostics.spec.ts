@@ -284,7 +284,7 @@ describe('forwardQueuedAssetEvents', () => {
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'session-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
 
@@ -310,7 +310,7 @@ describe('forwardQueuedAssetEvents', () => {
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'session-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
 
@@ -350,7 +350,7 @@ describe('forwardQueuedAssetEvents', () => {
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'session-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
 
@@ -373,7 +373,7 @@ describe('forwardQueuedAssetEvents', () => {
         endpoint: '/api/rum/v1/logs',
         serviceName: 'librechat-web',
         buildId: 'index-New2.js',
-        getToken: () => 'session-jwt',
+        hasSession: () => true,
         fetch: fetchMock,
       };
       startClientLogs(config);
@@ -398,7 +398,7 @@ describe('forwardQueuedAssetEvents', () => {
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'session-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
     window.__lcRumQueue = [];
@@ -416,7 +416,7 @@ describe('forwardQueuedAssetEvents', () => {
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'session-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
     for (let i = 0; i < 30; i += 1) {
@@ -432,13 +432,13 @@ describe('forwardQueuedAssetEvents', () => {
     expect(sessionStorage.getItem('lc-rum-queue')).toBeNull();
   });
 
-  it('keeps an auth-dropped asset event persisted and eligible after token renewal', async () => {
+  it('keeps an auth-dropped asset event persisted and eligible after the session renews', async () => {
     fetchMock.mockImplementationOnce(() => Promise.resolve({ status: 204 }));
     startClientLogs({
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'expired-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
     forwardQueuedAssetEvents();
@@ -451,7 +451,7 @@ describe('forwardQueuedAssetEvents', () => {
       endpoint: '/api/rum/v1/logs',
       serviceName: 'librechat-web',
       buildId: 'index-New2.js',
-      getToken: () => 'renewed-jwt',
+      hasSession: () => true,
       fetch: fetchMock,
     });
     forwardQueuedAssetEvents();

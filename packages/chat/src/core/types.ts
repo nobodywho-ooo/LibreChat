@@ -340,8 +340,6 @@ export type ChatHostConfig = {
 
 export type ChatHostAuth = {
   headers: Resolvable<Record<string, string>>;
-  /** Resolves a fresh token after a 401, or `undefined` when the session cannot be refreshed. */
-  refreshToken?: () => Promise<string | undefined>;
   /** Fills user variables such as `{{current_user}}` in a conversation's prompt prefix. */
   user?: TUser;
 };

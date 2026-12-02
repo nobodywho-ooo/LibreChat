@@ -273,20 +273,15 @@ export const reasoningCapabilities = (endpoint: string) =>
 
 export const models = () => `${BASE_URL}/api/models`;
 
-export const login = () => `${BASE_URL}/api/auth/login`;
-
-export const logout = () => `${BASE_URL}/api/auth/logout`;
-
-export const register = () => `${BASE_URL}/api/auth/register`;
-
-export const refreshToken = (retry?: boolean) =>
-  `${BASE_URL}/api/auth/refresh${retry === true ? '?retry=true' : ''}`;
-
-export const requestPasswordReset = () => `${BASE_URL}/api/auth/requestPasswordReset`;
-
-export const resetPassword = () => `${BASE_URL}/api/auth/resetPassword`;
-
-export const verifyEmail = () => `${BASE_URL}/api/user/verify`;
+const identity = () => `${BASE_URL}/api/identity/self-service`;
+export const loginFlow = () => `${identity()}/login/browser`;
+export const loginFlowById = (flowId: string) =>
+  `${identity()}/login/flows?id=${encodeURIComponent(flowId)}`;
+export const submitLoginFlow = (flowId: string) =>
+  `${identity()}/login?flow=${encodeURIComponent(flowId)}`;
+export const logoutFlow = () => `${identity()}/logout/browser`;
+export const logout = (logoutToken: string) =>
+  `${identity()}/logout?token=${encodeURIComponent(logoutToken)}`;
 
 export const requestEmailChange = () => `${BASE_URL}/api/user/email/change`;
 
@@ -294,7 +289,6 @@ export const confirmEmailChange = () => `${BASE_URL}/api/user/email/verify`;
 
 // Auth page URLs (for client-side navigation and redirects)
 export const loginPage = () => `${BASE_URL}/login`;
-export const registerPage = () => `${BASE_URL}/register`;
 
 const REDIRECT_PARAM = 'redirect_to';
 const LOGIN_PATH_RE = /(?:^|\/)login(?:\/|$)/;
@@ -321,8 +315,6 @@ export function buildLoginRedirectUrl(pathname?: string, search?: string, hash?:
   }
   return `/login?${REDIRECT_PARAM}=${encodeURIComponent(currentPath)}`;
 }
-
-export const resendVerificationEmail = () => `${BASE_URL}/api/user/verify/resend`;
 
 export const mcpReinitialize = (serverName: string) =>
   `${BASE_URL}/api/mcp/${serverName}/reinitialize`;
@@ -651,26 +643,6 @@ export const banner = () => `${BASE_URL}/api/banner`;
 // Message Feedback
 export const feedback = (conversationId: string, messageId: string) =>
   `${BASE_URL}/api/messages/${conversationId}/${messageId}/feedback`;
-
-// Two-Factor Endpoints
-export const enableTwoFactor = () => `${BASE_URL}/api/auth/2fa/enable`;
-export const enableTwoFactorSetup = () => `${BASE_URL}/api/auth/2fa/setup`;
-export const confirmTwoFactorSetup = () => `${BASE_URL}/api/auth/2fa/setup/confirm`;
-export const acknowledgeTwoFactorSetup = () => `${BASE_URL}/api/auth/2fa/setup/acknowledge`;
-export const finalizeTwoFactorSetup = () => `${BASE_URL}/api/auth/2fa/setup/finalize`;
-export const verifyTwoFactor = () => `${BASE_URL}/api/auth/2fa/verify`;
-export const confirmTwoFactor = () => `${BASE_URL}/api/auth/2fa/confirm`;
-export const disableTwoFactor = () => `${BASE_URL}/api/auth/2fa/disable`;
-export const regenerateBackupCodes = () => `${BASE_URL}/api/auth/2fa/backup/regenerate`;
-export const verifyTwoFactorTemp = () => `${BASE_URL}/api/auth/2fa/verify-temp`;
-
-// Passkey (WebAuthn) Endpoints
-export const passkeys = () => `${BASE_URL}/api/auth/passkey`;
-export const passkey = (passkeyId: string) => `${passkeys()}/${encodeURIComponent(passkeyId)}`;
-export const passkeyRegistrationOptions = () => `${passkeys()}/register/options`;
-export const passkeyRegistrationVerify = () => `${passkeys()}/register/verify`;
-export const passkeyLoginOptions = () => `${passkeys()}/login/options`;
-export const passkeyLoginVerify = () => `${passkeys()}/login/verify`;
 
 /* Memories */
 export const memories = () => `${BASE_URL}/api/memories`;

@@ -19,6 +19,8 @@ import DragDropWrapper from '../Files/DragDropWrapper';
 import { SteerHostTestProvider } from 'test/steerHost';
 import ChatForm from '../ChatForm';
 
+jest.mock('../TokenUsage', () => ({ __esModule: true, default: () => null }));
+
 const mockUpload = jest.fn();
 const mockAsk = jest.fn();
 

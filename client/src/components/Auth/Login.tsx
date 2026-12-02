@@ -1,139 +1,169 @@
-import { useEffect, useState } from 'react';
-import { OpenIDIcon, useToastContext } from '@librechat/client';
-import { ErrorTypes, registerPage } from 'librechat-data-provider';
-import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
-import type { TLoginLayoutContext } from '~/common';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, Spinner } from '@librechat/client';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import type { IdentityFlow, IdentityLoginRequest, IdentityText } from 'librechat-data-provider';
+import type { AxiosError } from 'axios';
+import type { TLoginCredentials } from './LoginForm';
 import type { TranslationKeys } from '~/hooks';
-import { getLoginError, persistRedirectToSession } from '~/utils';
+import { useLoginFlowQuery, useSubmitLoginFlowMutation } from '~/data-provider';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
-import SocialButton from '~/components/Auth/SocialButton';
 import { useAuthContext } from '~/hooks/AuthContext';
+import { persistRedirectToSession } from '~/utils';
 import { useLocalize } from '~/hooks';
 import LoginForm from './LoginForm';
 
-interface LoginLocationState {
-  redirect_to?: string;
-}
+const INVALID_CREDENTIALS = 4000006;
 
-/** Error codes the server appends to the login redirect when an OAuth navigation is rejected. */
-const oauthErrorKeys: Record<string, TranslationKeys> = {
-  [ErrorTypes.AUTH_FAILED]: 'com_auth_error_oauth_failed',
-  [ErrorTypes.AUTH_RATE_LIMITED]: 'com_auth_error_login_rl',
-  [ErrorTypes.AUTH_BANNED]: 'com_auth_error_login_ban',
+type LoginFailure = Partial<IdentityFlow> & {
+  error?: { id?: string };
+  redirect_browser_to?: string;
 };
+
+type SsoProvider = { id: string; label: string };
+
+const isSessionAvailable = (error: unknown) =>
+  (error as AxiosError<LoginFailure>)?.response?.data?.error?.id === 'session_already_available';
+
+const flowErrorKey = (flow: IdentityFlow | undefined): TranslationKeys | null => {
+  if (!flow) {
+    return null;
+  }
+  const texts: IdentityText[] = [
+    ...(flow.ui.messages ?? []),
+    ...flow.ui.nodes.flatMap((node) => node.messages),
+  ];
+  const errors = texts.filter((text) => text.type === 'error');
+  if (errors.length === 0) {
+    return null;
+  }
+  return errors.some((text) => text.id === INVALID_CREDENTIALS)
+    ? 'com_auth_error_login'
+    : 'com_auth_error_login_server';
+};
+
+const csrfToken = (flow: IdentityFlow) => {
+  const value = flow.ui.nodes.find((node) => node.attributes.name === 'csrf_token')?.attributes
+    .value;
+  return typeof value === 'string' ? value : '';
+};
+
+const ssoProviders = (flow: IdentityFlow): SsoProvider[] =>
+  flow.ui.nodes
+    .filter((node) => node.group === 'oidc' && node.attributes.name === 'provider')
+    .map((node) => {
+      const id = String(node.attributes.value);
+      const label = node.meta.label?.context?.provider;
+      return { id, label: typeof label === 'string' ? label : id };
+    });
 
 function Login() {
   const localize = useLocalize();
-  const { showToast } = useToastContext();
-  const { error, setError, login } = useAuthContext();
-  const { startupConfig } = useOutletContext<TLoginLayoutContext>();
-
-  const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const disableAutoRedirect = searchParams.get('redirect') === 'false';
+  const [searchParams] = useSearchParams();
+  const { completeLogin } = useAuthContext();
+  const [failure, setFailure] = useState<TranslationKeys | null>(null);
+  const [answeredFlow, setAnsweredFlow] = useState<IdentityFlow | null>(null);
 
-  const [isAutoRedirectDisabled, setIsAutoRedirectDisabled] = useState(disableAutoRedirect);
+  const flowQuery = useLoginFlowQuery(searchParams.get('flow'));
+  const submit = useSubmitLoginFlowMutation();
+  const flow = answeredFlow ?? flowQuery.data;
 
   useEffect(() => {
-    const redirectTo = searchParams.get('redirect_to');
+    const redirectTo =
+      searchParams.get('redirect_to') ??
+      (location.state as { redirect_to?: string } | null)?.redirect_to;
     if (redirectTo) {
       persistRedirectToSession(redirectTo);
-    } else {
-      const state = location.state as LoginLocationState | null;
-      if (state?.redirect_to) {
-        persistRedirectToSession(state.redirect_to);
-      }
     }
-
-    const oauthError = searchParams?.get('error');
-    /** `hasOwn` keeps an attacker-supplied `?error=toString` off the prototype chain. */
-    const oauthErrorKey =
-      oauthError != null && Object.hasOwn(oauthErrorKeys, oauthError)
-        ? oauthErrorKeys[oauthError]
-        : undefined;
-    if (oauthErrorKey != null) {
-      showToast({
-        message: localize(oauthErrorKey),
-        status: 'error',
-      });
-      const newParams = new URLSearchParams(searchParams);
-      newParams.delete('error');
-      setSearchParams(newParams, { replace: true });
-    }
-  }, [searchParams, setSearchParams, showToast, localize, location.state]);
+  }, [searchParams, location.state]);
 
   useEffect(() => {
-    if (disableAutoRedirect) {
-      setIsAutoRedirectDisabled(true);
-      const newParams = new URLSearchParams(searchParams);
-      newParams.delete('redirect');
-      setSearchParams(newParams, { replace: true });
+    if (isSessionAvailable(flowQuery.error)) {
+      void completeLogin();
     }
-  }, [disableAutoRedirect, searchParams, setSearchParams]);
+  }, [flowQuery.error, completeLogin]);
 
-  const shouldAutoRedirect =
-    startupConfig?.openidLoginEnabled &&
-    startupConfig?.openidAutoRedirect &&
-    startupConfig?.serverDomain &&
-    !isAutoRedirectDisabled;
+  const providers = useMemo(() => (flow ? ssoProviders(flow) : []), [flow]);
+  const hasPassword = flow?.ui.nodes.some((node) => node.group === 'password') === true;
 
-  useEffect(() => {
-    if (shouldAutoRedirect) {
-      console.log('Auto-redirecting to OpenID provider...');
-      window.location.href = `${startupConfig.serverDomain}/oauth/openid`;
+  const send = (payload: IdentityLoginRequest) => {
+    if (!flow) {
+      return;
     }
-  }, [shouldAutoRedirect, startupConfig]);
+    setFailure(null);
+    setAnsweredFlow(null);
+    submit.mutate(
+      { flowId: flow.id, payload },
+      {
+        onSuccess: () => void completeLogin(),
+        onError: (error) => {
+          const response = (error as AxiosError<LoginFailure>).response;
+          if (response?.data?.redirect_browser_to) {
+            window.location.href = response.data.redirect_browser_to;
+            return;
+          }
+          if (isSessionAvailable(error)) {
+            void completeLogin();
+            return;
+          }
+          if (response?.status === 400 && response.data?.ui) {
+            setAnsweredFlow(response.data as IdentityFlow);
+            return;
+          }
+          setAnsweredFlow(null);
+          setFailure(
+            response?.status === 410
+              ? 'com_auth_error_login_expired'
+              : 'com_auth_error_login_server',
+          );
+          void flowQuery.refetch();
+        },
+      },
+    );
+  };
 
-  if (shouldAutoRedirect) {
+  const submitPassword = ({ identifier, password }: TLoginCredentials) =>
+    flow && send({ method: 'password', identifier, password, csrf_token: csrfToken(flow) });
+
+  const submitProvider = (provider: string) =>
+    flow && send({ method: 'oidc', provider, csrf_token: csrfToken(flow) });
+
+  if (flowQuery.isLoading || isSessionAvailable(flowQuery.error)) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center p-4">
-        <p className="text-lg font-semibold">
-          {localize('com_ui_redirecting_to_provider', { 0: startupConfig.openidLabel })}
-        </p>
-        <div className="mt-4">
-          <SocialButton
-            key="openid"
-            enabled={startupConfig.openidLoginEnabled}
-            serverDomain={startupConfig.serverDomain}
-            oauthPath="openid"
-            Icon={() =>
-              startupConfig.openidImageUrl ? (
-                <img src={startupConfig.openidImageUrl} alt="OpenID Logo" className="h-5 w-5" />
-              ) : (
-                <OpenIDIcon />
-              )
-            }
-            label={startupConfig.openidLabel}
-            id="openid"
-          />
-        </div>
+      <div className="flex justify-center py-6">
+        <Spinner />
       </div>
     );
   }
 
+  const errorKey =
+    failure ?? flowErrorKey(flow) ?? (flowQuery.isError ? 'com_auth_error_login_server' : null);
+
   return (
     <>
-      {error != null && <ErrorMessage>{localize(getLoginError(error))}</ErrorMessage>}
-      {startupConfig?.emailLoginEnabled === true && (
-        <LoginForm
-          onSubmit={login}
-          startupConfig={startupConfig}
-          error={error}
-          setError={setError}
-        />
+      {errorKey != null && <ErrorMessage>{localize(errorKey)}</ErrorMessage>}
+      {hasPassword && <LoginForm onSubmit={submitPassword} isSubmitting={submit.isLoading} />}
+      {hasPassword && providers.length > 0 && (
+        <div className="text-text-secondary my-4 text-center text-sm">
+          {localize('com_auth_or')}
+        </div>
       )}
-      {startupConfig?.registrationEnabled === true && (
-        <p className="text-text-secondary my-4 text-center text-sm font-light">
-          {' '}
-          {localize('com_auth_no_account')}{' '}
-          <a
-            href={registerPage()}
-            className="text-accent-primary hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus:text-accent-primary-hover focus:decoration-accent-primary-hover inline-flex p-1 text-sm font-medium underline decoration-transparent transition-all duration-200"
+      <div className="flex flex-col gap-2">
+        {providers.map((provider) => (
+          <Button
+            key={provider.id}
+            type="button"
+            variant="outline"
+            size="auth"
+            shape="soft"
+            className="w-full"
+            disabled={submit.isLoading}
+            onClick={() => submitProvider(provider.id)}
           >
-            {localize('com_auth_sign_up')}
-          </a>
-        </p>
-      )}
+            {localize('com_auth_continue_with', { 0: provider.label })}
+          </Button>
+        ))}
+      </div>
     </>
   );
 }

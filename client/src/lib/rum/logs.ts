@@ -155,7 +155,8 @@ export type ClientLogsOptions = {
   serviceName: string;
   environment?: string;
   buildId: string;
-  getToken: () => string | undefined;
+  /** Whether a signed-in session exists; the proxy authenticates by its cookie. */
+  hasSession: () => boolean;
   getSessionId?: () => string | undefined;
   /** Defaults to `window.fetch`; only the response status is read. */
   fetch?: LogTransport;
@@ -525,8 +526,7 @@ export function createClientLogExporter(options: ClientLogsOptions): ClientLogEx
   };
 
   const transmit = async ({ entries, body }: Batch, keepalive: boolean): Promise<void> => {
-    const token = options.getToken();
-    if (!token || entries.length === 0) {
+    if (!options.hasSession() || entries.length === 0) {
       entries.forEach((entry) => {
         settle(entry, false);
       });
@@ -556,7 +556,7 @@ export function createClientLogExporter(options: ClientLogsOptions): ClientLogEx
     try {
       const response = await send(options.endpoint, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        headers: { 'content-type': 'application/json' },
         body,
         keepalive,
         credentials: 'same-origin',

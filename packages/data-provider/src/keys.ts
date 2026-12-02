@@ -22,6 +22,7 @@ export enum QueryKeys {
   conversationTraceRecords = 'conversationTraceRecords',
   conversationTraceRecord = 'conversationTraceRecord',
   user = 'user',
+  loginFlow = 'loginFlow',
   passkeys = 'passkeys',
   name = 'name', // user key name
   models = 'models',
@@ -161,9 +162,8 @@ export enum MutationKeys {
   fileUsage = 'fileUsage',
   updatePreset = 'updatePreset',
   deletePreset = 'deletePreset',
-  loginUser = 'loginUser',
+  submitLoginFlow = 'submitLoginFlow',
   logoutUser = 'logoutUser',
-  refreshToken = 'refreshToken',
   avatarUpload = 'avatarUpload',
   speechToText = 'speechToText',
   textToSpeech = 'textToSpeech',

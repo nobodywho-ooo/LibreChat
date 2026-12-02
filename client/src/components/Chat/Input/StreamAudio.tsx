@@ -31,7 +31,7 @@ const promiseTimeoutMessage = 'Reader promise timed out';
 const maxPromiseTime = 15000;
 
 export default function StreamAudio({ index = 0 }) {
-  const { token, user } = useAuthContext();
+  const { isAuthenticated, user } = useAuthContext();
 
   const cacheTTS = useRecoilValue(store.cacheTTS);
   const playbackRate = useRecoilValue(store.playbackRate);
@@ -57,7 +57,7 @@ export default function StreamAudio({ index = 0 }) {
   );
 
   useEffect(() => {
-    if (!(token != null && automaticPlayback && shouldPlay && !isFetching)) {
+    if (!(isAuthenticated && automaticPlayback && shouldPlay && !isFetching)) {
       return;
     }
 
@@ -96,7 +96,7 @@ export default function StreamAudio({ index = 0 }) {
         try {
           response = await fetch('/api/files/speech/tts', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               messageId: latestMessage?.messageId,
               runId: activeRunId,
@@ -201,7 +201,7 @@ export default function StreamAudio({ index = 0 }) {
     cacheTTS,
     audioRef,
     voice,
-    token,
+    isAuthenticated,
     user?.id,
   ]);
 

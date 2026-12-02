@@ -19,9 +19,6 @@ import { getClientBuildId } from './build';
 
 const PROXY_API_KEY = 'librechat-rum-proxy';
 
-let rumProxyToken: string | undefined;
-let rumProxyFetchPatched = false;
-
 type HyperDXBrowser = HyperDXActionClient & {
   init: (config: BrowserConfig) => void;
   setGlobalAttributes: (attributes: Record<string, string>) => void;
@@ -30,7 +27,7 @@ type HyperDXBrowser = HyperDXActionClient & {
   resumeSessionRecorder: () => void;
 };
 
-function shouldInitializeRum(config: TRumConfig | undefined, token: string | undefined): boolean {
+function shouldInitializeRum(config: TRumConfig | undefined, isAuthenticated: boolean): boolean {
   if (!config?.enabled || config.provider !== 'hyperdx' || !config.url || !config.serviceName) {
     return false;
   }
@@ -39,12 +36,12 @@ function shouldInitializeRum(config: TRumConfig | undefined, token: string | und
     return !!config.publicToken;
   }
 
-  return config.authMode === 'proxy' && !!token && !config.publicToken;
+  return config.authMode === 'proxy' && isAuthenticated && !config.publicToken;
 }
 
-function isProxyRumWaitingForToken(
+function isProxyRumWaitingForSession(
   config: TRumConfig | undefined,
-  token: string | undefined,
+  isAuthenticated: boolean,
 ): boolean {
   return (
     !!config?.enabled &&
@@ -52,7 +49,7 @@ function isProxyRumWaitingForToken(
     !!config.url &&
     !!config.serviceName &&
     config.authMode === 'proxy' &&
-    !token &&
+    !isAuthenticated &&
     !config.publicToken
   );
 }
@@ -61,7 +58,11 @@ function isProxyRumWaitingForToken(
  * Client logs ride the authenticated proxy only: the browser never holds a collector URL or
  * ingestion key for them, so public-token deployments keep just the RUM SDK's own signals.
  */
-function syncClientLogs(config: TRumConfig, getSessionId: () => string | undefined): void {
+function syncClientLogs(
+  config: TRumConfig,
+  isAuthenticated: boolean,
+  getSessionId: () => string | undefined,
+): void {
   if (config.authMode !== 'proxy' || !config.clientLogs) {
     stopClientLogs();
     return;
@@ -72,63 +73,18 @@ function syncClientLogs(config: TRumConfig, getSessionId: () => string | undefin
     serviceName: config.serviceName,
     environment: config.environment,
     buildId: getClientBuildId() ?? 'unknown',
-    getToken: () => rumProxyToken,
+    hasSession: () => isAuthenticated,
     getSessionId,
   });
   forwardQueuedAssetEvents();
 }
 
-function getApiKey(config: TRumConfig, token: string | undefined): string {
+function getApiKey(config: TRumConfig, isAuthenticated: boolean): string {
   if (config.authMode === 'proxy') {
-    return token ? PROXY_API_KEY : '';
+    return isAuthenticated ? PROXY_API_KEY : '';
   }
 
   return config.publicToken ?? '';
-}
-
-function isRumProxyRequest(input: RequestInfo | URL, proxyUrl: string): boolean {
-  const rawUrl =
-    typeof Request !== 'undefined' && input instanceof Request ? input.url : input.toString();
-  const url = new URL(rawUrl, window.location.origin);
-  const proxy = new URL(proxyUrl, window.location.origin);
-
-  return url.origin === window.location.origin && url.pathname.startsWith(`${proxy.pathname}/`);
-}
-
-function withAuthorization(
-  input: RequestInfo | URL,
-  init: RequestInit | undefined,
-  token: string,
-): [RequestInfo | URL, RequestInit | undefined] {
-  const headers = new Headers(
-    init?.headers ??
-      (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined),
-  );
-  headers.set('authorization', `Bearer ${token}`);
-
-  if (typeof Request !== 'undefined' && input instanceof Request) {
-    return [new Request(input, { ...init, headers }), undefined];
-  }
-
-  return [input, { ...init, headers }];
-}
-
-function ensureRumProxyAuth(proxyUrl: string): void {
-  if (rumProxyFetchPatched || typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return;
-  }
-
-  const originalFetch = window.fetch.bind(window);
-  const patchedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    if (rumProxyToken && isRumProxyRequest(input, proxyUrl)) {
-      const [authorizedInput, authorizedInit] = withAuthorization(input, init, rumProxyToken);
-      return originalFetch(authorizedInput, authorizedInit);
-    }
-
-    return originalFetch(input, init);
-  };
-  window.fetch = patchedFetch;
-  rumProxyFetchPatched = true;
 }
 
 function buildGlobalAttributes(
@@ -158,7 +114,7 @@ async function loadHyperDX(): Promise<HyperDXBrowser> {
 
 export default function useRum(): void {
   const { data: startupConfig, isFetched: startupConfigFetched } = useGetStartupConfig();
-  const { token, user } = useAuthContext();
+  const { isAuthenticated, user } = useAuthContext();
   const location = useLocation();
   const initializedKeyRef = useRef<string | undefined>(undefined);
   const sampledInitKeyRef = useRef<string | undefined>(undefined);
@@ -202,26 +158,21 @@ export default function useRum(): void {
       return;
     }
 
-    if (!shouldInitializeRum(rumConfig, token)) {
+    if (!shouldInitializeRum(rumConfig, isAuthenticated)) {
       stopClientLogs();
       hyperDxRef.current?.stopSessionRecorder();
       if (rumConfig?.authMode === 'proxy') {
-        rumProxyToken = undefined;
         hyperDxRef.current = undefined;
         initializedKeyRef.current = undefined;
       }
-      if (!isProxyRumWaitingForToken(rumConfig, token)) {
+      if (!isProxyRumWaitingForSession(rumConfig, isAuthenticated)) {
         discardEarlyRumQueue();
       }
       return;
     }
 
     const config = rumConfig;
-    const apiKey = getApiKey(config, token);
-    if (config.authMode === 'proxy') {
-      rumProxyToken = token;
-      ensureRumProxyAuth(config.url);
-    }
+    const apiKey = getApiKey(config, isAuthenticated);
 
     const identity = config.authMode === 'proxy' ? JSON.stringify([user?.tenantId, user?.id]) : '';
     const samplingKey = [config.url, config.serviceName, config.authMode, apiKey, identity].join(
@@ -237,7 +188,7 @@ export default function useRum(): void {
           hyperDxRef.current.resumeSessionRecorder();
         }
       }
-      syncClientLogs(config, getSessionId);
+      syncClientLogs(config, isAuthenticated, getSessionId);
       return;
     }
 
@@ -260,7 +211,7 @@ export default function useRum(): void {
       return;
     }
 
-    syncClientLogs(config, getSessionId);
+    syncClientLogs(config, isAuthenticated, getSessionId);
 
     let cancelled = false;
 
@@ -296,7 +247,7 @@ export default function useRum(): void {
     return () => {
       cancelled = true;
     };
-  }, [rumConfig, replayEnabled, startupConfigFetched, token, user]);
+  }, [rumConfig, replayEnabled, startupConfigFetched, isAuthenticated, user]);
 
   useEffect(() => {
     hyperDxRef.current?.setGlobalAttributes(

@@ -1,23 +1,16 @@
 import React, { useState, useCallback } from 'react';
 import { LockIcon, Trash } from 'lucide-react';
-import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import {
-  InputOTPSeparator,
   OGDialogContent,
   OGDialogTrigger,
   OGDialogHeader,
-  InputOTPGroup,
   OGDialogTitle,
-  InputOTPSlot,
   OGDialog,
-  InputOTP,
   Spinner,
   Button,
   Label,
   Input,
 } from '@librechat/client';
-import type { TDeleteUserRequest } from 'librechat-data-provider';
-import BackupCodeInput, { isBackupCode } from '~/components/Auth/BackupCodeInput';
 import { useDeleteUserMutation } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { LocalizeFunction } from '~/common';
@@ -33,22 +26,12 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
 
   const [isDialogOpen, setDialogOpen] = useState<boolean>(false);
   const [isLocked, setIsLocked] = useState(true);
-  const [otpToken, setOtpToken] = useState('');
-  const [useBackup, setUseBackup] = useState(false);
-
-  const needs2FA = !!user?.twoFactorEnabled;
 
   const handleDeleteUser = () => {
     if (isLocked) {
       return;
     }
-
-    let payload: TDeleteUserRequest | undefined;
-    if (needs2FA && otpToken.trim()) {
-      payload = useBackup ? { backupCode: otpToken.trim() } : { token: otpToken.trim() };
-    }
-
-    deleteUser(payload);
+    deleteUser(undefined);
   };
 
   const handleInputChange = useCallback(
@@ -59,8 +42,6 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
     },
     [user?.email],
   );
-
-  const otpReady = !needs2FA || (useBackup ? isBackupCode(otpToken) : otpToken.length === 6);
 
   return (
     <>
@@ -99,52 +80,7 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
                 (e) => handleInputChange(e.target.value),
               )}
             </div>
-            {needs2FA && (
-              <div className="mb-4 space-y-3">
-                <Label className="text-sm font-medium">
-                  {localize('com_ui_2fa_verification_required')}
-                </Label>
-                <div className="flex justify-center">
-                  {useBackup ? (
-                    <BackupCodeInput value={otpToken} onChange={setOtpToken} />
-                  ) : (
-                    <InputOTP
-                      value={otpToken}
-                      onChange={setOtpToken}
-                      maxLength={6}
-                      pattern={REGEXP_ONLY_DIGITS}
-                    >
-                      <>
-                        <InputOTPGroup>
-                          <InputOTPSlot index={0} />
-                          <InputOTPSlot index={1} />
-                          <InputOTPSlot index={2} />
-                        </InputOTPGroup>
-                        <InputOTPSeparator />
-                        <InputOTPGroup>
-                          <InputOTPSlot index={3} />
-                          <InputOTPSlot index={4} />
-                          <InputOTPSlot index={5} />
-                        </InputOTPGroup>
-                      </>
-                    </InputOTP>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  variant="link"
-                  onClick={() => {
-                    setUseBackup(!useBackup);
-                    setOtpToken('');
-                  }}
-                  size="bare"
-                  className="font-normal"
-                >
-                  {useBackup ? localize('com_ui_use_2fa_code') : localize('com_ui_use_backup_code')}
-                </Button>
-              </div>
-            )}
-            {renderDeleteButton(handleDeleteUser, isDeleting, isLocked || !otpReady, localize)}
+            {renderDeleteButton(handleDeleteUser, isDeleting, isLocked, localize)}
           </div>
         </OGDialogContent>
       </OGDialog>

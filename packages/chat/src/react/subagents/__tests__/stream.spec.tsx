@@ -88,7 +88,7 @@ const host: StreamHost = {
   }),
   useResumeSettings: () => ({ configLoaded: true, conversation: null }),
 };
-const transport = createSSETransport({ token: 'token-1' });
+const transport = createSSETransport();
 
 const selection: ActiveSubagentPanel = {
   host: 'conversation',
@@ -184,7 +184,7 @@ describe('useSubagentActivityStream', () => {
     expect(streams[0]?.url).toContain(
       '/api/convos/parent%20conversation/subagents/child%2Fthread/tasks/task%3F1/activity',
     );
-    expect(streams[0]?.options.headers).toEqual({ Authorization: 'Bearer token-1' });
+    expect(streams[0]?.options.headers).toBeUndefined();
 
     act(() => {
       streams[0]?.emit('message', {

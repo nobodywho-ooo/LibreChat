@@ -1,5 +1,4 @@
 import { SSE } from 'sse.js';
-import { request } from 'librechat-data-provider';
 import type {
   ChatFrame,
   ChatEvent,
@@ -13,10 +12,7 @@ type StreamErrorEvent = MessageEvent & { responseCode?: number };
 type ReadyStateChangeEvent = Event & { readyState?: number };
 type EventCallback = (event: ChatEvent) => void;
 
-const jsonHeaders = (token?: string) => ({
-  'Content-Type': 'application/json',
-  Authorization: `Bearer ${token}`,
-});
+const jsonHeaders = { 'Content-Type': 'application/json' };
 
 /** Parses one `message` event and emits it normalized; a frame that is not JSON is skipped. */
 const emitFrame = (onEvent: EventCallback) => (e: MessageEvent) => {
@@ -32,37 +28,6 @@ const emitFrame = (onEvent: EventCallback) => (e: MessageEvent) => {
     onEvent(event);
   }
 };
-
-/**
- * Resolves to the refreshed token, `null` when the refresh failed, or `false` when it answered
- * with a two-factor setup credential and the page is leaving for setup. An access token that
- * expired first turns enrollment enforcement into a 401 the stream cannot read, so the refresh is
- * where enrollment surfaces: it succeeds without a token, which is not a failure to report.
- */
-async function refreshToken(): Promise<string | null | false> {
-  try {
-    const refreshResponse = await request.refreshToken();
-    if (request.redirectIfTwoFactorSetupPayload(refreshResponse)) {
-      return false;
-    }
-    const refreshedToken = refreshResponse?.token ?? '';
-    if (!refreshedToken) {
-      throw new Error('Token refresh failed.');
-    }
-    return refreshedToken;
-  } catch (error) {
-    /* token refresh failed, continue handling the original 401 */
-    console.log(error);
-    return null;
-  }
-}
-
-/**
- * Enrollment enforcement answers the stream with a 403 no retry can clear, and this raw XHR
- * bypasses the fetch interceptor that turns it into the setup redirect elsewhere.
- */
-const isTwoFactorSetupRefusal = (e: StreamErrorEvent): boolean =>
-  e.responseCode === 403 && request.redirectIfTwoFactorSetupPayload(e.data);
 
 /**
  * An HTTP failure body is often empty or HTML, so one that is not JSON is
@@ -81,11 +46,11 @@ function parseErrorBody(body: unknown, status?: number): ChatErrorData | undefin
 
 /**
  * POSTs the turn with `sse.js` and normalizes what comes back. Owns the wire:
- * frame parsing, named `attachment`/`error` events, and one token refresh and
- * retry on a 401. A frame that is not JSON is logged and skipped, so the
- * frames behind it in the same chunk still dispatch.
+ * frame parsing and named `attachment`/`error` events. The session cookie
+ * authenticates the stream. A frame that is not JSON is logged and skipped, so
+ * the frames behind it in the same chunk still dispatch.
  */
-export function createSSETransport({ token }: { token?: string }): ChatTransport {
+export function createSSETransport(): ChatTransport {
   return {
     send({ server, payload }, { signal, onEvent }) {
       if (signal.aborted) {
@@ -94,7 +59,7 @@ export function createSSETransport({ token }: { token?: string }): ChatTransport
 
       const sse = new SSE(server, {
         payload: JSON.stringify(payload),
-        headers: jsonHeaders(token),
+        headers: jsonHeaders,
       });
 
       sse.addEventListener('open', () => {
@@ -111,30 +76,7 @@ export function createSSETransport({ token }: { token?: string }): ChatTransport
 
       sse.addEventListener('message', emitFrame(onEvent));
 
-      let refreshed = false;
-      /** sse.js marks the connection closed on a 401, but the turn is still
-       * live until the retry settles, so an abort meanwhile must still cancel. */
-      let refreshing = false;
-      sse.addEventListener('error', async (e: StreamErrorEvent) => {
-        if (isTwoFactorSetupRefusal(e)) {
-          return;
-        }
-        if (e.responseCode === 401 && !refreshed) {
-          refreshed = true;
-          refreshing = true;
-          const refreshedToken = await refreshToken();
-          refreshing = false;
-          if (signal.aborted || refreshedToken === false) {
-            return;
-          }
-          if (refreshedToken) {
-            sse.headers = jsonHeaders(refreshedToken);
-            request.dispatchTokenUpdatedEvent(refreshedToken);
-            sse.stream();
-            return;
-          }
-        }
-
+      sse.addEventListener('error', (e: StreamErrorEvent) => {
         let data: ChatErrorData | null | undefined;
         try {
           data = JSON.parse(e.data);
@@ -152,7 +94,7 @@ export function createSSETransport({ token }: { token?: string }): ChatTransport
       signal.addEventListener(
         'abort',
         () => {
-          const wasOpen = sse.readyState <= 1 || refreshing;
+          const wasOpen = sse.readyState <= 1;
           sse.close();
           if (wasOpen) {
             // @ts-expect-error sse.js declares dispatchEvent as (type, listener); it takes an event
@@ -171,7 +113,7 @@ export function createSSETransport({ token }: { token?: string }): ChatTransport
       }
 
       const sse = new SSE(url, {
-        headers: { Authorization: `Bearer ${token}`, ...headers },
+        headers,
         method: 'GET',
       });
 
@@ -180,9 +122,8 @@ export function createSSETransport({ token }: { token?: string }): ChatTransport
        * anything, so the frames decide what that means: after `final` it is
        * the ordinary end of the stream, before it an intermediary dropped the
        * connection underneath the attachment. `failureSeen` is set by every
-       * `error` and `abort` (including a 401 whose refresh restreams), so the
-       * silent close below does not add a second verdict to one they already
-       * accounted for; `open` clears it for the refreshed reattachment.
+       * `error` and `abort`, so the silent close below does not add a second
+       * verdict to one they already accounted for.
        */
       let final = false;
       let failureSeen = false;
@@ -198,25 +139,8 @@ export function createSSETransport({ token }: { token?: string }): ChatTransport
 
       sse.addEventListener('message', emitFrame(dispatch));
 
-      let refreshed = false;
-      sse.addEventListener('error', async (e: StreamErrorEvent) => {
+      sse.addEventListener('error', (e: StreamErrorEvent) => {
         failureSeen = true;
-        if (isTwoFactorSetupRefusal(e)) {
-          return;
-        }
-        if (e.responseCode === 401 && !refreshed) {
-          refreshed = true;
-          const refreshedToken = await refreshToken();
-          if (signal.aborted || refreshedToken === false) {
-            return;
-          }
-          if (refreshedToken) {
-            sse.headers = { ...sse.headers, Authorization: `Bearer ${refreshedToken}` };
-            request.dispatchTokenUpdatedEvent(refreshedToken);
-            sse.stream();
-            return;
-          }
-        }
         dispatch({
           type: 'error',
           status: e.responseCode,

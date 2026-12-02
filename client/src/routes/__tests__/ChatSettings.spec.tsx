@@ -19,7 +19,6 @@ jest.mock('~/data-provider', () => ({
 jest.mock('~/hooks/AuthContext', () => ({
   useAuthContext: () => ({
     user: mockUser,
-    token: mockUser ? 'token-1' : undefined,
     isAuthenticated: mockUser != null,
   }),
 }));
@@ -147,7 +146,6 @@ describe('ChatSettingsProvider', () => {
 
     expect(result.current.settings.auth).toEqual({
       user: mockUser,
-      token: 'token-1',
       isAuthenticated: true,
     });
   });

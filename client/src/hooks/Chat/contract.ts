@@ -78,8 +78,6 @@ export type ChatConfig = {
 export type ChatAuth = {
   /** Fills user variables such as `{{current_user}}` in a conversation's prompt prefix. */
   user?: TUser;
-  /** Bearer token the chat's streams and run aborts authenticate with. */
-  token?: string;
   isAuthenticated?: boolean;
 };
 
@@ -149,10 +147,10 @@ export type AbortRunRequest = {
  */
 export interface Transport {
   /**
-   * The stream side for one bearer token: `send` streams a turn that carries its own response
-   * (Assistants), `reconnectToStream` attaches to a generation running on the server.
+   * The stream side: `send` streams a turn that carries its own response (Assistants),
+   * `reconnectToStream` attaches to a generation running on the server.
    */
-  stream: (auth: { token?: string }) => ChatTransport;
+  stream: () => ChatTransport;
   /**
    * POSTs a turn to a resumable generation route. Resolves to the start response, which names
    * the stream to attach to; rejects with the HTTP failure, its body on `response.data`.
@@ -161,7 +159,7 @@ export interface Transport {
   /** Stops a resumable generation; the stream then reports the abort. AI SDK: `stop`. */
   abort: (params: AbortStreamParams) => Promise<AbortStreamResponse>;
   /** Stops an Assistants run, which has no resumable generation to address. */
-  abortRun: (request: AbortRunRequest, auth: { token?: string }) => Promise<Response>;
+  abortRun: (request: AbortRunRequest) => Promise<Response>;
   /** Queues a message for injection into the running generation. */
   steer: (params: SteerMessageParams) => Promise<SteerMessageResponse>;
   /** Withdraws a steer that has not been injected yet. */

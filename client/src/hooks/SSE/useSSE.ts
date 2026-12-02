@@ -53,7 +53,7 @@ export default function useSSE(
   const setActiveRunId = useSetAtom(activeRunFamily(runIndex));
 
   const { auth, config } = useChatSettings();
-  const { token, isAuthenticated = false } = auth;
+  const { isAuthenticated = false } = auth;
   const transport = useChatTransport();
   const [completed, setCompleted] = useState(new Set());
   const setAbortScroll = useSetAtom(abortScrollFamily(runIndex));
@@ -320,7 +320,7 @@ export default function useSSE(
     const controller = new AbortController();
     setIsSubmitting(true);
     transport
-      .stream({ token })
+      .stream()
       .send({ server: payloadData.server, payload }, { signal: controller.signal, onEvent });
 
     return () => controller.abort();

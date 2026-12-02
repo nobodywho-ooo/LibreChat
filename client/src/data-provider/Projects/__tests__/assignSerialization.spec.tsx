@@ -1,9 +1,10 @@
 import { RecoilRoot } from 'recoil';
+import { dataService, QueryKeys } from 'librechat-data-provider';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { dataService, QueryKeys, setTokenHeader } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { useAssignConversationToProjectMutation, getPendingAssignment } from '../mutations';
+import { setSessionPrincipal } from '~/utils/session';
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -48,8 +49,7 @@ const wrapper = ({ children }: { children: ReactNode }) => {
 /** Assignments are attributed to the account whose credentials they will travel
  *  with, so the tests need a session installed. */
 const signInAs = (userId: string) => {
-  const claims = btoa(JSON.stringify({ id: userId })).replace(/=+$/, '');
-  setTokenHeader(`header.${claims}.signature`);
+  setSessionPrincipal(userId);
 };
 
 describe('useAssignConversationToProjectMutation', () => {
@@ -62,7 +62,7 @@ describe('useAssignConversationToProjectMutation', () => {
   });
 
   afterEach(() => {
-    setTokenHeader(undefined);
+    setSessionPrincipal(undefined);
   });
 
   /* The drag targets, the row menu and the project dialog each hold their own
@@ -209,7 +209,7 @@ describe('useAssignConversationToProjectMutation', () => {
       await Promise.resolve();
     });
 
-    setTokenHeader(undefined);
+    setSessionPrincipal(undefined);
 
     await act(async () => {
       first.resolve(response('c-5', 'project-b') as never);

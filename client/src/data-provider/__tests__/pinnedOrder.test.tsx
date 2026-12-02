@@ -1,4 +1,3 @@
-import { setTokenHeader } from 'librechat-data-provider';
 import { dataService, QueryKeys } from 'librechat-data-provider';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,6 +10,7 @@ import {
   useUpdatePinnedOrderMutation,
 } from '../Favorites';
 import { usePinnedConversationsQuery } from '../queries';
+import { setSessionPrincipal } from '~/utils/session';
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -51,11 +51,10 @@ const deferred = <T,>() => {
 /** A token shaped like the real one: the `id` claim is what attributes a write. */
 const signInAs = (userId: string | undefined) => {
   if (userId == null) {
-    setTokenHeader(undefined);
+    setSessionPrincipal(undefined);
     return;
   }
-  const claims = btoa(JSON.stringify({ id: userId })).replace(/=+$/, '');
-  setTokenHeader(`header.${claims}.signature`);
+  setSessionPrincipal(userId);
 };
 
 const setup = (userId: string | undefined = 'user-a') => {

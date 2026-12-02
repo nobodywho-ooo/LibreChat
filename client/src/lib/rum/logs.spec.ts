@@ -40,7 +40,7 @@ function options(overrides: Partial<ClientLogsOptions> = {}): ClientLogsOptions 
     serviceName: 'librechat-web',
     environment: 'demo',
     buildId: 'index-Ab12Cd.js',
-    getToken: () => 'session-jwt',
+    hasSession: () => true,
     getSessionId: () => 'hdx-session-1',
     fetch: fetchMock,
     ...overrides,
@@ -99,10 +99,7 @@ describe('createClientLogExporter', () => {
     expect(url).toBe('/api/rum/v1/logs');
     expect(init?.method).toBe('POST');
     expect(init?.keepalive).toBe(false);
-    expect(init?.headers).toEqual({
-      'content-type': 'application/json',
-      authorization: 'Bearer session-jwt',
-    });
+    expect(init?.headers).toEqual({ 'content-type': 'application/json' });
 
     const payload = payloadAt(0);
     expect(attributesOf(payload.resourceLogs[0].resource.attributes)).toEqual(

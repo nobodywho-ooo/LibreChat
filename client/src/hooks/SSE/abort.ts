@@ -13,14 +13,12 @@ import {
 } from '~/utils';
 import { createErrorMessage, resolveErrorTurn, resolveSettledErrorReadState } from './turns';
 import { useChatTransport } from '~/Providers/ChatTransportContext';
-import { useChatSettings } from '~/Providers/ChatSettingsContext';
 
 /** Writes a failed or stopped turn: the error card, a cancelled run, and an abort that settles from what streamed. */
 export default function useAbortHandlers(
   ctx: EventHandlerContext,
   finalHandler: (data: TFinalResData, submission: EventSubmission) => void,
 ) {
-  const { token } = useChatSettings().auth;
   const transport = useChatTransport();
   const {
     setCompleted,
@@ -169,10 +167,10 @@ export default function useAbortHandlers(
       }
 
       try {
-        const response = await transport.abortRun(
-          { endpoint: endpoint ?? '', abortKey: runAbortKey },
-          { token },
-        );
+        const response = await transport.abortRun({
+          endpoint: endpoint ?? '',
+          abortKey: runAbortKey,
+        });
 
         // Check if the response is JSON
         const contentType = response.headers.get('content-type');
@@ -217,7 +215,6 @@ export default function useAbortHandlers(
       }
     },
     [
-      token,
       transport,
       getMessages,
       setMessages,

@@ -48,7 +48,7 @@ jest.mock('~/hooks/AuthContext', () => {
   const { createContext } = jest.requireActual('react');
   return {
     AuthContext: createContext(undefined),
-    useAuthContext: () => ({ token: 'test-token', isAuthenticated: true }),
+    useAuthContext: () => ({ isAuthenticated: true }),
   };
 });
 
@@ -95,7 +95,7 @@ const chatSettings = {
   ...defaultChatSettings,
   usePaneConversation,
   usePaneConversationState,
-  auth: { token: 'test-token', isAuthenticated: true },
+  auth: { isAuthenticated: true },
 };
 
 function createWrapper(
@@ -244,7 +244,7 @@ describe('chat transport boundary', () => {
       expect(request.server).toBe('/api/agents/chat/agents');
       expect(request.payload).toEqual(expect.objectContaining({ text: 'Hello' }));
       expect(options.signal).toBeInstanceOf(AbortSignal);
-      expect(fake.transport.stream).toHaveBeenCalledWith({ token: 'test-token' });
+      expect(fake.transport.stream).toHaveBeenCalledWith();
       expect(fake.streams[0].url).toContain('/api/agents/chat/stream/convo-1');
       expect(fake.streams[0].url).toContain('generationCreatedAt=1000');
     });
@@ -277,7 +277,7 @@ describe('chat transport boundary', () => {
         wrapper: createWrapper(fake.transport),
       });
 
-      expect(fake.transport.stream).toHaveBeenCalledWith({ token: 'test-token' });
+      expect(fake.transport.stream).toHaveBeenCalledWith();
       expect(fake.sends).toHaveLength(1);
       expect(fake.sends[0].server).toBe('/api/assistants/v2/chat');
       expect(fake.sends[0].payload).toEqual(expect.objectContaining({ text: 'Hello' }));
@@ -354,10 +354,10 @@ describe('chat transport boundary', () => {
       });
 
       await waitFor(() => expect(fake.transport.abortRun).toHaveBeenCalledTimes(1));
-      expect(fake.transport.abortRun).toHaveBeenCalledWith(
-        { endpoint: 'assistants', abortKey: 'convo-1:' },
-        { token: 'test-token' },
-      );
+      expect(fake.transport.abortRun).toHaveBeenCalledWith({
+        endpoint: 'assistants',
+        abortKey: 'convo-1:',
+      });
       await waitFor(() => expect(helpers.setIsSubmitting).toHaveBeenLastCalledWith(false));
     });
   });
@@ -630,7 +630,7 @@ describe('chat transport boundary', () => {
       });
 
       await waitFor(() => expect(fake.streams).toHaveLength(1));
-      expect(fake.transport.stream).toHaveBeenCalledWith({ token: 'test-token' });
+      expect(fake.transport.stream).toHaveBeenCalledWith();
       expect(fake.streams[0].url).toContain('/api/agents/chat/stream/convo-1');
       expect(fake.streams[0].url).toContain('resume=true');
       expect(fake.streams[0].url).toContain('generationCreatedAt=2000');

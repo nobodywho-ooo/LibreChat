@@ -76,7 +76,6 @@ jest.mock('sse.js', () => {
   return { SSE };
 });
 
-const mockRedirectIfTwoFactorSetupPayload = jest.fn((_payload: unknown) => false);
 const mockSetQueryData = jest.fn();
 const mockGetQueryData = jest.fn();
 const mockFetchQuery = jest.fn();
@@ -195,7 +194,7 @@ jest.mock('~/Providers/ChatSettingsContext', () => {
   const actual = jest.requireActual('~/Providers/ChatSettingsContext');
   const settings = {
     ...actual.defaultChatSettings,
-    auth: { token: 'test-token', isAuthenticated: true },
+    auth: { isAuthenticated: true },
   };
   return { ...actual, useChatSettings: () => settings };
 });
@@ -304,10 +303,6 @@ jest.mock('librechat-data-provider', () => {
         streamId: 'stream-123',
         generationCreatedAt: 1000,
       }),
-      refreshToken: jest.fn(),
-      dispatchTokenUpdatedEvent: jest.fn(),
-      redirectIfTwoFactorSetupPayload: (payload: unknown) =>
-        mockRedirectIfTwoFactorSetupPayload(payload),
     },
   };
 });
@@ -471,15 +466,11 @@ describe('useResumableSSE', () => {
       conversationId: CONV_ID,
       endpoint: 'agents',
     });
-    mockRedirectIfTwoFactorSetupPayload.mockReset();
-    mockRedirectIfTwoFactorSetupPayload.mockReturnValue(false);
     (request.post as jest.Mock).mockReset();
     (request.post as jest.Mock).mockResolvedValue({
       streamId: 'stream-123',
       generationCreatedAt: 1000,
     });
-    (request.refreshToken as jest.Mock).mockReset();
-    (request.dispatchTokenUpdatedEvent as jest.Mock).mockReset();
     mockPostGenerationRequest.mockReset();
     mockPostGenerationRequest.mockImplementation((url: string, body: Record<string, unknown>) =>
       request.post(url, { ...body, generationProtocolVersion: 2 }),
@@ -2076,10 +2067,7 @@ describe('useResumableSSE', () => {
     expect(initialSSE._url).toBe(
       '/api/agents/chat/stream/stream-epoch?generationCreatedAt=1000&generationProtocolVersion=2',
     );
-    expect(initialSSE.headers).toEqual({
-      Authorization: 'Bearer test-token',
-      'X-LibreChat-Generation-Protocol': '2',
-    });
+    expect(initialSSE.headers).toEqual({ 'X-LibreChat-Generation-Protocol': '2' });
     expect(request.post).toHaveBeenCalledWith(
       '/api/agents/chat',
       expect.objectContaining({ generationProtocolVersion: 2 }),
@@ -2121,29 +2109,6 @@ describe('useResumableSSE', () => {
       '/api/agents/chat/stream/stream-123?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     expect(mockErrorHandler).not.toHaveBeenCalled();
-    unmount();
-  });
-
-  it('preserves the generation protocol header across a 401 token refresh', async () => {
-    (request.refreshToken as jest.Mock).mockResolvedValueOnce({ token: 'refreshed-token' });
-    const submission = buildSubmission();
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-    const sse = getLastSSE();
-
-    await act(async () => {
-      sse._emit('error', { responseCode: 401 });
-      await Promise.resolve();
-    });
-
-    expect(sse.headers).toEqual({
-      Authorization: 'Bearer refreshed-token',
-      'X-LibreChat-Generation-Protocol': '2',
-    });
-    expect(request.dispatchTokenUpdatedEvent).toHaveBeenCalledWith('refreshed-token');
-    expect(sse.stream).toHaveBeenCalledTimes(2);
     unmount();
   });
 
@@ -5208,41 +5173,7 @@ describe('useResumableSSE', () => {
     unmount();
   });
 
-  /**
-   * The stream runs on a raw XHR, so the interceptor that turns an enrollment 403 into the setup
-   * redirect never sees it. Without the explicit branch the condition looks like a transport
-   * failure and burns the whole reconnect ladder on a request the server is bound to refuse.
-   */
-  const enrollmentBody = JSON.stringify({
-    code: 'two_factor_enrollment_required',
-    twoFASetupRequired: true,
-    tempToken: 'setup-token',
-  });
-
-  it('leaves for setup on an enrollment 403 instead of reconnecting', async () => {
-    jest.useFakeTimers();
-    mockRedirectIfTwoFactorSetupPayload.mockReturnValue(true);
-    const submission = buildSubmission();
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-
-    const sse = getLastSSE();
-    const sseCount = mockSSEInstances.length;
-
-    await act(async () => {
-      sse._emit('error', { responseCode: 403, data: enrollmentBody });
-    });
-    await advanceRetryTimer(60000);
-
-    expect(mockRedirectIfTwoFactorSetupPayload).toHaveBeenCalledWith(enrollmentBody);
-    expect(mockSSEInstances.length).toBe(sseCount);
-    expect(mockErrorHandler).not.toHaveBeenCalled();
-    unmount();
-  });
-
-  it('keeps reconnecting on a 403 that is not an enrollment response', async () => {
+  it('keeps reconnecting on a 403', async () => {
     jest.useFakeTimers();
     const submission = buildSubmission();
     const chatHelpers = buildChatHelpers();
@@ -5258,44 +5189,7 @@ describe('useResumableSSE', () => {
     });
     await advanceRetryTimer(60000);
 
-    /** Only enrollment may short-circuit; every other 403 keeps the existing recovery. */
     expect(mockSSEInstances.length).toBeGreaterThan(sseCount);
-    unmount();
-  });
-
-  /**
-   * An access token that expired first turns enforcement into a 401, so the refresh is where the
-   * setup credential arrives. It answers successfully and without a token, which reads as a failed
-   * refresh unless the payload is inspected.
-   */
-  it('leaves for setup when the 401 refresh answers with enrollment', async () => {
-    jest.useFakeTimers();
-    const enrollmentPayload = {
-      code: 'two_factor_enrollment_required',
-      twoFASetupRequired: true,
-      tempToken: 'setup-token',
-    };
-    (request.refreshToken as jest.Mock).mockResolvedValueOnce(enrollmentPayload);
-    mockRedirectIfTwoFactorSetupPayload.mockReturnValue(true);
-    const submission = buildSubmission();
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-
-    const sse = getLastSSE();
-    const sseCount = mockSSEInstances.length;
-
-    await act(async () => {
-      sse._emit('error', { responseCode: 401 });
-      await Promise.resolve();
-    });
-    await advanceRetryTimer(60000);
-
-    expect(mockRedirectIfTwoFactorSetupPayload).toHaveBeenCalledWith(enrollmentPayload);
-    expect(sse.stream).toHaveBeenCalledTimes(1);
-    expect(mockSSEInstances.length).toBe(sseCount);
-    expect(mockErrorHandler).not.toHaveBeenCalled();
     unmount();
   });
 

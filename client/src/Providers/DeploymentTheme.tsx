@@ -12,8 +12,8 @@ import { useRecoilValue } from 'recoil';
 import { notifyManager, useQueryClient } from '@tanstack/react-query';
 import { QueryKeys, MutationKeys, isBundledThemeName } from 'librechat-data-provider';
 import { ThemeProvider, fromLegacyTheme, validateThemeDefinition } from '@librechat/client';
-import type { TInterfaceConfig, TRefreshTokenResponse } from 'librechat-data-provider';
 import type { IThemeRGB, ThemeDefinition } from '@librechat/client';
+import type { TInterfaceConfig } from 'librechat-data-provider';
 import type { ComponentProps } from 'react';
 import {
   themeOwner,
@@ -172,12 +172,7 @@ function useThemeCache(owner?: string) {
       if (event?.type !== 'updated') {
         return;
       }
-      const { status, data } = event.mutation.state;
-      const tokenless = status === 'success' && !(data as TRefreshTokenResponse | undefined)?.token;
-      if (
-        (key === MutationKeys.deleteUser && status === 'success') ||
-        (key === MutationKeys.refreshToken && (status === 'error' || tokenless))
-      ) {
+      if (key === MutationKeys.deleteUser && event.mutation.state.status === 'success') {
         drop();
       }
     });

@@ -63,7 +63,6 @@ describe('useRum', () => {
     mockUseLocation.mockReturnValue({ pathname: '/c/conversation-123' });
     mockUseAuthContext.mockReturnValue({
       isAuthenticated: true,
-      token: 'jwt-token',
       user: {
         id: 'user-123',
         role: 'USER',
@@ -198,7 +197,7 @@ describe('useRum', () => {
     '/verify',
     '/oauth/success',
   ])('does not start replay on %s even in public-token mode', async (pathname) => {
-    mockUseAuthContext.mockReturnValue({ token: undefined, user: undefined });
+    mockUseAuthContext.mockReturnValue({ isAuthenticated: false, user: undefined });
     mockUseLocation.mockReturnValue({ pathname, search: '?tempToken=fake-login-token' });
     mockUseGetStartupConfig.mockReturnValue({
       isFetched: true,
@@ -264,7 +263,7 @@ describe('useRum', () => {
 
     const { rerender } = renderHook(() => useRum());
     await waitFor(() => expect(mockResumeSessionRecorder).toHaveBeenCalled());
-    mockUseAuthContext.mockReturnValue({ token: undefined, user: undefined });
+    mockUseAuthContext.mockReturnValue({ isAuthenticated: false, user: undefined });
     rerender();
     expect(mockStopSessionRecorder).toHaveBeenCalledTimes(1);
   });
@@ -354,10 +353,9 @@ describe('useRum', () => {
     expect(queueSpaRouteChange).not.toHaveBeenCalled();
   });
 
-  it('preserves the early RUM queue while proxy mode waits for an auth token', async () => {
+  it('preserves the early RUM queue while proxy mode waits for a session', async () => {
     mockUseAuthContext.mockReturnValue({
       isAuthenticated: false,
-      token: undefined,
       user: undefined,
     });
     mockUseGetStartupConfig.mockReturnValue({
@@ -415,12 +413,7 @@ describe('useRum', () => {
     );
   });
 
-  it('initializes proxy RUM with the LibreChat bearer token for same-origin ingest', async () => {
-    const fetchMock = jest.fn(
-      (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
-        Promise.resolve({ ok: true, status: 200 } as Response),
-    );
-    window.fetch = Object.assign(fetchMock, { preconnect: () => undefined });
+  it('initializes proxy RUM for same-origin ingest', async () => {
     mockUseGetStartupConfig.mockReturnValue({
       isFetched: true,
       data: {
@@ -449,18 +442,11 @@ describe('useRum', () => {
         url: '/api/rum',
       });
     });
-
-    await window.fetch('/api/rum/v1/traces', { method: 'POST' });
-
-    const headers = fetchMock.mock.calls[0]?.[1]?.headers;
-    expect(headers).toBeInstanceOf(Headers);
-    expect((headers as Headers).get('authorization')).toBe('Bearer jwt-token');
   });
 
-  it('does not initialize proxy RUM without an authenticated token', async () => {
+  it('does not initialize proxy RUM without a session', async () => {
     mockUseAuthContext.mockReturnValue({
       isAuthenticated: false,
-      token: undefined,
       user: undefined,
     });
     mockUseGetStartupConfig.mockReturnValue({
@@ -518,7 +504,7 @@ describe('useRum', () => {
       clientLogs: true,
     };
 
-    it('starts proxy-mode client logs on the same-origin logs path with the session token', () => {
+    it('starts proxy-mode client logs on the same-origin logs path for the session', () => {
       mockUseGetStartupConfig.mockReturnValue({ isFetched: true, data: { rum: proxyRum } });
 
       renderHook(() => useRum());
@@ -530,8 +516,8 @@ describe('useRum', () => {
           environment: 'demo',
         }),
       );
-      const [{ getToken }] = startClientLogs.mock.calls[0];
-      expect(getToken()).toBe('jwt-token');
+      const [{ hasSession }] = startClientLogs.mock.calls[0];
+      expect(hasSession()).toBe(true);
     });
 
     const currentSessionReader = (): (() => string | undefined) =>
@@ -540,7 +526,6 @@ describe('useRum', () => {
     const signInAsNextUser = () => {
       mockUseAuthContext.mockReturnValue({
         isAuthenticated: true,
-        token: 'next-user-token',
         user: { id: 'user-456', role: 'USER', tenantId: 'org-456' },
       });
       mockInit.mockImplementationOnce(() => mockGetSessionId.mockReturnValue('sdk-session-next'));
@@ -568,7 +553,7 @@ describe('useRum', () => {
       const { rerender } = renderHook(() => useRum());
       await waitFor(() => expect(mockInit).toHaveBeenCalledTimes(1));
       const priorReader = currentSessionReader();
-      mockUseAuthContext.mockReturnValue({ token: undefined, user: undefined });
+      mockUseAuthContext.mockReturnValue({ isAuthenticated: false, user: undefined });
       rerender();
       expect(priorReader()).toBeUndefined();
       signInAsNextUser();
@@ -592,18 +577,18 @@ describe('useRum', () => {
       expect(currentSessionReader()()).toBe('sdk-session-next');
     });
 
-    it('keeps SDK correlation on a same-account token refresh without reinitialization', async () => {
+    it('keeps SDK correlation on a same-account re-render without reinitialization', async () => {
       mockUseGetStartupConfig.mockReturnValue({ isFetched: true, data: { rum: proxyRum } });
       mockGetSessionId.mockReturnValue('sdk-session-current');
       const { rerender } = renderHook(() => useRum());
       await waitFor(() => expect(mockInit).toHaveBeenCalledTimes(1));
       mockUseAuthContext.mockReturnValue({
-        token: 'refreshed-token',
+        isAuthenticated: true,
         user: { id: 'user-123', role: 'USER', tenantId: 'org-123' },
       });
       rerender();
       expect(currentSessionReader()()).toBe('sdk-session-current');
-      expect(startClientLogs.mock.calls.at(-1)[0].getToken()).toBe('refreshed-token');
+      expect(startClientLogs.mock.calls.at(-1)[0].hasSession()).toBe(true);
       await act(async () => undefined);
       expect(mockInit).toHaveBeenCalledTimes(1);
     });
@@ -614,14 +599,14 @@ describe('useRum', () => {
       const first = renderHook(() => useRum());
       await waitFor(() => expect(mockInit).toHaveBeenCalledTimes(1));
       first.unmount();
-      mockUseAuthContext.mockReturnValue({ token: 'next-user-token', user: { id: 'user-456' } });
+      mockUseAuthContext.mockReturnValue({ isAuthenticated: true, user: { id: 'user-456' } });
       mockInit.mockImplementationOnce(() => {
         throw new Error('SDK unavailable');
       });
       renderHook(() => useRum());
       await waitFor(() => expect(mockInit).toHaveBeenCalledTimes(2));
       expect(currentSessionReader()()).toBeUndefined();
-      expect(startClientLogs.mock.calls.at(-1)[0].getToken()).toBe('next-user-token');
+      expect(startClientLogs.mock.calls.at(-1)[0].hasSession()).toBe(true);
     });
 
     it('keeps client logs off when the server leaves them disabled', () => {
@@ -673,7 +658,6 @@ describe('useRum', () => {
 
       mockUseAuthContext.mockReturnValue({
         isAuthenticated: false,
-        token: undefined,
         user: undefined,
       });
       rerender();

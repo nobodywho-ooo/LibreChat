@@ -14,7 +14,7 @@ import { activeRunFamily } from '~/hooks/SSE/atoms';
 import StreamAudio from '../StreamAudio';
 import store from '~/store';
 
-jest.mock('~/hooks', () => ({ useAuthContext: () => ({ token: 'token' }) }));
+jest.mock('~/hooks', () => ({ useAuthContext: () => ({ isAuthenticated: true }) }));
 
 const conversationId = 'convo-1';
 

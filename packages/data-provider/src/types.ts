@@ -777,105 +777,8 @@ export type TReasoningCapabilitiesResponse = {
 /** endpoint → model → resolved tokenomics, from GET /api/endpoints/token-config */
 export type TTokenConfigMap = Record<string, Record<string, TModelTokenomics>>;
 
-export type TRegisterUserResponse = {
-  message: string;
-};
-
-export type TRegisterUser = {
-  name: string;
-  email: string;
-  username: string;
-  password: string;
-  confirm_password?: string;
-  token?: string;
-};
-
-export type TLoginUser = {
-  email: string;
-  password: string;
-  token?: string;
-  backupCode?: string;
-};
-
-export type TLoginResponse = {
-  token?: string;
-  user?: TUser;
-  twoFAPending?: boolean;
-  twoFASetupRequired?: boolean;
-  tempToken?: string;
-  code?: 'TWO_FACTOR_ENROLLMENT_REQUIRED';
-};
-
-/** Shared payload for any operation that requires OTP or backup-code verification. */
-export type TOTPVerificationPayload = {
-  token?: string;
-  backupCode?: string;
-};
-
-export type TEnable2FARequest = TOTPVerificationPayload;
-
-export type TEnable2FAResponse = {
-  otpauthUrl: string;
-  backupCodes: string[];
-  message?: string;
-};
-
-export type TEnable2FASetupRequest = {
-  tempToken: string;
-};
-
-export type TConfirm2FASetupRequest = {
-  tempToken: string;
-  token: string;
-};
-
-export type TConfirm2FASetupResponse = {
-  backupCodes: string[];
-  acknowledgementToken: string;
-};
-
-export type TAcknowledge2FASetupRequest = {
-  acknowledgementToken: string;
-};
-
-export type TAcknowledge2FASetupResponse = {
-  finalizationToken: string;
-};
-
-export type TFinalize2FASetupRequest = {
-  finalizationToken: string;
-};
-
-export type TFinalize2FASetupResponse = {
-  token: string;
-  user: TUser;
-};
-
-export type TVerify2FARequest = TOTPVerificationPayload;
-
-export type TVerify2FAResponse = {
-  message: string;
-};
-
-/** For verifying 2FA during login with a temporary token. */
-export type TVerify2FATempRequest = TOTPVerificationPayload & {
-  tempToken: string;
-};
-
-export type TVerify2FATempResponse = {
-  token?: string;
-  user?: TUser;
-  message?: string;
-};
-
 /* Passkeys (WebAuthn) */
 
-/**
- * WebAuthn ceremony payloads, mirroring the W3C `*JSON` dictionaries that the
- * browser's `PublicKeyCredential` serializes to. They are declared here rather
- * than imported so `librechat-data-provider` stays dependency-free; the client
- * hands them straight to `@simplewebauthn/browser`, which validates the shape.
- */
 export type TPasskeyTransport =
   | 'ble'
   | 'cable'
@@ -884,72 +787,6 @@ export type TPasskeyTransport =
   | 'nfc'
   | 'smart-card'
   | 'usb';
-
-export type TPasskeyCredentialDescriptor = {
-  id: string;
-  type: 'public-key';
-  transports?: TPasskeyTransport[];
-};
-
-/** https://w3c.github.io/webauthn/#dictdef-publickeycredentialcreationoptionsjson */
-export type TPasskeyCreationOptions = {
-  rp: { id?: string; name: string };
-  user: { id: string; name: string; displayName: string };
-  challenge: string;
-  pubKeyCredParams: Array<{ alg: number; type: 'public-key' }>;
-  timeout?: number;
-  excludeCredentials?: TPasskeyCredentialDescriptor[];
-  authenticatorSelection?: {
-    authenticatorAttachment?: 'platform' | 'cross-platform';
-    residentKey?: 'discouraged' | 'preferred' | 'required';
-    requireResidentKey?: boolean;
-    userVerification?: 'discouraged' | 'preferred' | 'required';
-  };
-  attestation?: 'none' | 'indirect' | 'direct' | 'enterprise';
-  hints?: string[];
-};
-
-/** https://w3c.github.io/webauthn/#dictdef-publickeycredentialrequestoptionsjson */
-export type TPasskeyRequestOptions = {
-  challenge: string;
-  timeout?: number;
-  rpId?: string;
-  allowCredentials?: TPasskeyCredentialDescriptor[];
-  userVerification?: 'discouraged' | 'preferred' | 'required';
-  hints?: string[];
-};
-
-/** https://w3c.github.io/webauthn/#dictdef-registrationresponsejson */
-export type TPasskeyRegistrationResponse = {
-  id: string;
-  rawId: string;
-  type: 'public-key';
-  authenticatorAttachment?: 'platform' | 'cross-platform';
-  clientExtensionResults: Record<string, boolean | string | number | object>;
-  response: {
-    clientDataJSON: string;
-    attestationObject: string;
-    authenticatorData?: string;
-    transports?: TPasskeyTransport[];
-    publicKeyAlgorithm?: number;
-    publicKey?: string;
-  };
-};
-
-/** https://w3c.github.io/webauthn/#dictdef-authenticationresponsejson */
-export type TPasskeyAuthenticationResponse = {
-  id: string;
-  rawId: string;
-  type: 'public-key';
-  authenticatorAttachment?: 'platform' | 'cross-platform';
-  clientExtensionResults: Record<string, boolean | string | number | object>;
-  response: {
-    clientDataJSON: string;
-    authenticatorData: string;
-    signature: string;
-    userHandle?: string;
-  };
-};
 
 /**
  * A registered credential as exposed to the client. Deliberately excludes the
@@ -965,91 +802,12 @@ export type TPasskey = {
   lastUsedAt: string | null;
 };
 
-export type TPasskeysResponse = {
-  passkeys: TPasskey[];
-};
-
-export type TPasskeyResponse = {
-  passkey: TPasskey;
-};
-
-/**
- * Enrollment is password-confirmed on both steps: a passkey is a durable
- * single-factor login, so an access token alone must not be enough to mint one.
- */
-export type TPasskeyRegistrationOptionsRequest = {
-  password: string;
-};
-
-export type TVerifyPasskeyRegistrationRequest = TPasskeyRegistrationOptionsRequest & {
-  credential: TPasskeyRegistrationResponse;
-  name?: string;
-};
-
-export type TPasskeyAuthenticationOptionsResponse = {
-  options: TPasskeyRequestOptions;
-  /** Opaque handle tying the assertion back to its server-side challenge. */
-  sessionId: string;
-};
-
-export type TVerifyPasskeyLoginRequest = {
-  credential: TPasskeyAuthenticationResponse;
-  sessionId: string;
-};
-
-export type TRenamePasskeyRequest = {
-  passkeyId: string;
-  name: string;
-};
-
-/**
- * Removal is password-confirmed too: deleting a passkey takes a login factor
- * away, so a bearer token alone must not be enough.
- *
- * `password` is optional because an account provisioned by an identity provider
- * has no local password to confirm with, and its stranded credentials must stay
- * removable. The server only waives the check when no password hash exists.
- */
-export type TDeletePasskeyRequest = {
-  passkeyId: string;
-  password?: string;
-};
-
-export type TDisable2FARequest = TOTPVerificationPayload;
-
-export type TDisable2FAResponse = {
-  message: string;
-};
-
-export type TRegenerateBackupCodesRequest = TOTPVerificationPayload;
-
-export type TRegenerateBackupCodesResponse = {
-  message?: string;
-  backupCodes: string[];
-  backupCodesHash: TBackupCode[];
+export type TOTPVerificationPayload = {
+  token?: string;
+  backupCode?: string;
 };
 
 export type TDeleteUserRequest = TOTPVerificationPayload;
-
-export type TRequestPasswordReset = {
-  email: string;
-};
-
-export type TResetPassword = {
-  userId: string;
-  token: string;
-  password: string;
-  confirm_password?: string;
-};
-
-export type VerifyEmailResponse = { message: string };
-
-export type TVerifyEmail = {
-  email: string;
-  token: string;
-};
-
-export type TResendVerificationEmail = Omit<TVerifyEmail, 'token'>;
 
 export type EmailChangeErrorCode =
   | 'account_modified'
@@ -1081,22 +839,8 @@ export type TEmailChangeResponse = {
   code?: EmailChangeErrorCode;
 };
 
-export type TRefreshTokenResponse = {
-  token?: string;
-  user?: TUser;
-  twoFAPending?: boolean;
-  twoFASetupRequired?: boolean;
-  tempToken?: string;
-  code?: 'TWO_FACTOR_ENROLLMENT_REQUIRED';
-};
-
 export type TCheckUserKeyResponse = {
   expiresAt: string;
-};
-
-export type TRequestPasswordResetResponse = {
-  link?: string;
-  message?: string;
 };
 
 /**

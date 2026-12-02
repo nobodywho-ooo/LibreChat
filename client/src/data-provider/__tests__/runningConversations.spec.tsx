@@ -1,7 +1,7 @@
 import { RecoilRoot } from 'recoil';
+import { QueryKeys, dataService } from 'librechat-data-provider';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { QueryKeys, dataService, setTokenHeader } from 'librechat-data-provider';
 import type { TConversation, TSharedLinkGetResponse } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../mutations';
 import { useAssignConversationToProjectMutation } from '../Projects/mutations';
 import { useRunningConversationsQuery } from '../queries';
+import { setSessionPrincipal } from '~/utils/session';
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -77,7 +78,7 @@ describe('useRunningConversationsQuery', () => {
 
   afterEach(() => {
     queryClient.clear();
-    setTokenHeader(undefined);
+    setSessionPrincipal(undefined);
   });
 
   it('returns the record with its shared-link state and seeds an empty conversation cache', async () => {
@@ -489,8 +490,7 @@ describe('useRunningConversationsQuery', () => {
   it.each(['cache-clear', 'new-account'] as const)(
     'does not retain removal state across %s',
     async (reset) => {
-      const signIn = (id: string) =>
-        setTokenHeader(`header.${btoa(JSON.stringify({ id }))}.signature`);
+      const signIn = (id: string) => setSessionPrincipal(id);
       signIn('old-user');
       queryClient.setQueryData([QueryKeys.conversation, 'c1'], record());
       markRunningRemoval(queryClient, 'c1');
@@ -548,8 +548,7 @@ describe('useRunningConversationsQuery', () => {
   });
 
   it('publishes a project assignment to the running row immediately', async () => {
-    const claims = btoa(JSON.stringify({ id: 'user-a' })).replace(/=+$/, '');
-    setTokenHeader(`header.${claims}.signature`);
+    setSessionPrincipal('user-a');
     getConversationById.mockResolvedValue(record());
     jest.mocked(dataService.assignConversationToProject).mockResolvedValue({
       conversation: record({ chatProjectId: 'project-2' }),

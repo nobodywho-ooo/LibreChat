@@ -18,6 +18,8 @@ import { AuthContextProvider } from '~/hooks/AuthContext';
 import { SteerHostTestProvider } from 'test/steerHost';
 import ChatForm from '../ChatForm';
 
+jest.mock('../TokenUsage', () => ({ __esModule: true, default: () => null }));
+
 const conversation = {
   conversationId: 'new',
   endpoint: EModelEndpoint.openAI,

@@ -1,19 +1,10 @@
 import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
-import {
-  Login,
-  VerifyEmail,
-  Registration,
-  ResetPassword,
-  TwoFactorScreen,
-  TwoFactorSetupScreen,
-  RequestPasswordReset,
-} from '~/components/Auth';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import RouteErrorBoundary from './RouteErrorBoundary';
-import StartupLayout from './Layouts/Startup';
 import { codeSetupRoute } from './CodeSetup';
+import { Login } from '~/components/Auth';
 import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
@@ -70,30 +61,6 @@ export const router = createBrowserRouter(
       ],
     },
     {
-      path: '/',
-      element: <StartupLayout />,
-      errorElement: <RouteErrorBoundary />,
-      children: [
-        {
-          path: 'register',
-          element: <Registration />,
-        },
-        {
-          path: 'forgot-password',
-          element: <RequestPasswordReset />,
-        },
-        {
-          path: 'reset-password',
-          element: <ResetPassword />,
-        },
-      ],
-    },
-    {
-      path: 'verify',
-      element: <VerifyEmail />,
-      errorElement: <RouteErrorBoundary />,
-    },
-    {
       element: <AuthLayout />,
       errorElement: <RouteErrorBoundary />,
       children: [
@@ -107,14 +74,6 @@ export const router = createBrowserRouter(
                 {
                   path: 'login',
                   element: <Login />,
-                },
-                {
-                  path: 'login/2fa',
-                  element: <TwoFactorScreen />,
-                },
-                {
-                  path: 'login/2fa/setup',
-                  element: <TwoFactorSetupScreen />,
                 },
               ],
             },

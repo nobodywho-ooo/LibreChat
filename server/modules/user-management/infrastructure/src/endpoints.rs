@@ -10,15 +10,6 @@ use user_management_domain::User;
 
 use crate::Service;
 
-pub fn router<S>() -> Router<S>
-where
-    S: Authenticator,
-    Db: FromRef<S>,
-    Service: FromRef<S>,
-{
-    Router::new().route("/user", get(current_user))
-}
-
 /// `TUser` from `packages/data-provider`. Fields LibreChat has but we do not
 /// model yet get neutral values so the client keeps working.
 #[derive(Serialize)]
@@ -47,18 +38,31 @@ impl UserResponse {
     }
 }
 
-async fn current_user(
-    State(db): State<Db>,
-    State(user_management): State<Service>,
-    CurrentActor { actor, traits }: CurrentActor,
-) -> Result<Committed<Json<UserResponse>>, ApiError> {
-    let mut tx = db.read(actor).await?;
-    let user = user_management
-        .get_current_user(&mut tx)
-        .await
-        .map_err(|err| match err {
-            GetCurrentUserError::NotFound => ApiError::NotFound,
-            GetCurrentUserError::Database(err) => err.into(),
-        })?;
-    Ok(tx.commit(Json(UserResponse::new(user, traits))).await?)
+pub struct UserEndpoints;
+
+impl UserEndpoints {
+    pub fn build_router<S>() -> Router<S>
+    where
+        S: Authenticator,
+        Db: FromRef<S>,
+        Service: FromRef<S>,
+    {
+        Router::new().route("/user", get(Self::show_current_user))
+    }
+
+    async fn show_current_user(
+        State(db): State<Db>,
+        State(user_management): State<Service>,
+        CurrentActor { actor, traits }: CurrentActor,
+    ) -> Result<Committed<Json<UserResponse>>, ApiError> {
+        let mut tx = db.read(actor).await?;
+        let user = user_management
+            .get_current_user(&mut tx)
+            .await
+            .map_err(|err| match err {
+                GetCurrentUserError::NotFound => ApiError::NotFound,
+                GetCurrentUserError::Database(err) => err.into(),
+            })?;
+        Ok(tx.commit(Json(UserResponse::new(user, traits))).await?)
+    }
 }

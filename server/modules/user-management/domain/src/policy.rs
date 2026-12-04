@@ -1,7 +1,11 @@
 use shared_domain::Actor;
 
-pub fn can_map_identities(actor: &Actor) -> bool {
-    matches!(actor, Actor::System)
+pub struct UserPolicy;
+
+impl UserPolicy {
+    pub fn can_map_identities(actor: &Actor) -> bool {
+        matches!(actor, Actor::System)
+    }
 }
 
 #[cfg(test)]
@@ -11,8 +15,8 @@ mod tests {
 
     #[test]
     fn users_cannot_map_identities() {
-        assert!(can_map_identities(&Actor::System));
-        assert!(!can_map_identities(&Actor::User {
+        assert!(UserPolicy::can_map_identities(&Actor::System));
+        assert!(!UserPolicy::can_map_identities(&Actor::User {
             id: UserId::new(),
             role: Role::Admin
         }));

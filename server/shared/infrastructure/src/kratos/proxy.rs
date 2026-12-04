@@ -34,87 +34,91 @@ const RESPONSE_HEADERS: [HeaderName; 4] = [
 
 const OIDC_CALLBACK: &str = "/self-service/methods/oidc/callback/";
 
-fn allowed(method: &Method, path: &str) -> bool {
-    if (*method == Method::GET || *method == Method::POST) && is_oidc_callback(path) {
-        return true;
-    }
-    match *method {
-        Method::GET => matches!(
-            path,
-            "/self-service/login/browser"
-                | "/self-service/login/api"
-                | "/self-service/login/flows"
-                | "/self-service/logout/browser"
-                | "/self-service/logout"
-                | "/self-service/errors"
-                | "/sessions/whoami"
-        ),
-        Method::POST => path == "/self-service/login",
-        Method::DELETE => path == "/self-service/logout/api",
-        _ => false,
-    }
-}
+pub struct KratosProxy;
 
-fn is_oidc_callback(path: &str) -> bool {
-    path.strip_prefix(OIDC_CALLBACK).is_some_and(|provider| {
-        !provider.is_empty()
-            && provider
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    })
-}
-
-pub fn router<S>() -> Router<S>
-where
-    KratosClient: FromRef<S>,
-    S: Clone + Send + Sync + 'static,
-{
-    Router::new()
-        .route("/{*path}", any(proxy))
-        .layer(DefaultBodyLimit::max(MAX_BODY))
-}
-
-async fn proxy(
-    State(kratos): State<KratosClient>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    // Inside the nested router `uri` no longer carries the `/api/identity` prefix.
-    if !allowed(&method, uri.path()) {
-        return Err(ApiError::NotFound);
-    }
-    let path_and_query = uri.path_and_query().map_or(uri.path(), |pq| pq.as_str());
-
-    let mut forwarded = HeaderMap::new();
-    for name in REQUEST_HEADERS {
-        for value in headers.get_all(&name) {
-            forwarded.append(name.clone(), value.clone());
+impl KratosProxy {
+    fn is_allowed(method: &Method, path: &str) -> bool {
+        if (*method == Method::GET || *method == Method::POST) && Self::is_oidc_callback(path) {
+            return true;
+        }
+        match *method {
+            Method::GET => matches!(
+                path,
+                "/self-service/login/browser"
+                    | "/self-service/login/api"
+                    | "/self-service/login/flows"
+                    | "/self-service/logout/browser"
+                    | "/self-service/logout"
+                    | "/self-service/errors"
+                    | "/sessions/whoami"
+            ),
+            Method::POST => path == "/self-service/login",
+            Method::DELETE => path == "/self-service/logout/api",
+            _ => false,
         }
     }
 
-    let upstream = kratos
-        .forward(method, path_and_query, forwarded, body)
-        .await
-        .map_err(|err| {
-            tracing::warn!(error = %err, "kratos proxy request failed");
+    fn is_oidc_callback(path: &str) -> bool {
+        path.strip_prefix(OIDC_CALLBACK).is_some_and(|provider| {
+            !provider.is_empty()
+                && provider
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+    }
+
+    pub fn build_router<S>() -> Router<S>
+    where
+        KratosClient: FromRef<S>,
+        S: Clone + Send + Sync + 'static,
+    {
+        Router::new()
+            .route("/{*path}", any(Self::forward_request))
+            .layer(DefaultBodyLimit::max(MAX_BODY))
+    }
+
+    async fn forward_request(
+        State(kratos): State<KratosClient>,
+        method: Method,
+        uri: Uri,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, ApiError> {
+        // Inside the nested router `uri` no longer carries the `/api/identity` prefix.
+        if !Self::is_allowed(&method, uri.path()) {
+            return Err(ApiError::NotFound);
+        }
+        let path_and_query = uri.path_and_query().map_or(uri.path(), |pq| pq.as_str());
+
+        let mut forwarded = HeaderMap::new();
+        for name in REQUEST_HEADERS {
+            for value in headers.get_all(&name) {
+                forwarded.append(name.clone(), value.clone());
+            }
+        }
+
+        let upstream = kratos
+            .forward(method, path_and_query, forwarded, body)
+            .await
+            .map_err(|err| {
+                tracing::warn!(error = %err, "kratos proxy request failed");
+                ApiError::BadGateway
+            })?;
+
+        let status = upstream.status();
+        let mut response_headers = HeaderMap::new();
+        for name in RESPONSE_HEADERS {
+            for value in upstream.headers().get_all(&name) {
+                response_headers.append(name.clone(), value.clone());
+            }
+        }
+        let body = upstream.bytes().await.map_err(|err| {
+            tracing::warn!(error = %err, "kratos proxy response failed");
             ApiError::BadGateway
         })?;
 
-    let status = upstream.status();
-    let mut response_headers = HeaderMap::new();
-    for name in RESPONSE_HEADERS {
-        for value in upstream.headers().get_all(&name) {
-            response_headers.append(name.clone(), value.clone());
-        }
+        Ok((status, response_headers, body).into_response())
     }
-    let body = upstream.bytes().await.map_err(|err| {
-        tracing::warn!(error = %err, "kratos proxy response failed");
-        ApiError::BadGateway
-    })?;
-
-    Ok((status, response_headers, body).into_response())
 }
 
 #[cfg(test)]
@@ -123,26 +127,38 @@ mod tests {
 
     #[test]
     fn allowlist_excludes_registration_and_admin() {
-        assert!(allowed(&Method::GET, "/self-service/login/browser"));
-        assert!(allowed(&Method::POST, "/self-service/login"));
-        assert!(!allowed(&Method::GET, "/self-service/registration/browser"));
-        assert!(!allowed(&Method::POST, "/self-service/registration"));
-        assert!(!allowed(&Method::GET, "/admin/identities"));
-        assert!(!allowed(
+        assert!(KratosProxy::is_allowed(
+            &Method::GET,
+            "/self-service/login/browser"
+        ));
+        assert!(KratosProxy::is_allowed(&Method::POST, "/self-service/login"));
+        assert!(!KratosProxy::is_allowed(
+            &Method::GET,
+            "/self-service/registration/browser"
+        ));
+        assert!(!KratosProxy::is_allowed(
+            &Method::POST,
+            "/self-service/registration"
+        ));
+        assert!(!KratosProxy::is_allowed(&Method::GET, "/admin/identities"));
+        assert!(!KratosProxy::is_allowed(
             &Method::GET,
             "/self-service/login/../../admin/identities"
         ));
-        assert!(!allowed(&Method::PUT, "/self-service/login"));
-        assert!(allowed(
+        assert!(!KratosProxy::is_allowed(&Method::PUT, "/self-service/login"));
+        assert!(KratosProxy::is_allowed(
             &Method::GET,
             "/self-service/methods/oidc/callback/microsoft"
         ));
-        assert!(allowed(
+        assert!(KratosProxy::is_allowed(
             &Method::POST,
             "/self-service/methods/oidc/callback/entra-id"
         ));
-        assert!(!allowed(&Method::GET, "/self-service/methods/oidc/callback/"));
-        assert!(!allowed(
+        assert!(!KratosProxy::is_allowed(
+            &Method::GET,
+            "/self-service/methods/oidc/callback/"
+        ));
+        assert!(!KratosProxy::is_allowed(
             &Method::GET,
             "/self-service/methods/oidc/callback/../../admin"
         ));

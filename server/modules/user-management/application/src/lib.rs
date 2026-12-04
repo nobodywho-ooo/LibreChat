@@ -4,5 +4,5 @@
 mod ports;
 mod services;
 
-pub use ports::Users;
-pub use services::{GetCurrentUserError, ProvisionUserError, Resolution, ResolveUserError, UserManagement};
+pub use ports::UserRepository;
+pub use services::{GetCurrentUserError, ProvisionUserError, Resolution, ResolveUserError, UserService};

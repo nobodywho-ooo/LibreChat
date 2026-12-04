@@ -1,4 +1,4 @@
-use shared_domain::{Role, UserId};
+use shared_domain::{Actor, Role, UserId};
 use uuid::Uuid;
 
 /// The Kratos identity a user signs in with.
@@ -20,6 +20,13 @@ impl User {
             id: UserId::new(),
             identity_id,
             role: Role::User,
+        }
+    }
+
+    pub fn to_actor(&self) -> Actor {
+        Actor::User {
+            id: self.id,
+            role: self.role,
         }
     }
 }

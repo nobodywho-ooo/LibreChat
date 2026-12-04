@@ -4,7 +4,7 @@ use shared_application::{DbError, Tx};
 use shared_domain::UserId;
 use user_management_domain::{IdentityId, User};
 
-pub trait Users: Send + Sync {
+pub trait UserRepository: Send + Sync {
     fn find(&self, tx: &mut Tx, id: UserId) -> impl Future<Output = Result<Option<User>, DbError>> + Send;
 
     fn find_by_identity(

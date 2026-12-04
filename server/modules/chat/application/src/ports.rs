@@ -1,0 +1,133 @@
+use std::future::Future;
+
+use chat_domain::{Author, Conversation, ConversationId, Message, Thread, Title};
+use futures::stream::BoxStream;
+use shared_application::{DbError, Tx};
+use shared_domain::UserId;
+
+use crate::{ConversationCursor, ConversationView, MessageView};
+
+pub trait ConversationRepository: Send + Sync {
+    fn find(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<Option<Conversation>, DbError>> + Send;
+
+    fn find_for_update(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<Option<Conversation>, DbError>> + Send;
+
+    fn insert(
+        &self,
+        tx: &mut Tx,
+        conversation: &Conversation,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn save_title(
+        &self,
+        tx: &mut Tx,
+        conversation: &Conversation,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn set_title_if_missing(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+        title: &Title,
+    ) -> impl Future<Output = Result<bool, DbError>> + Send;
+
+    fn update_last_message_at(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn delete(&self, tx: &mut Tx, id: ConversationId) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn find_view(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<Option<ConversationView>, DbError>> + Send;
+
+    fn list_by_participant(
+        &self,
+        tx: &mut Tx,
+        participant: UserId,
+        after: Option<ConversationCursor>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<ConversationView>, DbError>> + Send;
+}
+
+pub trait MessageRepository: Send + Sync {
+    fn insert_if_absent(
+        &self,
+        tx: &mut Tx,
+        message: &Message,
+    ) -> impl Future<Output = Result<bool, DbError>> + Send;
+
+    fn load_thread(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<Thread, DbError>> + Send;
+
+    fn list_by_conversation(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<Vec<MessageView>, DbError>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptRole {
+    System,
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptMessage {
+    pub role: PromptRole,
+    pub text: String,
+}
+
+impl PromptMessage {
+    pub fn from_message(message: &Message) -> Self {
+        let role = match message.author() {
+            Author::User(_) => PromptRole::User,
+            Author::Model => PromptRole::Assistant,
+        };
+        Self {
+            role,
+            text: message.extract_text(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Delta {
+    Text(String),
+    Think(String),
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("language model: {0}")]
+pub struct LanguageModelError(pub String);
+
+pub type DeltaStream = BoxStream<'static, Result<Delta, LanguageModelError>>;
+
+pub trait LanguageModel: Send + Sync {
+    fn stream(
+        &self,
+        prompt: Vec<PromptMessage>,
+    ) -> impl Future<Output = Result<DeltaStream, LanguageModelError>> + Send;
+
+    fn complete(
+        &self,
+        prompt: Vec<PromptMessage>,
+    ) -> impl Future<Output = Result<String, LanguageModelError>> + Send;
+}

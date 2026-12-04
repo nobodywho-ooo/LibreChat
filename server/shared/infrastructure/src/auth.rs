@@ -35,7 +35,7 @@ impl<S: Authenticator> FromRequestParts<S> for CurrentActor {
         let credential = SessionCredential::from_headers(&parts.headers).ok_or(ApiError::Unauthorized)?;
         let session = state
             .kratos()
-            .whoami(&credential)
+            .fetch_session(&credential)
             .await
             .map_err(|err| {
                 tracing::warn!(error = %err, "kratos whoami failed");

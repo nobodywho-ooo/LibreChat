@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations SET title = $2 WHERE id = $1 AND title IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": ["Uuid", "Text"]
+    },
+    "nullable": []
+  },
+  "hash": "8fa433ce5cccaf462f9a6096b8249b59de6e58c8c2b7cf3c56732e0a1b2ab445"
+}

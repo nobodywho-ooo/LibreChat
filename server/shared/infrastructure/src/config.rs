@@ -24,31 +24,31 @@ impl Config {
         let _ = dotenvy::dotenv();
 
         Ok(Self {
-            database_url: required("DATABASE_URL")?,
-            bind_addr: parsed("BIND_ADDR", "127.0.0.1:3180")?,
-            kratos_public_url: optional("KRATOS_PUBLIC_URL", "http://localhost:4433"),
-            db_max_connections: parsed("DB_MAX_CONNECTIONS", "10")?,
+            database_url: Self::read_required("DATABASE_URL")?,
+            bind_addr: Self::read_parsed("BIND_ADDR", "127.0.0.1:3180")?,
+            kratos_public_url: Self::read_optional("KRATOS_PUBLIC_URL", "http://localhost:4433"),
+            db_max_connections: Self::read_parsed("DB_MAX_CONNECTIONS", "10")?,
         })
     }
-}
 
-fn required(name: &'static str) -> Result<String, ConfigError> {
-    std::env::var(name).map_err(|_| ConfigError::Missing(name))
-}
+    fn read_required(name: &'static str) -> Result<String, ConfigError> {
+        std::env::var(name).map_err(|_| ConfigError::Missing(name))
+    }
 
-fn optional(name: &'static str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_owned())
-}
+    fn read_optional(name: &'static str, default: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| default.to_owned())
+    }
 
-fn parsed<T>(name: &'static str, default: &str) -> Result<T, ConfigError>
-where
-    T: std::str::FromStr,
-    T::Err: std::fmt::Display,
-{
-    optional(name, default)
-        .parse()
-        .map_err(|err: T::Err| ConfigError::Invalid {
-            name,
-            reason: err.to_string(),
-        })
+    fn read_parsed<T>(name: &'static str, default: &str) -> Result<T, ConfigError>
+    where
+        T: std::str::FromStr,
+        T::Err: std::fmt::Display,
+    {
+        Self::read_optional(name, default)
+            .parse()
+            .map_err(|err: T::Err| ConfigError::Invalid {
+                name,
+                reason: err.to_string(),
+            })
+    }
 }

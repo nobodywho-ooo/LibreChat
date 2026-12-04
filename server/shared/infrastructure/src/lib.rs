@@ -11,3 +11,5 @@ pub use auth::{Authenticator, CurrentActor};
 pub use config::Config;
 pub use error::ApiError;
 pub use kratos::KratosClient;
+pub use kratos::proxy::KratosProxy;
+pub use telemetry::Telemetry;

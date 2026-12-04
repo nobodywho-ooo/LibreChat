@@ -1,11 +1,11 @@
 use anyhow::Context;
-use server::{AppState, router, shutdown_signal};
+use server::{AppState, Shutdown};
 use shared_application::Db;
-use shared_infrastructure::{Config, KratosClient, telemetry};
+use shared_infrastructure::{Config, KratosClient, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    telemetry::init();
+    Telemetry::init();
     let config = Config::from_env()?;
     let db = Db::connect(&config.database_url, config.db_max_connections)
         .await
@@ -20,13 +20,14 @@ async fn main() -> anyhow::Result<()> {
 
     axum::serve(
         listener,
-        router(AppState {
+        AppState {
             db,
             kratos,
-            user_management: user_management_infrastructure::service(),
-        }),
+            user_management: user_management_infrastructure::Service::default(),
+        }
+        .build_router(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(Shutdown::wait())
     .await?;
     Ok(())
 }

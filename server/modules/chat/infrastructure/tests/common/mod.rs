@@ -1,0 +1,105 @@
+#![allow(dead_code)]
+
+use chat_application::{
+    ConversationService, Delta, DeltaStream, LanguageModel, LanguageModelError, PromptMessage, StartTurn,
+    StartedTurn, TurnService,
+};
+use chat_domain::{MessageId, MessageText};
+use chat_infrastructure::{PgConversationRepository, PgMessageRepository};
+use futures::StreamExt;
+use futures::stream;
+use shared_application::Db;
+use shared_domain::{Actor, Role, UserId};
+use uuid::Uuid;
+
+pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, FakeModel>;
+
+pub fn build_conversation_service() -> ConversationService<PgConversationRepository, PgMessageRepository> {
+    ConversationService::new(PgConversationRepository, PgMessageRepository)
+}
+
+pub fn build_turn_service(model: FakeModel) -> Turns {
+    TurnService::new(PgConversationRepository, PgMessageRepository, model)
+}
+
+pub async fn create_user(db: &Db) -> Actor {
+    let id = UserId::new();
+    let mut tx = db.write(Actor::System).await.unwrap();
+    sqlx::query("INSERT INTO users (id, identity_id, role) VALUES ($1, $2, 'USER')")
+        .bind(id.0)
+        .bind(Uuid::now_v7())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    Actor::User { id, role: Role::User }
+}
+
+pub fn build_first_message(text: &str) -> StartTurn {
+    StartTurn {
+        conversation_id: None,
+        message_id: MessageId::new(),
+        parent_id: None,
+        text: MessageText::parse(text).unwrap(),
+    }
+}
+
+pub async fn start(db: &Db, turns: &Turns, actor: Actor, input: StartTurn) -> StartedTurn {
+    let mut tx = db.write(actor).await.unwrap();
+    let turn = turns.start(&mut tx, input).await.unwrap();
+    tx.commit(turn).await.unwrap().into_inner()
+}
+
+#[derive(Clone)]
+pub enum Reply {
+    Deltas(Vec<Delta>),
+    DeltasThenHang(Vec<Delta>),
+    Unavailable,
+}
+
+#[derive(Clone)]
+pub struct FakeModel {
+    reply: Reply,
+    title: Option<String>,
+}
+
+impl FakeModel {
+    pub fn replying(deltas: Vec<Delta>) -> Self {
+        Self {
+            reply: Reply::Deltas(deltas),
+            title: Some("\"A fine title\"".into()),
+        }
+    }
+
+    pub fn hanging_after(deltas: Vec<Delta>) -> Self {
+        Self {
+            reply: Reply::DeltasThenHang(deltas),
+            ..Self::replying(Vec::new())
+        }
+    }
+
+    pub fn failing() -> Self {
+        Self {
+            reply: Reply::Unavailable,
+            title: None,
+        }
+    }
+}
+
+impl LanguageModel for FakeModel {
+    async fn stream(&self, _prompt: Vec<PromptMessage>) -> Result<DeltaStream, LanguageModelError> {
+        match self.reply.clone() {
+            Reply::Deltas(deltas) => Ok(stream::iter(deltas.into_iter().map(Ok)).boxed()),
+            Reply::DeltasThenHang(deltas) => Ok(stream::iter(deltas.into_iter().map(Ok))
+                .chain(stream::pending())
+                .boxed()),
+            Reply::Unavailable => Err(LanguageModelError("down".into())),
+        }
+    }
+
+    async fn complete(&self, _prompt: Vec<PromptMessage>) -> Result<String, LanguageModelError> {
+        self.title
+            .clone()
+            .ok_or_else(|| LanguageModelError("down".into()))
+    }
+}

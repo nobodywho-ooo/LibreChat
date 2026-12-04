@@ -1,10 +1,10 @@
 use shared_application::{DbError, Tx};
-use user_management_domain::{IdentityId, User, policy};
+use user_management_domain::{IdentityId, User, UserPolicy};
 
-use crate::Users;
+use crate::UserRepository;
 
-#[derive(Clone)]
-pub struct UserManagement<U: Users> {
+#[derive(Clone, Default)]
+pub struct UserService<U: UserRepository> {
     users: U,
 }
 
@@ -40,7 +40,7 @@ pub enum ProvisionUserError {
     Database(#[from] DbError),
 }
 
-impl<U: Users> UserManagement<U> {
+impl<U: UserRepository> UserService<U> {
     pub fn new(users: U) -> Self {
         Self { users }
     }
@@ -60,7 +60,7 @@ impl<U: Users> UserManagement<U> {
         tx: &mut Tx,
         identity_id: IdentityId,
     ) -> Result<Resolution, ResolveUserError> {
-        if !policy::can_map_identities(tx.actor()) {
+        if !UserPolicy::can_map_identities(tx.actor()) {
             return Err(ResolveUserError::Forbidden);
         }
         Ok(match self.users.find_by_identity(tx, identity_id).await? {
@@ -74,7 +74,7 @@ impl<U: Users> UserManagement<U> {
         tx: &mut Tx,
         identity_id: IdentityId,
     ) -> Result<User, ProvisionUserError> {
-        if !policy::can_map_identities(tx.actor()) {
+        if !UserPolicy::can_map_identities(tx.actor()) {
             return Err(ProvisionUserError::Forbidden);
         }
         Ok(self.users.insert_or_get(tx, User::new(identity_id)).await?)

@@ -1,11 +1,11 @@
 use shared_application::{DbError, Tx};
 use shared_domain::{Role, UserId};
-use user_management_application::Users;
+use user_management_application::UserRepository;
 use user_management_domain::{IdentityId, User};
 use uuid::Uuid;
 
-#[derive(Clone, Copy)]
-pub struct PgUsers;
+#[derive(Clone, Copy, Default)]
+pub struct PgUserRepository;
 
 struct UserRow {
     id: Uuid,
@@ -28,11 +28,7 @@ impl TryFrom<UserRow> for User {
     }
 }
 
-fn to_user(row: Option<UserRow>) -> Result<Option<User>, DbError> {
-    Ok(row.map(User::try_from).transpose()?)
-}
-
-impl Users for PgUsers {
+impl UserRepository for PgUserRepository {
     async fn find(&self, tx: &mut Tx, id: UserId) -> Result<Option<User>, DbError> {
         let row = sqlx::query_as!(
             UserRow,
@@ -41,7 +37,7 @@ impl Users for PgUsers {
         )
         .fetch_optional(tx.conn())
         .await?;
-        to_user(row)
+        PgUserRepository::decode_user(row)
     }
 
     async fn find_by_identity(&self, tx: &mut Tx, identity_id: IdentityId) -> Result<Option<User>, DbError> {
@@ -52,7 +48,7 @@ impl Users for PgUsers {
         )
         .fetch_optional(tx.conn())
         .await?;
-        to_user(row)
+        PgUserRepository::decode_user(row)
     }
 
     async fn insert_or_get(&self, tx: &mut Tx, user: User) -> Result<User, DbError> {
@@ -73,5 +69,11 @@ impl Users for PgUsers {
         self.find_by_identity(tx, user.identity_id)
             .await?
             .ok_or_else(|| sqlx::Error::RowNotFound.into())
+    }
+}
+
+impl PgUserRepository {
+    fn decode_user(row: Option<UserRow>) -> Result<Option<User>, DbError> {
+        Ok(row.map(User::try_from).transpose()?)
     }
 }

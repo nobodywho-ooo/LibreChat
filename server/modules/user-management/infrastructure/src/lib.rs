@@ -4,12 +4,8 @@ mod endpoints;
 mod repositories;
 mod session;
 
-pub use endpoints::router;
-pub use repositories::PgUsers;
-pub use session::resolve_actor;
+pub use endpoints::UserEndpoints;
+pub use repositories::PgUserRepository;
+pub use session::SessionResolver;
 
-pub type Service = user_management_application::UserManagement<PgUsers>;
-
-pub fn service() -> Service {
-    Service::new(PgUsers)
-}
+pub type Service = user_management_application::UserService<PgUserRepository>;

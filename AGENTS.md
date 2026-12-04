@@ -37,52 +37,67 @@ siblings by relative path (`../domain`), and the root package has one dependency
 
 ## Domain
 
-- Entities and aggregates are shared within their module, never across modules. Split a module
-  when its domain grows too big.
+- Entities and aggregates are shared within their module, never across modules. Split a module when
+  its domain grows too big.
 - Entities hold domain fields only. `created_at`, `updated_at` and `version` are maintained by
   Postgres and stay in the database; `version` joins an entity only once it is edited across
   requests (forms).
-- Entity methods may mutate `&mut self`, do no I/O, and leave the entity unchanged on error
-  (check first, then mutate).
+- Entity methods may mutate `&mut self`, do no I/O, and leave the entity unchanged on error (check
+  first, then mutate).
 - When a follow-up action depends on the entity's state, the method returns an outcome enum saying
   so (e.g. `CancelOutcome::RefundNeeded { amount }`). Otherwise it returns nothing.
 - Defaults that are domain rules live in the domain (e.g. `User::new` assigns the role), not in
   parameters every caller passes.
-- Policies are pure authorization functions, e.g. `can_cancel(actor: &Actor, order: &Order) -> bool`.
+- Policies are pure authorization functions, associated with a `<Aggregate>Policy` unit struct:
+  `ConversationPolicy::can_delete(actor: &Actor, conversation: &Conversation) -> bool`.
 - `Actor` is who performs the action: the signed-in user (our user id + role) or the system actor
   for jobs.
 
 ## Application
 
 - Use cases are grouped into services, one file per service in `application/src/services/`
-  (`user_management.rs`). A service is a struct holding its ports as fields, generic over them:
-  `UserManagement<U: Users> { users: U }`. Each use case is a method on it with its own thiserror
-  enum in the same file.
-- Infrastructure names the concrete type (`type Service = UserManagement<PgUsers>`) and exports
-  `service()` to build it; the root builds it once into `AppState`, and handlers take it with
-  `State<Service>`. Ports are direct fields; once a service has about three, bundle them in one
-  `Ports` trait with associated types so the service keeps a single type parameter.
-- A use case method takes `&self`, `tx: &mut Tx` and its own inputs, and nothing else it can
-  derive. It reads the actor from `tx.actor()`, checks policies, then: load → call entity
-  methods → save → enqueue follow-up jobs. It never opens or commits a transaction.
+  (`user_service.rs`), named `<Thing>Service`. A service is a struct holding its ports as fields,
+  generic over them: `UserService<U: UserRepository> { users: U }`. Each use case is a method on it
+  with its own thiserror enum in the same file.
+- Infrastructure names the concrete type (`type Service = UserService<PgUserRepository>`);
+  repositories are `Default` unit structs, so `Service::default()` builds it. The root builds it
+  once into `AppState`, and handlers take it with `State<Service>`. Ports are direct fields; once a
+  service has about three, bundle them in one `Ports` trait with associated types so the service
+  keeps a single type parameter.
+- A use case method takes `&self`, `tx: &mut Tx` and its own inputs, and nothing else it can derive.
+  It reads the actor from `tx.actor()`, checks policies, then: load → call entity methods → save →
+  enqueue follow-up jobs. It never opens or commits a transaction.
+- Exception: a use case that calls an external system (LLM, email) takes no `Tx`, so no transaction
+  is open during the call. The caller runs it between a write transaction that prepares the work and
+  one that stores the result; inputs and outputs carry what both need.
 - Follow-up jobs fixed for the use case are enqueued directly; state-dependent ones come from the
   entity's outcome.
-- Ports are traits in `application/src/ports.rs`: one repository per aggregate, plus external
-  systems (LLM providers, identity admin, storage, email) and the job queue. Repository methods
-  take the caller's `&mut Tx` and return `DbError`; their futures are `+ Send`.
+- Ports are traits in `application/src/ports.rs`: one `<Aggregate>Repository` per aggregate, plus
+  external systems (LLM providers, identity admin, storage, email) and the job queue. Repository
+  methods take the caller's `&mut Tx` and return `DbError`; their futures are `+ Send`.
 - Application code never calls `tx.conn()` and has no sqlx dependency.
 
 ## Infrastructure
 
 - Repositories live in `infrastructure/src/repositories/<aggregate>_repository.rs`: unit structs
-  implementing the port (`PgUsers: Users`), using `tx.conn()` with `query_as!`. There are no
-  in-memory database fakes.
+  implementing the port (`PgUserRepository: UserRepository`), using `tx.conn()` with `query_as!`.
+  There are no in-memory database fakes.
 - Never `format!` into SQL; dynamic values via `push_bind`; dynamic identifiers only from enums.
 - Handlers and job handlers open `db.read(actor)` or `db.write(actor)`, call the use case on the
-  module's service, and return `tx.commit(value)` → `Committed<T>`, the only way to return
-  success. `db.read` is `READ ONLY`; Postgres rejects writes through it.
+  module's service, and return `tx.commit(value)` → `Committed<T>`, the only way to return success.
+  `db.read` is `READ ONLY`; Postgres rejects writes through it.
 - Map use-case errors to `ApiError` with an exhaustive `match`. Return `NotFound` for resources the
   actor may not access. Error bodies carry only a stable `code`.
+
+## Database schema
+
+- Use Postgres types for what they model: `uuid`, `timestamptz`, `jsonb`, and enums
+  (`CREATE TYPE message_status AS ENUM (…)`) for closed sets of values, not `text` with a `CHECK`.
+  Repositories map enums with `#[derive(sqlx::Type)]` on infrastructure-side types; domain enums
+  stay free of sqlx. Adding an enum value is `ALTER TYPE … ADD VALUE`; removing one means
+  recreating the type, so add values deliberately.
+- Constraints that the data model implies live in the schema (foreign keys, `CHECK`s for
+  invariants across columns), not only in code.
 
 ## Concurrency
 
@@ -106,23 +121,31 @@ siblings by relative path (`../domain`), and the root package has one dependency
 ## Auth
 
 - Kratos runs headless with YAML config and owns credentials and identity traits (email, name) in
-  its own database on our Postgres. Our app renders the auth pages against Kratos flow APIs.
-  Do not copy Kratos-owned data into our tables; read it from the session.
+  its own database on our Postgres. Our app renders the auth pages against Kratos flow APIs. Do not
+  copy Kratos-owned data into our tables; read it from the session.
 - Clients reach Kratos only through the `/api/identity/*` proxy, which forwards an allowlist
   (`shared/infrastructure/src/kratos/proxy.rs`). Accounts are invite-only: registration is never
   forwarded.
 - Handlers take `CurrentActor { actor, traits }`. It resolves the session (cookie, `X-Session-Token`
   or `Authorization: Bearer`) via Kratos `whoami`, then calls `Authenticator::resolve_actor`.
-  `AppState` implements it with user-management's `session::resolve_actor`, which maps the identity
-  to our user in a read transaction and provisions it in a write transaction on first sign-in.
-  Shared code never depends on a module; the root wires them together.
+  `AppState` implements it with user-management's `SessionResolver::resolve_actor`, which maps the
+  identity to our user in a read transaction and provisions it in a write transaction on first
+  sign-in. Shared code never depends on a module; the root wires them together.
 - Single organisation per deployment; no multi-tenancy.
 
 ## Code style
 
-- Code describes itself. No doc comments on functions: names and signatures carry the meaning,
-  and a function that needs explaining gets renamed or split. Comment only behavior the code
-  cannot show, inline where it happens; do not explain repositories, constructors or tests.
+- Every function name contains a verb that says what it does: `list_by_conversation`, not `views`;
+  `update_last_message_at`, not `record_activity`. Only Rust's own idioms are exempt: field getters
+  (`id()`, `title()`), constructors (`new`, `from_*`, `restore`), conversions (`as_*`, `to_*`,
+  `into_*`) and trait methods we implement (`fmt`, `from_ref`).
+- Functions belong to a type: a method or associated function on the struct whose data or concept
+  they concern (`Title::parse_generated`, `User::to_actor`, `Config::read_required`). Related
+  functions without data share a unit struct (`UserEndpoints`, `KratosProxy`, `Shutdown`). Free
+  functions are only `main` and test helpers.
+- Code describes itself. No doc comments on functions: names and signatures carry the meaning, and a
+  function that needs explaining gets renamed or split. Comment only behavior the code cannot show,
+  inline where it happens; do not explain repositories, constructors or tests.
 - Keep `server/README.md` short: setup and commands, not a description of every feature.
 
 ## Tests

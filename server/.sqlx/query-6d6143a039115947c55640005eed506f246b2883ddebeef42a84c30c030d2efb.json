@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at\n             FROM conversations c\n             JOIN conversation_participants p ON p.conversation_id = c.id AND p.user_id = $1\n             WHERE $2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid)\n             ORDER BY c.last_message_at DESC, c.id DESC\n             LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_message_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Timestamptz", "Uuid", "Int8"]
+    },
+    "nullable": [false, true, false, false, false]
+  },
+  "hash": "6d6143a039115947c55640005eed506f246b2883ddebeef42a84c30c030d2efb"
+}

@@ -35,7 +35,7 @@ struct ErrorBody {
 }
 
 impl ApiError {
-    fn status_and_code(&self) -> (StatusCode, &'static str) {
+    fn resolve_status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::BadRequest { code } => (StatusCode::BAD_REQUEST, code),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
@@ -60,7 +60,7 @@ impl IntoResponse for ApiError {
         if let Self::Internal(err) = &self {
             tracing::error!(error = ?err, "internal error");
         }
-        let (status, code) = self.status_and_code();
+        let (status, code) = self.resolve_status_and_code();
         (status, Json(ErrorBody { code })).into_response()
     }
 }

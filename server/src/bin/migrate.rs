@@ -2,11 +2,11 @@
 
 use anyhow::Context;
 use shared_application::Db;
-use shared_infrastructure::{Config, telemetry};
+use shared_infrastructure::{Config, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    telemetry::init();
+    Telemetry::init();
     let config = Config::from_env()?;
     let db = Db::connect(&config.database_url, 1)
         .await

@@ -1,0 +1,121 @@
+use shared_domain::UserId;
+
+use crate::{ConversationId, MessageId, MessageText};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Author {
+    User(UserId),
+    Model,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageStatus {
+    Complete,
+    Unfinished,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentPart {
+    Text(String),
+    Think(String),
+    Error(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    id: MessageId,
+    conversation_id: ConversationId,
+    parent_id: Option<MessageId>,
+    author: Author,
+    content: Vec<ContentPart>,
+    status: MessageStatus,
+}
+
+impl Message {
+    pub fn from_user(
+        id: MessageId,
+        conversation_id: ConversationId,
+        parent_id: Option<MessageId>,
+        author: UserId,
+        text: MessageText,
+    ) -> Self {
+        Self {
+            id,
+            conversation_id,
+            parent_id,
+            author: Author::User(author),
+            content: vec![ContentPart::Text(text.as_str().to_owned())],
+            status: MessageStatus::Complete,
+        }
+    }
+
+    pub(crate) fn from_model(
+        id: MessageId,
+        conversation_id: ConversationId,
+        parent_id: MessageId,
+        content: Vec<ContentPart>,
+        status: MessageStatus,
+    ) -> Self {
+        Self {
+            id,
+            conversation_id,
+            parent_id: Some(parent_id),
+            author: Author::Model,
+            content,
+            status,
+        }
+    }
+
+    pub fn restore(
+        id: MessageId,
+        conversation_id: ConversationId,
+        parent_id: Option<MessageId>,
+        author: Author,
+        content: Vec<ContentPart>,
+        status: MessageStatus,
+    ) -> Self {
+        Self {
+            id,
+            conversation_id,
+            parent_id,
+            author,
+            content,
+            status,
+        }
+    }
+
+    pub fn id(&self) -> MessageId {
+        self.id
+    }
+
+    pub fn conversation_id(&self) -> ConversationId {
+        self.conversation_id
+    }
+
+    pub fn parent_id(&self) -> Option<MessageId> {
+        self.parent_id
+    }
+
+    pub fn author(&self) -> &Author {
+        &self.author
+    }
+
+    pub fn content(&self) -> &[ContentPart] {
+        &self.content
+    }
+
+    pub fn status(&self) -> MessageStatus {
+        self.status
+    }
+
+    pub fn extract_text(&self) -> String {
+        self.content
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::Text(text) => Some(text.as_str()),
+                ContentPart::Think(_) | ContentPart::Error(_) => None,
+            })
+            .collect()
+    }
+}

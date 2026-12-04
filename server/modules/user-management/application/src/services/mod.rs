@@ -1,5 +1,3 @@
-mod user_management;
+mod user_service;
 
-pub use user_management::{
-    GetCurrentUserError, ProvisionUserError, Resolution, ResolveUserError, UserManagement,
-};
+pub use user_service::{GetCurrentUserError, ProvisionUserError, Resolution, ResolveUserError, UserService};

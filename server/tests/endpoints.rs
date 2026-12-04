@@ -7,19 +7,20 @@ use shared_application::Db;
 use shared_infrastructure::{Config, KratosClient};
 use tower::ServiceExt;
 
-fn app(pool: sqlx::PgPool) -> axum::Router {
+fn build_app(pool: sqlx::PgPool) -> axum::Router {
     let config = Config::from_env().unwrap();
     let kratos = KratosClient::new(&config.kratos_public_url).unwrap();
-    server::router(server::AppState {
+    server::AppState {
         db: Db::from_pool(pool),
         kratos,
-        user_management: user_management_infrastructure::service(),
-    })
+        user_management: user_management_infrastructure::Service::default(),
+    }
+    .build_router()
 }
 
 #[sqlx::test]
 async fn ready_checks_database(pool: sqlx::PgPool) {
-    let res = app(pool)
+    let res = build_app(pool)
         .oneshot(Request::get("/health/ready").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -29,7 +30,7 @@ async fn ready_checks_database(pool: sqlx::PgPool) {
 
 #[sqlx::test]
 async fn unported_api_route_is_501(pool: sqlx::PgPool) {
-    let res = app(pool)
+    let res = build_app(pool)
         .oneshot(Request::get("/api/convos").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -41,7 +42,7 @@ async fn unported_api_route_is_501(pool: sqlx::PgPool) {
 
 #[sqlx::test]
 async fn user_without_session_is_401(pool: sqlx::PgPool) {
-    let res = app(pool)
+    let res = build_app(pool)
         .oneshot(Request::get("/api/user").body(Body::empty()).unwrap())
         .await
         .unwrap();

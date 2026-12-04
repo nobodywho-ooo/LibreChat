@@ -83,7 +83,10 @@ impl KratosClient {
         })
     }
 
-    pub async fn whoami(&self, credential: &SessionCredential) -> Result<Option<Session>, KratosError> {
+    pub async fn fetch_session(
+        &self,
+        credential: &SessionCredential,
+    ) -> Result<Option<Session>, KratosError> {
         let request = self.http.get(format!("{}/sessions/whoami", self.public_url));
         let request = match credential {
             SessionCredential::Cookie(cookie) => request.header(header::COOKIE, cookie),

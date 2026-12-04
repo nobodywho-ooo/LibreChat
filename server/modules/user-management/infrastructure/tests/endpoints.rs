@@ -22,7 +22,7 @@ use uuid::Uuid;
 /// Session token → (identity id, email, name), served by a stand-in for Kratos' whoami.
 type Sessions = Arc<Mutex<HashMap<String, (Uuid, String, String)>>>;
 
-async fn whoami(State(sessions): State<Sessions>, headers: HeaderMap) -> impl IntoResponse {
+async fn serve_whoami(State(sessions): State<Sessions>, headers: HeaderMap) -> impl IntoResponse {
     let token = headers
         .get("x-session-token")
         .and_then(|v| v.to_str().ok())
@@ -37,11 +37,11 @@ async fn whoami(State(sessions): State<Sessions>, headers: HeaderMap) -> impl In
     }
 }
 
-async fn fake_kratos(sessions: Sessions) -> KratosClient {
+async fn start_fake_kratos(sessions: Sessions) -> KratosClient {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
-        .route("/sessions/whoami", get(whoami))
+        .route("/sessions/whoami", get(serve_whoami))
         .with_state(sessions);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     KratosClient::new(&url).unwrap()
@@ -72,7 +72,12 @@ impl Authenticator for TestState {
     }
 
     async fn resolve_actor(&self, identity: &Identity) -> Result<Committed<Actor>, ApiError> {
-        user_management_infrastructure::resolve_actor(&self.db, &self.user_management, identity).await
+        user_management_infrastructure::SessionResolver::resolve_actor(
+            &self.db,
+            &self.user_management,
+            identity,
+        )
+        .await
     }
 }
 
@@ -102,11 +107,14 @@ async fn current_user_is_provisioned_on_first_request(pool: sqlx::PgPool) {
 
     let state = TestState {
         db: Db::from_pool(pool),
-        kratos: fake_kratos(sessions.clone()).await,
-        user_management: user_management_infrastructure::service(),
+        kratos: start_fake_kratos(sessions.clone()).await,
+        user_management: user_management_infrastructure::Service::default(),
     };
     let app = Router::new()
-        .nest("/api", user_management_infrastructure::router())
+        .nest(
+            "/api",
+            user_management_infrastructure::UserEndpoints::build_router(),
+        )
         .with_state(state);
 
     let (status, first) = get_user(&app, Some("alice")).await;
@@ -123,11 +131,14 @@ async fn current_user_is_provisioned_on_first_request(pool: sqlx::PgPool) {
 async fn invalid_or_missing_session_is_401(pool: sqlx::PgPool) {
     let state = TestState {
         db: Db::from_pool(pool),
-        kratos: fake_kratos(Sessions::default()).await,
-        user_management: user_management_infrastructure::service(),
+        kratos: start_fake_kratos(Sessions::default()).await,
+        user_management: user_management_infrastructure::Service::default(),
     };
     let app = Router::new()
-        .nest("/api", user_management_infrastructure::router())
+        .nest(
+            "/api",
+            user_management_infrastructure::UserEndpoints::build_router(),
+        )
         .with_state(state);
 
     assert_eq!(get_user(&app, None).await.0, StatusCode::UNAUTHORIZED);

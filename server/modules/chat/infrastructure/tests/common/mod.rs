@@ -1,11 +1,11 @@
 #![allow(dead_code)]
 
 use chat_application::{
-    ConversationService, Delta, DeltaStream, LanguageModel, LanguageModelError, PromptMessage, StartTurn,
-    StartedTurn, TurnService,
+    ConversationService, Delta, DeltaStream, FeedbackService, LanguageModel, LanguageModelError,
+    PromptMessage, StartTurn, StartedTurn, TurnService,
 };
 use chat_domain::{MessageId, MessageText};
-use chat_infrastructure::{PgConversationRepository, PgMessageRepository};
+use chat_infrastructure::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 use futures::StreamExt;
 use futures::stream;
 use shared_application::Db;
@@ -14,8 +14,25 @@ use uuid::Uuid;
 
 pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, FakeModel>;
 
-pub fn build_conversation_service() -> ConversationService<PgConversationRepository, PgMessageRepository> {
-    ConversationService::new(PgConversationRepository, PgMessageRepository)
+pub type Conversations =
+    ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
+pub type Feedbacks =
+    FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
+
+pub fn build_conversation_service() -> Conversations {
+    ConversationService::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        PgMessageFeedbackRepository,
+    )
+}
+
+pub fn build_feedback_service() -> Feedbacks {
+    FeedbackService::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        PgMessageFeedbackRepository,
+    )
 }
 
 pub fn build_turn_service(model: FakeModel) -> Turns {

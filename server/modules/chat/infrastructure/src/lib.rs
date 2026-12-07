@@ -16,6 +16,6 @@ pub use chat::{Chat, Conversations, Runner, Turns};
 pub use endpoints::ChatEndpoints;
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};
-pub use repositories::{PgConversationRepository, PgMessageRepository};
+pub use repositories::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 pub use user_events::{UserEvent, UserEvents};
 pub use vllm::VllmClient;

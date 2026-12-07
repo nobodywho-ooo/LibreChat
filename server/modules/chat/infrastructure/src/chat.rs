@@ -1,9 +1,13 @@
 use chat_application::{ConversationService, TurnService};
 use shared_application::Db;
 
-use crate::{Generations, PgConversationRepository, PgMessageRepository, TurnRunner, UserEvents, VllmClient};
+use crate::{
+    Generations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, TurnRunner,
+    UserEvents, VllmClient,
+};
 
-pub type Conversations = ConversationService<PgConversationRepository, PgMessageRepository>;
+pub type Conversations =
+    ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, VllmClient>;
 pub type Runner = TurnRunner<PgConversationRepository, PgMessageRepository, VllmClient>;
 
@@ -22,7 +26,11 @@ impl Chat {
         let generations = Generations::default();
         let events = UserEvents::default();
         Self {
-            conversations: ConversationService::new(PgConversationRepository, PgMessageRepository),
+            conversations: ConversationService::new(
+                PgConversationRepository,
+                PgMessageRepository,
+                PgMessageFeedbackRepository,
+            ),
             runner: TurnRunner::new(db, turns.clone(), generations.clone(), events.clone()),
             turns,
             generations,

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_feedback WHERE message_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": ["Uuid", "Uuid"]
+    },
+    "nullable": []
+  },
+  "hash": "62bf6834898be7c9eb9697cb23d3b021ce27f57ea00b1614fe18ef23ab5c8b1c"
+}

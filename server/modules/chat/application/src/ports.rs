@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use chat_domain::{Author, Conversation, ConversationId, Message, Thread, Title};
+use chat_domain::{Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title};
 use futures::stream::BoxStream;
 use shared_application::{DbError, Tx};
 use shared_domain::UserId;
@@ -63,6 +63,12 @@ pub trait ConversationRepository: Send + Sync {
 }
 
 pub trait MessageRepository: Send + Sync {
+    fn find(
+        &self,
+        tx: &mut Tx,
+        id: MessageId,
+    ) -> impl Future<Output = Result<Option<Message>, DbError>> + Send;
+
     fn insert_if_absent(
         &self,
         tx: &mut Tx,
@@ -80,6 +86,30 @@ pub trait MessageRepository: Send + Sync {
         tx: &mut Tx,
         id: ConversationId,
     ) -> impl Future<Output = Result<Vec<MessageView>, DbError>> + Send;
+}
+
+pub trait MessageFeedbackRepository: Send + Sync {
+    fn upsert(
+        &self,
+        tx: &mut Tx,
+        message_id: MessageId,
+        user: UserId,
+        feedback: &Feedback,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn delete(
+        &self,
+        tx: &mut Tx,
+        message_id: MessageId,
+        user: UserId,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn list_by_conversation_and_user(
+        &self,
+        tx: &mut Tx,
+        conversation_id: ConversationId,
+        user: UserId,
+    ) -> impl Future<Output = Result<Vec<(MessageId, Feedback)>, DbError>> + Send;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

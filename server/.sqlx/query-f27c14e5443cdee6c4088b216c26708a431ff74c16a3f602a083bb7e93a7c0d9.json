@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_feedback (message_id, user_id, rating, tag, comment)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (message_id, user_id) DO UPDATE\n             SET rating = EXCLUDED.rating, tag = EXCLUDED.tag, comment = EXCLUDED.comment",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "feedback_rating",
+            "kind": {
+              "Enum": ["thumbs_up", "thumbs_down"]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "feedback_tag",
+            "kind": {
+              "Enum": [
+                "not_matched",
+                "inaccurate",
+                "bad_style",
+                "missing_image",
+                "unjustified_refusal",
+                "not_helpful",
+                "other",
+                "accurate_reliable",
+                "creative_solution",
+                "clear_well_written",
+                "attention_to_detail"
+              ]
+            }
+          }
+        },
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f27c14e5443cdee6c4088b216c26708a431ff74c16a3f602a083bb7e93a7c0d9"
+}

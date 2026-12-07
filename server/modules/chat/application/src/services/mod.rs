@@ -1,10 +1,12 @@
 mod conversation_service;
+mod feedback_service;
 mod turn_service;
 
 pub use conversation_service::{
     ConversationDetail, ConversationService, DeleteConversationError, GetConversationError,
     ListConversationsError, RenameConversationError,
 };
+pub use feedback_service::{FeedbackService, SetFeedbackError};
 pub use turn_service::{
     CompleteTurnError, CompletedTurn, GeneratedTurn, StartTurn, StartTurnError, StartedTurn, TurnService,
 };

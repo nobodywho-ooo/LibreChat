@@ -73,6 +73,22 @@ impl TryFrom<MessageRow> for MessageView {
 }
 
 impl MessageRepository for PgMessageRepository {
+    async fn find(&self, tx: &mut Tx, id: MessageId) -> Result<Option<Message>, DbError> {
+        let row = sqlx::query_as!(
+            MessageRow,
+            r#"SELECT id, conversation_id, parent_id, author_user_id,
+                      content AS "content: Json<Vec<ContentPartJson>>",
+                      status AS "status: StatusRow",
+                      created_at, updated_at
+               FROM messages WHERE id = $1"#,
+            id.0
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        row.map(|row| MessageView::try_from(row).map(|view| view.message))
+            .transpose()
+    }
+
     async fn insert_if_absent(&self, tx: &mut Tx, message: &Message) -> Result<bool, DbError> {
         let author_user_id = match message.author() {
             Author::User(user) => Some(user.0),

@@ -109,6 +109,11 @@ impl Message {
         self.status
     }
 
+    pub fn accepts_feedback(&self) -> bool {
+        // An errored reply holds an error card, not model output.
+        self.author == Author::Model && self.status != MessageStatus::Error
+    }
+
     pub fn extract_text(&self) -> String {
         self.content
             .iter()
@@ -117,5 +122,29 @@ impl Message {
                 ContentPart::Think(_) | ContentPart::Error(_) => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message_by(author: Author, status: MessageStatus) -> Message {
+        Message::restore(
+            MessageId::new(),
+            ConversationId::new(),
+            None,
+            author,
+            vec![ContentPart::Text("hi".to_owned())],
+            status,
+        )
+    }
+
+    #[test]
+    fn only_model_replies_that_did_not_error_accept_feedback() {
+        assert!(message_by(Author::Model, MessageStatus::Complete).accepts_feedback());
+        assert!(message_by(Author::Model, MessageStatus::Unfinished).accepts_feedback());
+        assert!(!message_by(Author::Model, MessageStatus::Error).accepts_feedback());
+        assert!(!message_by(Author::User(UserId::new()), MessageStatus::Complete).accepts_feedback());
     }
 }

@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.message_id,\n                      f.rating AS \"rating: RatingRow\",\n                      f.tag AS \"tag: TagRow\",\n                      f.comment\n               FROM message_feedback f\n               JOIN messages m ON m.id = f.message_id\n               WHERE m.conversation_id = $1 AND f.user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "rating: RatingRow",
+        "type_info": {
+          "Custom": {
+            "name": "feedback_rating",
+            "kind": {
+              "Enum": ["thumbs_up", "thumbs_down"]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tag: TagRow",
+        "type_info": {
+          "Custom": {
+            "name": "feedback_tag",
+            "kind": {
+              "Enum": [
+                "not_matched",
+                "inaccurate",
+                "bad_style",
+                "missing_image",
+                "unjustified_refusal",
+                "not_helpful",
+                "other",
+                "accurate_reliable",
+                "creative_solution",
+                "clear_well_written",
+                "attention_to_detail"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "comment",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Uuid"]
+    },
+    "nullable": [false, false, false, true]
+  },
+  "hash": "bf98ba61be71a57815b8e5f75aaa4e6ed72420f8c7975652a03399de90bb7e2f"
+}

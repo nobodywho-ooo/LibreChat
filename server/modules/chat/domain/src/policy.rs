@@ -21,6 +21,10 @@ impl ConversationPolicy {
         Self::is_participant(actor, conversation)
     }
 
+    pub fn can_rate_messages(actor: &Actor, conversation: &Conversation) -> bool {
+        Self::is_participant(actor, conversation)
+    }
+
     pub fn can_delete(actor: &Actor, conversation: &Conversation) -> bool {
         actor.user_id() == Some(conversation.created_by())
     }
@@ -61,12 +65,21 @@ mod tests {
             assert!(ConversationPolicy::can_read(&actor, &conversation));
             assert!(ConversationPolicy::can_post(&actor, &conversation));
             assert!(ConversationPolicy::can_rename(&actor, &conversation));
+            assert!(ConversationPolicy::can_rate_messages(&actor, &conversation));
         }
         assert!(ConversationPolicy::can_delete(&act_as(creator), &conversation));
         assert!(!ConversationPolicy::can_delete(&act_as(member), &conversation));
 
         assert!(!ConversationPolicy::can_read(&act_as(stranger), &conversation));
+        assert!(!ConversationPolicy::can_rate_messages(
+            &act_as(stranger),
+            &conversation
+        ));
         assert!(!ConversationPolicy::can_read(&Actor::System, &conversation));
+        assert!(!ConversationPolicy::can_rate_messages(
+            &Actor::System,
+            &conversation
+        ));
         assert!(!ConversationPolicy::can_start_conversation(&Actor::System));
     }
 }

@@ -1,18 +1,30 @@
-use chat_domain::{Conversation, ConversationId, ConversationPolicy, Title};
+use std::collections::HashMap;
+
+use chat_domain::{Conversation, ConversationId, ConversationPolicy, Feedback, MessageId, Title};
 use shared_application::{DbError, Tx};
 
-use crate::{ConversationCursor, ConversationRepository, ConversationView, MessageRepository, MessageView};
+use crate::{
+    ConversationCursor, ConversationRepository, ConversationView, MessageFeedbackRepository,
+    MessageRepository, MessageView,
+};
 
 #[derive(Clone)]
-pub struct ConversationService<C: ConversationRepository, M: MessageRepository> {
+pub struct ConversationService<C, M, F>
+where
+    C: ConversationRepository,
+    M: MessageRepository,
+    F: MessageFeedbackRepository,
+{
     conversations: C,
     messages: M,
+    feedback: F,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationDetail {
     pub conversation: ConversationView,
     pub messages: Vec<MessageView>,
+    pub feedback: HashMap<MessageId, Feedback>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,11 +61,17 @@ pub enum DeleteConversationError {
     Database(#[from] DbError),
 }
 
-impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> {
-    pub fn new(conversations: C, messages: M) -> Self {
+impl<C, M, F> ConversationService<C, M, F>
+where
+    C: ConversationRepository,
+    M: MessageRepository,
+    F: MessageFeedbackRepository,
+{
+    pub fn new(conversations: C, messages: M, feedback: F) -> Self {
         Self {
             conversations,
             messages,
+            feedback,
         }
     }
 
@@ -77,6 +95,9 @@ impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> 
         tx: &mut Tx,
         id: ConversationId,
     ) -> Result<ConversationDetail, GetConversationError> {
+        let Some(user) = tx.actor().user_id() else {
+            return Err(GetConversationError::NotFound);
+        };
         if self.find_readable(tx, id).await?.is_none() {
             return Err(GetConversationError::NotFound);
         }
@@ -86,9 +107,16 @@ impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> 
             .await?
             .ok_or(GetConversationError::NotFound)?;
         let messages = self.messages.list_by_conversation(tx, id).await?;
+        let feedback = self
+            .feedback
+            .list_by_conversation_and_user(tx, id, user)
+            .await?
+            .into_iter()
+            .collect();
         Ok(ConversationDetail {
             conversation,
             messages,
+            feedback,
         })
     }
 

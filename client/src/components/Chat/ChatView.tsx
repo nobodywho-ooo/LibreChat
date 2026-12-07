@@ -4,13 +4,12 @@ import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { Constants, buildTree } from 'librechat-data-provider';
-import { ChatPane, getChatPaneView, QueuedTurnPortalProvider } from '@librechat/chat/components';
+import { ChatPane, getChatPaneView } from '@librechat/chat/components';
 import {
   submissionByIndex,
   ChatSessionProvider,
   useScrollbarGutterSeed,
   AskAnswerHostProvider,
-  ComposerRestoreProvider,
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
 import type { TChatProject, TMessage } from 'librechat-data-provider';
@@ -123,75 +122,65 @@ function ChatViewPane({
   return (
     <AskAnswerHostProvider saveDrafts={saveDrafts}>
       <ChatFormProvider {...methods}>
-        <ComposerRestoreProvider>
-          <QueuedTurnPortalProvider>
-            <AddedChatContext.Provider value={addedChatHelpers}>
-              <ApprovalProvider pendingAction={pendingAction}>
-                <Presentation routePending={routePending}>
-                  <TraceSurface conversationId={conversationId}>
-                    <ChatPane
+        <AddedChatContext.Provider value={addedChatHelpers}>
+          <ApprovalProvider pendingAction={pendingAction}>
+            <Presentation routePending={routePending}>
+              <TraceSurface conversationId={conversationId}>
+                <ChatPane
+                  index={index}
+                  view={view}
+                  heading={pageHeading}
+                  header={
+                    <Header
+                      parentConversationId={parentConversationId}
+                      readOnly={isSubagentThreadReadOnly}
+                    />
+                  }
+                  badge={chatProjectId ? <ProjectBadge projectId={chatProjectId} /> : null}
+                  messages={<MessagesView messagesTree={messagesTree} messages={messages} />}
+                  landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
+                  renderColumn={(column) => (
+                    <OwnerTextProvider
+                      messages={messages}
+                      conversationId={conversationId}
+                      isSubmitting={chat.isSubmitting}
+                    >
+                      {column}
+                    </OwnerTextProvider>
+                  )}
+                  starters={<ConversationStarters />}
+                  readOnlyNote={
+                    isSubagentThreadReadOnly
+                      ? localize('com_ui_subagent_thread_read_only')
+                      : undefined
+                  }
+                  composer={
+                    <ChatForm
                       index={index}
-                      view={view}
-                      heading={pageHeading}
-                      header={
-                        <Header
-                          parentConversationId={parentConversationId}
-                          readOnly={isSubagentThreadReadOnly}
-                        />
-                      }
-                      badge={chatProjectId ? <ProjectBadge projectId={chatProjectId} /> : null}
-                      messages={<MessagesView messagesTree={messagesTree} messages={messages} />}
-                      landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
-                      renderColumn={(column) => (
-                        <OwnerTextProvider
-                          messages={messages}
-                          conversationId={conversationId}
-                          isSubmitting={chat.isSubmitting}
-                        >
-                          {column}
-                        </OwnerTextProvider>
-                      )}
-                      starters={<ConversationStarters />}
-                      readOnlyNote={
-                        isSubagentThreadReadOnly
-                          ? localize('com_ui_subagent_thread_read_only')
-                          : undefined
-                      }
-                      composer={
-                        <ChatForm
-                          index={index}
-                          routePending={routePending}
-                          placeholder={chatFormPlaceholder}
-                          project={isProjectLandingPage ? project : undefined}
-                          isLandingPage={isLandingPage}
-                          enterToSend={enterToSend}
-                          autoSendText={autoSendText}
-                          speechSettingsInitialized={speechSettingsInitialized}
-                          footerBelow={footerBelow}
-                          centerFormOnLanding={centerFormOnLanding}
-                        />
-                      }
-                      /* The generic disclaimer and the policy links are the welcome
+                      routePending={routePending}
+                      placeholder={chatFormPlaceholder}
+                      project={isProjectLandingPage ? project : undefined}
+                      isLandingPage={isLandingPage}
+                      enterToSend={enterToSend}
+                      autoSendText={autoSendText}
+                      speechSettingsInitialized={speechSettingsInitialized}
+                      footerBelow={footerBelow}
+                      centerFormOnLanding={centerFormOnLanding}
+                    />
+                  }
+                  /* The generic disclaimer and the policy links are the welcome
                          screen's; a deployment's own footer stays with the
                          conversation that always showed it. */
-                      bandFooter={
-                        !fullFooter && configuredFooter ? <Footer configuredOnly /> : null
-                      }
-                      footer={fullFooter ? <Footer /> : null}
-                      renderMascot={(bandRef) => (
-                        <Lia
-                          bandRef={bandRef}
-                          landing={isLandingPage}
-                          submission={rootSubmission}
-                        />
-                      )}
-                    />
-                  </TraceSurface>
-                </Presentation>
-              </ApprovalProvider>
-            </AddedChatContext.Provider>
-          </QueuedTurnPortalProvider>
-        </ComposerRestoreProvider>
+                  bandFooter={!fullFooter && configuredFooter ? <Footer configuredOnly /> : null}
+                  footer={fullFooter ? <Footer /> : null}
+                  renderMascot={(bandRef) => (
+                    <Lia bandRef={bandRef} landing={isLandingPage} submission={rootSubmission} />
+                  )}
+                />
+              </TraceSurface>
+            </Presentation>
+          </ApprovalProvider>
+        </AddedChatContext.Provider>
       </ChatFormProvider>
     </AskAnswerHostProvider>
   );

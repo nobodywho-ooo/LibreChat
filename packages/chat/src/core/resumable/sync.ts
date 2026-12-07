@@ -1,7 +1,6 @@
 import {
   StepEvents,
   UsageEvents,
-  SteerEvents,
   ApprovalEvents,
   ActivityLabelEvents,
   ReasoningLabelEvents,
@@ -10,11 +9,8 @@ import type {
   Agents,
   TMessage,
   ChatSyncFrame,
-  TPendingSteer,
   TTokenUsageEvent,
   TContextUsageEvent,
-  TSteerAppliedEvent,
-  TSteerUpdatedEvent,
   TActivityLabelEvent,
   TReasoningLabelEvent,
 } from 'librechat-data-provider';
@@ -27,13 +23,12 @@ import { preferDefinedString } from './messages';
 
 /**
  * A resume's snapshot of the run: adopts the server's identity for the turn, rebuilds the
- * response from the aggregated content, re-applies pending prompts, steers and labels, and
+ * response from the aggregated content, re-applies pending prompts and labels, and
  * replays the events the snapshot did not cover.
  */
 export function handleSync(ctx: StreamContext, data: ChatSyncFrame): void {
   const { sub, host, patcher } = ctx;
-  const { run, generationCreatedAt, generationProtocolVersion } = sub;
-  const currentStreamId = sub.streamId;
+  const { run, generationCreatedAt } = sub;
   host.logger.log('ResumableSSE', 'SYNC received', {
     runSteps: data.resumeState?.runSteps?.length ?? 0,
     pendingEvents: data.pendingEvents?.length ?? 0,
@@ -57,9 +52,6 @@ export function handleSync(ctx: StreamContext, data: ChatSyncFrame): void {
   );
   sub.replaceSubmission(resumeSubmission);
   sub.userMessage = resumeSubmission.userMessage;
-  if (data.resumeState?.userMessage != null) {
-    run.identityConfirmed = true;
-  }
   /**
    * Totals rebuild from the persisted backfill at sync. Replayed or
    * gap usage events already represented in the snapshot are skipped
@@ -218,30 +210,6 @@ export function handleSync(ctx: StreamContext, data: ChatSyncFrame): void {
     patcher.applyPendingAction(data.resumeState.pendingAction as Agents.PendingAction);
   }
 
-  /**
-   * Re-seed steer chips from the server's still-queued steers.
-   * Injected steers are already inside `aggregatedContent`, so this
-   * covers exactly the remainder a reloading client can't know about.
-   */
-  // Always reconcile against the server's still-queued list: a steer
-  // applied while this client was disconnected is absent here (its
-  // inline part rides aggregatedContent instead), so an EMPTY list
-  // must clear stale local pending chips, not leave them stranded.
-  const steerConvoId = sub.submission.conversation?.conversationId ?? currentStreamId;
-  host.steers.seed(
-    steerConvoId,
-    (data.resumeState?.pendingSteers ?? []) as TPendingSteer[],
-    generationCreatedAt,
-    generationProtocolVersion,
-  );
-  // Seed first, then remove anything already represented in the
-  // authoritative content. Reversing this order can re-mint a stale
-  // server snapshot entry after it was just settled.
-  host.steers.settleApplied(
-    steerConvoId,
-    data.resumeState?.aggregatedContent as unknown[] | undefined,
-  );
-
   if (data.resumeState?.titleEvent) {
     host.events.titleHandler(data.resumeState.titleEvent);
   }
@@ -274,10 +242,6 @@ export function handleSync(ctx: StreamContext, data: ChatSyncFrame): void {
         // A pause that landed after the resume snapshot must still render its
         // controls (mirror the live handler), not fall through to stepHandler.
         patcher.applyPendingAction(replayEvent.data as Agents.PendingAction);
-      } else if (replayEvent.event === SteerEvents.ON_STEER_APPLIED) {
-        patcher.applySteer(replayEvent.data as TSteerAppliedEvent);
-      } else if (replayEvent.event === SteerEvents.ON_STEER_UPDATED) {
-        host.steers.update(replayEvent.data as TSteerUpdatedEvent);
       } else if (replayEvent.event === ActivityLabelEvents.ON_ACTIVITY_LABEL) {
         patcher.applyActivityLabel(replayEvent.data as TActivityLabelEvent);
       } else if (replayEvent.event === ReasoningLabelEvents.ON_REASONING_LABEL) {
@@ -324,10 +288,6 @@ export function handleSync(ctx: StreamContext, data: ChatSyncFrame): void {
         // so the approval / ask-user controls render (else the stream sits paused
         // with no UI until a full status reload).
         patcher.applyPendingAction(pendingEvent.data as Agents.PendingAction);
-      } else if (pendingEvent.event === SteerEvents.ON_STEER_APPLIED) {
-        patcher.applySteer(pendingEvent.data as TSteerAppliedEvent);
-      } else if (pendingEvent.event === SteerEvents.ON_STEER_UPDATED) {
-        host.steers.update(pendingEvent.data as TSteerUpdatedEvent);
       } else if (pendingEvent.event === ActivityLabelEvents.ON_ACTIVITY_LABEL) {
         patcher.applyActivityLabel(pendingEvent.data as TActivityLabelEvent);
       } else if (pendingEvent.event === ReasoningLabelEvents.ON_REASONING_LABEL) {

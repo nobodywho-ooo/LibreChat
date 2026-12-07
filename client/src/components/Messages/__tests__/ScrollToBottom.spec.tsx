@@ -99,7 +99,7 @@ describe('ScrollToBottom', () => {
     expect(container.firstChild).toHaveStyle({ bottom: 'calc(1.25rem + 0px)' });
   });
 
-  it('lifts clear of the in-flight steer overlay', () => {
+  it('lifts clear of an overlay floating above the composer', () => {
     const { container } = renderButton({ overlayHeight: 96 });
 
     expect(container.firstChild).toHaveStyle({ bottom: 'calc(1.25rem + 96px)' });

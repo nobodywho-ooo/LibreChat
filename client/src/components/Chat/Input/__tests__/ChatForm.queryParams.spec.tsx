@@ -21,7 +21,6 @@ import { ChatTransportContext, defaultChatTransport } from '~/Providers/ChatTran
 import { getNewConversationDraftId, getDraft, setDraft } from '~/utils/drafts';
 import { ChatContext, ChatFormProvider } from '~/Providers';
 import { AuthContextProvider } from '~/hooks/AuthContext';
-import { SteerHostTestProvider } from 'test/steerHost';
 import { startupConfigKey } from '~/data-provider';
 import ChatForm from '../ChatForm';
 import store from '~/store';
@@ -38,13 +37,6 @@ const newConversation = jest.fn();
 const stopGeneration = jest.fn();
 const transport: Transport = {
   ...defaultChatTransport,
-  listQueued: async () => [],
-  steer: jest.fn(async (params) => ({
-    status: 'queued' as const,
-    steerId: 'test-steer',
-    position: 0,
-    conversationId: params.conversationId,
-  })),
 };
 
 function Harness({
@@ -191,16 +183,14 @@ function mountComposer(
             }
           }}
         >
-          <SteerHostTestProvider>
-            <MemoryRouter initialEntries={[`${pathname}?${query}`]}>
-              <NavigationBridge />
-              <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
-                <ChatTransportContext.Provider value={transport}>
-                  <DndProvider backend={HTML5Backend}>{children}</DndProvider>
-                </ChatTransportContext.Provider>
-              </AuthContextProvider>
-            </MemoryRouter>
-          </SteerHostTestProvider>
+          <MemoryRouter initialEntries={[`${pathname}?${query}`]}>
+            <NavigationBridge />
+            <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
+              <ChatTransportContext.Provider value={transport}>
+                <DndProvider backend={HTML5Backend}>{children}</DndProvider>
+              </ChatTransportContext.Provider>
+            </AuthContextProvider>
+          </MemoryRouter>
         </RecoilRoot>
       </JotaiProvider>
     </QueryClientProvider>
@@ -411,12 +401,9 @@ describe('ChatForm URL submission', () => {
     await act(async () => jest.advanceTimersByTime(100));
     expect(screen.getByText('Sending...')).toBeInTheDocument();
     expect(screen.getByTestId('text-input')).toHaveValue('hi');
-    expect(screen.getByTestId('during-run-send-button')).toBeDisabled();
-    expect(screen.queryByTestId('interrupt-steer-button')).not.toBeInTheDocument();
     const stop = screen.getByRole('button', { name: 'Stop generating' });
     expect(stop).toBeEnabled();
     await act(async () => {
-      fireEvent.click(screen.getByTestId('during-run-send-button'));
       fireEvent.submit(screen.getByTestId('text-input').closest('form') as HTMLFormElement);
       fireEvent.keyDown(screen.getByTestId('text-input'), {
         key: 'Enter',
@@ -424,12 +411,10 @@ describe('ChatForm URL submission', () => {
         shiftKey: true,
       });
     });
-    expect(transport.steer).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
     expect(screen.getByTestId('text-input')).toHaveValue('hi');
     await act(async () => fireEvent.click(stop));
     expect(stopGeneration).toHaveBeenCalledTimes(1);
-    expect(transport.steer).not.toHaveBeenCalled();
   });
 
   it('disables the microphone while URL settings are preparing and re-enables it on timeout', async () => {

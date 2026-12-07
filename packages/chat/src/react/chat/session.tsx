@@ -2,9 +2,7 @@ import { useAtomValue } from 'jotai';
 import type { TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { submissionByIndex, useIsSubmitting } from '../submission';
-import useQueuedTurnReveal from '../steering/useQueuedTurnReveal';
 import { useResumeOnLoad } from '../stream/resume/load';
-import useQueueDrain from '../steering/useQueueDrain';
 import useAdaptiveSSE from '../stream/adaptive';
 import { ChatContext } from './context';
 import useChatHelpers from './helpers';
@@ -18,14 +16,11 @@ export type ChatSessionMessages = {
 
 /**
  * `ChatProvider` for the pane that owns the conversation's stream: it also loads the
- * conversation's messages and runs the stream, resume on load and the queued-turn drain
- * against the contract it serves.
+ * conversation's messages and runs the stream and resume on load against the contract it serves.
  *
- * Every session hook runs in this one component, in the order the pane has always run them:
- * the messages query subscribes (and starts its mount refetch) before the contract and the
- * session effects commit, and the queue drain commits after `useChatHelpers`, so `ask` has
- * released its in-flight guard and sees the refetch before the drain can call it. The pane is
- * a render function so it re-renders with every session render.
+ * Every session hook runs in this one component: the messages query subscribes (and starts its
+ * mount refetch) before the contract and the session effects commit. The pane is a render
+ * function so it re-renders with every session render.
  */
 export function ChatSessionProvider({
   index = 0,
@@ -53,11 +48,6 @@ export function ChatSessionProvider({
    *  a stale invalidated cache mounts with isLoading false while the refetch is in flight, and
    *  resume must not build from (or race) it. */
   useResumeOnLoad(conversationId, chat.getMessages, index, !isLoading && !isFetching);
-
-  /** Shows a server-owned queued follow-up as the next user turn as soon as its predecessor
-   *  completes, ahead of the receipt and active-job polls. */
-  const revealQueuedTurn = useQueuedTurnReveal(conversationId, index);
-  useQueueDrain(index, conversationId, chat.ask, revealQueuedTurn);
 
   return (
     <ChatContext.Provider value={chat}>{children({ messages, isLoading })}</ChatContext.Provider>

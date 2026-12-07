@@ -1,10 +1,7 @@
 import React, { createRef } from 'react';
-import { getDefaultStore } from 'jotai';
 import { ReasoningEffort } from 'librechat-data-provider';
-import { queuedMessagesByConvoId } from '@librechat/chat/react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SettingDefinition, TConversation, TReasoningOverride } from 'librechat-data-provider';
-import type { QueuedMessage } from '@librechat/chat';
 import type * as ReasoningModule from '../../Reasoning';
 import { effortRank, leanFor } from '../Effort';
 import Thinking from '../Thinking';
@@ -297,45 +294,6 @@ describe('Thinking', () => {
     fireEvent.click(screen.getByTestId('composer-thinking-button'));
 
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Low' })).toHaveFocus());
-  });
-
-  it('names the level the last queued turn will run at', () => {
-    const store = getDefaultStore();
-    store.set(queuedMessagesByConvoId('convo-1'), [
-      {
-        id: 'queued-1',
-        text: 'next',
-        reasoningOverride: { key: 'reasoning_effort', value: ReasoningEffort.high },
-      } as QueuedMessage,
-    ]);
-    try {
-      renderInComposer();
-      expect(screen.getByTestId('composer-thinking-button')).toHaveAccessibleName(
-        'com_ui_composer_thinking_value:High',
-      );
-    } finally {
-      store.set(queuedMessagesByConvoId('convo-1'), []);
-    }
-  });
-
-  it('ignores a held queued turn when naming the next level', () => {
-    const store = getDefaultStore();
-    store.set(queuedMessagesByConvoId('convo-1'), [
-      {
-        id: 'held-1',
-        text: 'waiting',
-        heldByUser: true,
-        reasoningOverride: { key: 'reasoning_effort', value: ReasoningEffort.high },
-      } as QueuedMessage,
-    ]);
-    try {
-      renderInComposer();
-      expect(screen.getByTestId('composer-thinking-button')).toHaveAccessibleName(
-        'com_ui_composer_thinking_value:Low',
-      );
-    } finally {
-      store.set(queuedMessagesByConvoId('convo-1'), []);
-    }
   });
 
   it('does not carry a remembered level across model settings', () => {

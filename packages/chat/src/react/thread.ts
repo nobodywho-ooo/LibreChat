@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { atom, useStore } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import type { Atom } from 'jotai';
-import type { Family } from './steer/family';
+import type { Family } from './family';
 
 /**
  * Sibling selection of the message thread: per parent, the REVERSED index of

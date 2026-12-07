@@ -189,9 +189,8 @@ describe('ChatView composer column', () => {
     mockConversation.mockReturnValue({ conversationId: 'convo-1', title: 'Deploy checklist' });
   });
 
-  /* The composer's in-flight steer overlay is painted above the composer's top
-     edge, so a scroll container here would clip it out of sight for the whole
-     run. The gutter that lines the column up with the messages has to be
+  /* Overlays painted above the composer's top edge would be clipped by a scroll
+     container here. The gutter that lines the column up with the messages has to be
      reserved with padding instead. */
   test('reserves the message column gutter without becoming a scroll container', () => {
     const { container } = render(<ChatView />);

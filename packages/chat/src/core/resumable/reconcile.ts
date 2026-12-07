@@ -1,5 +1,5 @@
 import { Constants } from 'librechat-data-provider';
-import type { TMessage, ChatFinalFrame } from 'librechat-data-provider';
+import type { ChatFinalFrame } from 'librechat-data-provider';
 import type { StreamStatusResponse } from './host';
 import type { TerminalContext } from './terminal';
 import {
@@ -7,9 +7,8 @@ import {
   clearAttachedGenerationCreatedAt,
   clearPendingApprovalForTerminal,
 } from './terminal';
-import { completedResponseMessageId, isInitialNewConversation } from './messages';
 import { supportsGenerationProtocolV2 } from '../protocol';
-import { getRecoverySteerId } from './start';
+import { isInitialNewConversation } from './messages';
 
 /** A synthesized lifecycle frame: the run ended without an ordinary final payload. */
 export type LifecycleFrame = Pick<
@@ -27,7 +26,7 @@ export async function reconcileGenerationLifecycle(
   event: LifecycleFrame,
 ): Promise<void> {
   const { sub, host } = ctx;
-  const { run, generationCreatedAt, generationProtocolVersion } = sub;
+  const { run, generationCreatedAt } = sub;
   const currentStreamId = sub.streamId;
   if (!sub.isCurrent()) {
     return;
@@ -64,7 +63,6 @@ export async function reconcileGenerationLifecycle(
   run.reconnectAttempt = Math.max(run.reconnectAttempt, 1);
   sub.close();
   host.events.clearStepMaps();
-  let persistedMessages: TMessage[] | undefined;
   try {
     /** Force a fetch through the already-registered messages query and
      *  use its returned value. Merely awaiting invalidateQueries and
@@ -75,12 +73,9 @@ export async function reconcileGenerationLifecycle(
     if (!sub.isCurrent()) {
       return;
     }
-    const fetched = await host.cache.fetchMessages(reconciliationConvoId);
+    await host.cache.fetchMessages(reconciliationConvoId);
     if (!sub.isCurrent()) {
       return;
-    }
-    if (Array.isArray(fetched)) {
-      persistedMessages = fetched;
     }
   } catch (error) {
     if (!sub.isCurrent()) {
@@ -159,34 +154,6 @@ export async function reconcileGenerationLifecycle(
     return;
   }
 
-  const authoritativeValues = [
-    ...(persistedMessages ?? []),
-    ...(status?.resumeState?.aggregatedContent ?? status?.aggregatedContent ?? []),
-  ];
-  const reconciledIds = new Set(host.steers.appliedIds(authoritativeValues));
-  host.steers.settleApplied(reconciliationConvoId, authoritativeValues);
-  const unrecovered = status?.unrecoveredSteers ?? [];
-  if (unrecovered.length > 0) {
-    const recoverySteerId = getRecoverySteerId(sub.submission);
-    host.steers.convertToQueued(reconciliationConvoId, unrecovered, {
-      ...(recoverySteerId != null && {
-        allowPreviouslyConvertedIds: [recoverySteerId],
-      }),
-    });
-    for (const steer of unrecovered) {
-      reconciledIds.add(steer.steerId);
-      if (steer.clientSteerId) {
-        reconciledIds.add(steer.clientSteerId);
-      }
-    }
-  }
-  if (persistedMessages) {
-    host.steers.convertLocalToQueued(reconciliationConvoId, {
-      excludeSteerIds: reconciledIds,
-      generationProtocolVersion,
-    });
-  }
-
   host.events.resetLive(sub.liveSubmission());
   host.cache.removeActiveJob(currentStreamId);
   clearAttachedGenerationCreatedAt(ctx);
@@ -200,39 +167,6 @@ export async function reconcileGenerationLifecycle(
   });
   host.pane.setIsSubmitting(false);
   host.pane.setShowStopButton(false);
-  if (event.reconcileReason === 'abort_persistence_failed') {
-    /** Interrupt & send arms an override that drains even an `aborted`
-     * run. This terminal frame explicitly says durable persistence is
-     * unknown, so consume that override before publishing runEnd; the
-     * queued words remain available for a deliberate retry. */
-    host.pane.clearDrainAfterAbort(
-      sub.submission.conversation?.conversationId || String(Constants.NEW_CONVO),
-      generationCreatedAt,
-    );
-  }
-  let reconciliationOutcome: 'completed' | 'aborted' | 'error' = 'aborted';
-  if (event.terminalStatus === 'complete') {
-    reconciliationOutcome = persistedMessages != null ? 'completed' : 'error';
-  } else if (event.terminalStatus === 'error') {
-    reconciliationOutcome = 'error';
-  }
-  const reconciledResponseMessageId =
-    reconciliationOutcome === 'completed'
-      ? completedResponseMessageId(
-          persistedMessages,
-          sub.userMessage?.messageId,
-          status?.resumeState?.responseMessageId ?? sub.submission.initialResponse?.messageId,
-        )
-      : undefined;
-  host.pane.publishRunEnd({
-    conversationId: reconciliationConvoId,
-    outcome: reconciliationOutcome,
-    endedAt: run.scheduler.now(),
-    generationCreatedAt: status?.createdAt ?? generationCreatedAt,
-    ...(reconciledResponseMessageId != null && {
-      responseMessageId: reconciledResponseMessageId,
-    }),
-  });
   host.pane.setSubmission(null);
   host.pane.setStreamId(null);
   run.releaseStream(currentStreamId);

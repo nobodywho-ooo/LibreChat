@@ -1,9 +1,9 @@
-import { useRef, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useAtom } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import type { TSubmission } from 'librechat-data-provider';
 import type { MutableRefObject } from 'react';
-import type { OwedSuccessorState } from './successor';
+import type { ActiveJobState } from './activeJob';
 import { resumeRequestsAtom } from '../../chat/resume';
 import { useChatHost } from '../../chat/host';
 
@@ -14,14 +14,14 @@ import { useChatHost } from '../../chat/host';
 const ACTIVE_JOB_REARM_INTERVAL_MS = 5_000;
 
 /**
- * Re-arms the resume check when a run this pane did not start is announced (the active-job
- * list, an owed queued turn) or when `resumeStream` asks for it, forcing the status and
+ * Re-arms the resume check when a run this pane did not start is announced by the active-job
+ * list, or when `resumeStream` asks for it, forcing the status and
  * history reads it is about to make fresh first.
  */
 export function useResumeAnnouncements({
   conversationId,
   resumableEnabled,
-  owed,
+  activeJob,
   processedConvoRef,
   answeredActiveJobRef,
   setExternalRunArm,
@@ -33,7 +33,7 @@ export function useResumeAnnouncements({
 }: {
   conversationId: string | undefined;
   resumableEnabled: boolean;
-  owed: OwedSuccessorState;
+  activeJob: ActiveJobState;
   processedConvoRef: MutableRefObject<string | null>;
   answeredActiveJobRef: MutableRefObject<{ conversationId: string; at: number } | null>;
   setExternalRunArm: (update: (arm: number) => number) => void;
@@ -44,10 +44,7 @@ export function useResumeAnnouncements({
   attachedGenerationCreatedAt: number | null;
 }): void {
   const cache = useChatHost().useMessageCache();
-  const { successorOwed, hasActiveJobForThisConvo, activeJobsUpdatedAt, receiptSignature } = owed;
-  /** Receipt state at the last arm, so history is refetched on a transition
-   *  rather than on every heartbeat of an unchanged queued turn. */
-  const lastArmedReceiptSignatureRef = useRef<string | null>(null);
+  const { hasActiveJobForThisConvo, activeJobsUpdatedAt } = activeJob;
 
   /**
    * Answer an active-job announcement for the conversation on screen.
@@ -69,16 +66,8 @@ export function useResumeAnnouncements({
    * ever collect those turns. The refetch also re-gates `messagesLoaded`, which
    * defers the effect above until the authoritative history has landed.
    */
-  /**
-   * Two announcement sources, one arm. The active-job list is the general one.
-   * An owed queued turn is the specific one, and it must be able to arm on its
-   * own: the run it announces can start and finish between two list polls, and
-   * the status read this arm enables is the authoritative answer either way:
-   * active attaches, inactive means the history refetch below is the repair.
-   */
-  const successorAnnounced = hasActiveJobForThisConvo || successorOwed;
   useEffect(() => {
-    if (!successorAnnounced) {
+    if (!hasActiveJobForThisConvo) {
       answeredActiveJobRef.current = null;
       return;
     }
@@ -110,31 +99,17 @@ export function useResumeAnnouncements({
       setSubmission(null);
     }
     cache.refetchStreamStatus(conversationId);
-    /**
-     * History is refetched only when this arm can actually change what the
-     * pane shows: a run is listed (attachment is imminent and must not be
-     * grafted onto a stale snapshot), or the receipts just transitioned (the
-     * turn was admitted, or dropped after finishing inside a poll gap). A
-     * long wait behind an unadmitted turn re-arms status on the heartbeat but
-     * must not download the conversation again each time.
-     */
-    const receiptsTransitioned = lastArmedReceiptSignatureRef.current !== receiptSignature;
-    lastArmedReceiptSignatureRef.current = receiptSignature;
-    if (hasActiveJobForThisConvo || receiptsTransitioned) {
-      cache.invalidateMessages(conversationId);
-    }
+    cache.invalidateMessages(conversationId);
     processedConvoRef.current = null;
     setExternalRunArm((arm) => arm + 1);
   }, [
     conversationId,
     resumableEnabled,
-    successorAnnounced,
     hasActiveJobForThisConvo,
     hasActiveSubmissionForThisConvo,
     hasLiveSubmissionForThisConvo,
     attachedGenerationCreatedAt,
     activeJobsUpdatedAt,
-    receiptSignature,
     setSubmission,
     cache,
     processedConvoRef,

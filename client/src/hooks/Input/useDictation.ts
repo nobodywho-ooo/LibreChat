@@ -39,7 +39,6 @@ export interface Dictation {
  */
 export default function useDictation({
   ask,
-  duringRunSubmit,
   methods,
   isSubmitting,
   filesLoading = false,
@@ -50,12 +49,9 @@ export default function useDictation({
   index = 0,
 }: {
   ask: TAskFunction;
-  /** Optional host route for a take that completes while generation is active. */
-  duringRunSubmit?: (text: string) => boolean | void;
   methods: ReturnType<typeof useChatFormContext>;
   isSubmitting: boolean;
-  /** Attachments still uploading. Send and steer both refuse to submit while
-   *  this is true, and a dictated turn must not be the one path that lets a
+  /** Attachments still uploading. Send refuses to submit while this is true, and a dictated turn must not be the one path that lets a
    *  half-uploaded file ride along. */
   filesLoading?: boolean;
   /** The accepted submission owns composer cleanup asynchronously. Keep this
@@ -84,8 +80,6 @@ export default function useDictation({
   isSubmittingRef.current = isSubmitting;
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
-  const duringRunSubmitRef = useRef(duringRunSubmit);
-  duringRunSubmitRef.current = duringRunSubmit;
   const filesLoadingRef = useRef(filesLoading);
   filesLoadingRef.current = filesLoading;
   const deferComposerResetRef = useRef(deferComposerReset);
@@ -112,8 +106,7 @@ export default function useDictation({
         spentRef.current = true;
         return;
       }
-      const runSubmit = duringRunSubmitRef.current;
-      if (isSubmittingRef.current && runSubmit == null) {
+      if (isSubmittingRef.current) {
         showToast({ message: localize('com_ui_speech_while_submitting'), status: 'error' });
         return;
       }
@@ -128,7 +121,7 @@ export default function useDictation({
       if (globalAudio) {
         globalAudio.muted = false;
       }
-      const submitted = runSubmit?.(text) ?? ask({ text });
+      const submitted = ask({ text });
       if (submitted === false) {
         spentRef.current = false;
         return;

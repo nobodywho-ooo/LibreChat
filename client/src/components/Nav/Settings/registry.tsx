@@ -36,7 +36,6 @@ import UiScaleSelector from '../SettingsTabs/General/UiScaleSelector';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import AdvancedPrompts from '../SettingsTabs/Chat/AdvancedPrompts';
-import DuringRunAction from '../SettingsTabs/Chat/DuringRunAction';
 import DeleteAccount from '../SettingsTabs/Account/DeleteAccount';
 import StatefulWorkspaceDefault from './StatefulWorkspaceDefault';
 import { ForkSettings } from '../SettingsTabs/Chat/ForkSettings';
@@ -292,14 +291,6 @@ export const registry: SettingEntry[] = [
       switchId: 'enterToSend',
       hoverCardText: 'com_nav_info_enter_to_send',
     }),
-  },
-  {
-    id: 'duringRunDefaultAction',
-    tab: CHAT,
-    section: 'sending',
-    labelKey: 'com_nav_during_run_action',
-    keywords: ['steer', 'queue', 'interrupt', 'generating'],
-    Component: DuringRunAction,
   },
   {
     id: 'saveDrafts',

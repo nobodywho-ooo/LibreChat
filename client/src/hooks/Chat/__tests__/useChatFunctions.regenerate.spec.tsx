@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { Provider as JotaiProvider, createStore } from 'jotai';
 import { pendingReasoningOverrideFamily } from '@librechat/chat/react';
+import { submissionStartFamily, showStopButtonByIndex } from '@librechat/chat/react';
 import {
   Constants,
   ContentTypes,
@@ -8,11 +9,6 @@ import {
   QueryKeys,
   createPayload,
 } from 'librechat-data-provider';
-import {
-  revealedQueuedTurnFamily,
-  submissionStartFamily,
-  showStopButtonByIndex,
-} from '@librechat/chat/react';
 import type {
   Agent,
   CodeEnvironmentMode,
@@ -435,30 +431,6 @@ describe('useChatFunctions ask', () => {
 
     const update = mockSetConversation.mock.calls[0][0];
     expect(update(sealed)).toBe(sealed);
-  });
-
-  it('refuses every direct send before consuming composer context during handoff', () => {
-    const family = revealedQueuedTurnFamily('conversation-1');
-    const { result, setSubmission, getMessages, reasoningStore } = renderAsk([]);
-    reasoningStore.set(family, {
-      clientRequestId: 'queued',
-      parentMessageId: 'response',
-      generationCreatedAt: 41,
-      text: 'queued',
-      revealedAt: new Date().toISOString(),
-    });
-    try {
-      expect(result.current.ask({ text: 'direct' })).toBe(false);
-      expect(
-        result.current.ask({ text: 'rerun', parentMessageId: 'earlier' }, { isRegenerate: true }),
-      ).toBe(false);
-      expect(mockResolveCodeWorkspaceSubmission).not.toHaveBeenCalled();
-      expect(getMessages).not.toHaveBeenCalled();
-      expect(setSubmission).not.toHaveBeenCalled();
-      expect(mockSetFilesToDelete).not.toHaveBeenCalled();
-    } finally {
-      reasoningStore.set(family, null);
-    }
   });
 
   it('refuses to send when workspace submission resolution is not ready', () => {

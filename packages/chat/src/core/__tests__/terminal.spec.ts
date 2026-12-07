@@ -38,7 +38,6 @@ const replacement: StreamStatusResponse = {
   streamId: 'c-1',
   createdAt: 3000,
   generationProtocolVersion: 2,
-  resumeState: { pendingSteers: [] } as unknown as StreamStatusResponse['resumeState'],
 };
 
 describe('authorizeTerminalTeardown', () => {
@@ -106,7 +105,7 @@ describe('handoffToReplacement', () => {
 });
 
 describe('reconcileGenerationLifecycle', () => {
-  it('settles a completed run from durable history and publishes its end', async () => {
+  it('settles a completed run from durable history', async () => {
     const { ctx, fetchStatus, host, run } = setup();
     const persisted = [
       submission.userMessage,
@@ -117,45 +116,22 @@ describe('reconcileGenerationLifecycle', () => {
     await reconcileGenerationLifecycle(ctx, { terminalStatus: 'complete' });
 
     expect(host.cache.invalidateMessages).toHaveBeenCalledWith('c-1', 'none');
-    expect(host.steers.convertLocalToQueued).toHaveBeenCalled();
     expect(host.pane.setIsSubmitting).toHaveBeenCalledWith(false);
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith({
-      conversationId: 'c-1',
-      outcome: 'completed',
-      endedAt: 0,
-      generationCreatedAt: 2000,
-      responseMessageId: 'r-1',
-    });
     expect(run.reconnectAttempt).toBe(0);
   });
 
-  it('reports an error when history could not be read for a completed run', async () => {
+  it('still idles the pane when history could not be read for a completed run', async () => {
     const { ctx, fetchStatus, host } = setup();
     (host.cache.fetchMessages as jest.Mock).mockRejectedValue(new Error('offline'));
     fetchStatus.mockResolvedValue({ active: false, generationProtocolVersion: 2 });
     await reconcileGenerationLifecycle(ctx, { terminalStatus: 'complete' });
-    expect(host.steers.convertLocalToQueued).not.toHaveBeenCalled();
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'error' }),
-    );
+    expect(host.pane.setIsSubmitting).toHaveBeenCalledWith(false);
+    expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
   });
 
   it('ignores a frame for a different epoch', async () => {
     const { ctx, host } = setup();
     await reconcileGenerationLifecycle(ctx, { generationCreatedAt: 1, terminalStatus: 'error' });
     expect(host.cache.invalidateMessages).not.toHaveBeenCalled();
-  });
-
-  it('consumes an armed interrupt when abort persistence failed', async () => {
-    const { ctx, fetchStatus, host } = setup();
-    fetchStatus.mockResolvedValue({ active: false, generationProtocolVersion: 2 });
-    await reconcileGenerationLifecycle(ctx, {
-      terminalStatus: 'aborted',
-      reconcileReason: 'abort_persistence_failed',
-    });
-    expect(host.pane.clearDrainAfterAbort).toHaveBeenCalledWith('c-1', 2000);
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'aborted' }),
-    );
   });
 });

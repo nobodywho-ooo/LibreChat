@@ -1,9 +1,7 @@
 import React, { useState, useMemo, useCallback, memo } from 'react';
 import { Copy, Check } from 'lucide';
-import { useAtomValue } from 'jotai';
 import { useRecoilState } from 'recoil';
 import { hasEditablePart } from '@librechat/chat';
-import { revealedQueuedTurnFamily } from '@librechat/chat/react';
 import { hoverButtonClasses, Fork, Feedback } from '@librechat/chat/components';
 import { getSpeechText, findMessageById, isUserInitiatedCompaction } from 'librechat-data-provider';
 import {
@@ -113,7 +111,6 @@ const HoverButtons = ({
   const [isCopied, setIsCopied] = useState(false);
   const [TextToSpeech] = useRecoilState<boolean>(store.textToSpeech);
   const { getMessages } = useOptionalMessagesOperations();
-  const pendingReveal = useAtomValue(revealedQueuedTurnFamily(conversation?.conversationId ?? ''));
 
   const endpoint = useMemo(() => {
     if (!conversation) {
@@ -150,7 +147,7 @@ const HoverButtons = ({
    *  continuation may race it, exactly as while a run is submitting. */
   const generationCapabilities = useGenerationsByLatest({
     isEditing,
-    isSubmitting: isSubmitting || pendingReveal != null,
+    isSubmitting,
     error: message.error,
     endpoint: endpoint ?? '',
     messageId: message.messageId,

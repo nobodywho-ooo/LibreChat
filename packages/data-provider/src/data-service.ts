@@ -20,7 +20,6 @@ import * as permissions from './accessPermissions';
 import * as endpoints from './api-endpoints';
 import { uploadEventStream } from './upload';
 import * as mcp from './types/mcpServers';
-import * as qt from './types/queuedTurns';
 import * as sch from './types/schedules';
 import * as a from './types/assistants';
 import * as m from './types/mutations';
@@ -1494,45 +1493,6 @@ export function listSkills(params?: sk.TSkillListRequest): Promise<sk.TSkillList
 
 export function getSchedules(): Promise<sch.TSchedulesResponse> {
   return request.get(endpoints.schedules());
-}
-
-export async function enqueueAgentQueuedTurn(
-  payload: qt.TEnqueueAgentQueuedTurnRequest,
-): Promise<qt.TEnqueueAgentQueuedTurnResponse> {
-  if (payload.codeApprovalMode == null) {
-    return request.post(endpoints.agentQueuedTurns(), payload);
-  }
-  const unsupported = () =>
-    Object.assign(new Error('Queued approval snapshots require protocol v2'), {
-      response: { status: 409, data: { code: 'QUEUED_TURN_PROTOCOL_REQUIRED' } },
-    });
-  try {
-    // The versioned URL is the capability gate. Do not preflight with a list:
-    // retries must reach receipt lookup even when mutable access has changed.
-    return await request.post(endpoints.agentQueuedTurns(2), payload);
-  } catch (error) {
-    const response = (error as { response?: { status?: number; data?: { code?: unknown } } })
-      ?.response;
-    const status = response?.status;
-    // Structured origin responses (notably priority fallback) are authoritative.
-    if ((status === 404 || status === 501) && typeof response?.data?.code !== 'string') {
-      throw unsupported();
-    }
-    throw error;
-  }
-}
-
-export function listAgentQueuedTurns(
-  _conversationId: string,
-  _clientRequestIds?: string[],
-): Promise<qt.TListAgentQueuedTurnsResponse> {
-  return Promise.resolve({ queuedTurns: [] } as unknown as qt.TListAgentQueuedTurnsResponse);
-}
-
-export function cancelAgentQueuedTurn(
-  queuedTurnId: string,
-): Promise<qt.TCancelAgentQueuedTurnResponse> {
-  return request.delete(endpoints.agentQueuedTurn(queuedTurnId));
 }
 
 export function getSchedule(id: string): Promise<sch.TSchedule> {

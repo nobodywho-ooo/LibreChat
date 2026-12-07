@@ -62,7 +62,6 @@ function setup({
   speechToText = true,
   draft = '',
   isSubmitting = false,
-  duringRunSubmit,
   filesLoading = false,
   deferComposerReset = false,
   disabled = false,
@@ -72,7 +71,6 @@ function setup({
   speechToText?: boolean;
   draft?: string;
   isSubmitting?: boolean;
-  duringRunSubmit?: (text: string) => boolean | void;
   filesLoading?: boolean;
   deferComposerReset?: boolean;
   disabled?: boolean;
@@ -95,7 +93,6 @@ function setup({
       ask: ask as unknown as TAskFunction,
       methods: methods as never,
       isSubmitting,
-      duringRunSubmit,
       filesLoading: uploading,
       deferComposerReset,
       disabled: speechDisabled,
@@ -283,11 +280,9 @@ describe('useDictation', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
-  it('holds a transcript before invoking the during-run route', async () => {
-    const duringRunSubmit = jest.fn();
+  it('holds a transcript instead of sending it during a run', async () => {
     const { result, rerender, currentText, setDisabled } = setup({
       isSubmitting: true,
-      duringRunSubmit,
     });
     act(() => result.current.start());
     mockIsListening = true;
@@ -295,11 +290,10 @@ describe('useDictation', () => {
     act(() => result.current.stopAndSend());
     setDisabled(true);
     act(() => rerender());
-    act(() => mockSetTextCallback('do not steer yet'));
+    act(() => mockSetTextCallback('do not send yet'));
     await settle(rerender);
-    expect(duringRunSubmit).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
-    expect(currentText()).toBe('do not steer yet');
+    expect(currentText()).toBe('do not send yet');
   });
 
   it('refuses a stale recording-send action during the hold but leaves stop and cancel available', async () => {
@@ -484,7 +478,7 @@ describe('useDictation', () => {
     expect(ask).toHaveBeenCalledWith({ text: 'answer the question' });
   });
 
-  /* Send and steer both refuse to submit while an attachment is still
+  /* Send refuses to submit while an attachment is still
      uploading, and a dictated turn must not be the one path that lets a
      half-uploaded file ride along. */
   describe('an attachment still uploading', () => {

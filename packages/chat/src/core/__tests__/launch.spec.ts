@@ -50,52 +50,14 @@ describe('startGeneration', () => {
     });
   });
 
-  it('restores the queued turn when the predecessor fence was lost', async () => {
-    const { host, run } = setup();
-    (host.start as jest.Mock).mockRejectedValue(
-      httpError(409, {
-        status: 'predecessor_mismatch',
-        code: 'GENERATION_PREDECESSOR_MISMATCH',
-        streamId: 'c-1',
-        conversationId: 'c-1',
-        generationCreatedAt: 3000,
-        active: true,
-      }),
-    );
-    await expect(startGeneration(run, host, submission)).resolves.toMatchObject({
-      status: 'predecessor_mismatch',
-      generationCreatedAt: 3000,
-    });
-    expect(host.steers.restoreQueued).toHaveBeenCalledWith(submission);
-  });
-
   it('writes the error card and idles the pane on a rejected start', async () => {
     const { host, run } = setup();
     const body = { message: 'forbidden' };
     (host.start as jest.Mock).mockRejectedValue(httpError(403, body));
     await expect(startGeneration(run, host, submission)).resolves.toBeNull();
-    expect(host.steers.restoreQueued).toHaveBeenCalledWith(submission);
     expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body);
     expect(host.pane.setIsSubmitting).toHaveBeenCalledWith(false);
     expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
-  });
-
-  it('blocks a recovery the server refused', async () => {
-    const { host, run } = setup();
-    (host.start as jest.Mock).mockRejectedValue(
-      httpError(400, { code: 'RECOVERY_PAYLOAD_MISMATCH' }),
-    );
-    await startGeneration(run, host, { ...submission, recoverySteerId: 'steer-1' } as TSubmission);
-    expect(host.steers.blockRecovery).toHaveBeenCalledWith('c-1', 'steer-1');
-  });
-
-  it('refuses a recovery the user already dealt with', async () => {
-    const { host, run } = setup();
-    (host.steers.isRecoveryHeld as jest.Mock).mockReturnValue(true);
-    const recovery = { ...submission, recoverySteerId: 'steer-1' } as TSubmission;
-    await expect(startGeneration(run, host, recovery)).resolves.toBeNull();
-    expect(host.start).not.toHaveBeenCalled();
-    expect(host.events.showStartFailure).toHaveBeenCalledWith(recovery, undefined, 'recovery_held');
   });
 
   it('stops quietly once the pane abandons the start', async () => {

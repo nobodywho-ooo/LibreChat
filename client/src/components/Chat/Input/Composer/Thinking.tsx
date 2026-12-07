@@ -1,10 +1,7 @@
 import { memo, useRef, useMemo, useState, useLayoutEffect } from 'react';
-import { useAtomValue } from 'jotai';
 import * as Ariakit from '@ariakit/react';
 import { ChevronDown } from 'lucide-react';
-import { Constants } from 'librechat-data-provider';
 import { getAppendParentMessageId } from '@librechat/chat';
-import { queuedMessagesByConvoId } from '@librechat/chat/react';
 import { Button, TooltipAnchor, useMediaQuery } from '@librechat/client';
 import type {
   TMessage,
@@ -293,38 +290,16 @@ function Thinking({ index, disabled, hasAddedConversation }: ThinkingProps) {
     }
     return new Set(Object.keys(modelSpec.preset));
   }, [modelSpec?.preset, startupConfig?.modelSpecs?.enforce]);
-  const queueKey =
-    conversation?.conversationId != null && conversation.conversationId !== ''
-      ? conversation.conversationId
-      : Constants.NEW_CONVO;
-  const queued = useAtomValue(queuedMessagesByConvoId(queueKey));
   /* The server runs a turn without its own pick at the level its branch last ran at, so the
-     button names that level: the latest pick still waiting in the queue, otherwise the one the
-     branch the composer extends carries. */
-  const queuedReasoning = useMemo(() => {
-    for (let i = queued.length - 1; i >= 0; i--) {
-      const row = queued[i];
-      /* A held row waits for an explicit send, so it is not the turn that runs next. */
-      if (row.heldByUser === true || row.needsExplicitSend === true) {
-        continue;
-      }
-      if (row.reasoningOverride != null) {
-        return row.reasoningOverride;
-      }
-    }
-    return undefined;
-  }, [queued]);
+     button names the level the branch the composer extends carries. */
   const branchReasoning = useMemo(() => {
-    if (queuedReasoning != null) {
-      return queuedReasoning;
-    }
     const messages = getMessages(conversation?.conversationId) ?? [];
     const latestMessage = messages.find((message) => message.messageId === latestMessageId);
     return getBranchReasoning(
       messages,
       getAppendParentMessageId({ latestMessage: latestMessage ?? null, currentMessages: messages }),
     );
-  }, [conversation?.conversationId, getMessages, latestMessageId, queuedReasoning]);
+  }, [conversation?.conversationId, getMessages, latestMessageId]);
   const reasoning = useComposerReasoning({
     conversation: conversation ?? null,
     index,

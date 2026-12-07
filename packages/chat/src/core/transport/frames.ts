@@ -1,6 +1,5 @@
 import {
   UsageEvents,
-  SteerEvents,
   ApprovalEvents,
   ActivityLabelEvents,
   ReasoningLabelEvents,
@@ -39,10 +38,6 @@ function normalizeEventFrame(frame: ChatEventFrame): ChatEvent {
       return { type: 'token_usage', data: frame.data };
     case ApprovalEvents.ON_PENDING_ACTION:
       return { type: 'pending_action', data: frame.data };
-    case SteerEvents.ON_STEER_APPLIED:
-      return { type: 'steer_applied', data: frame.data };
-    case SteerEvents.ON_STEER_UPDATED:
-      return { type: 'steer_updated', data: frame.data };
     case ActivityLabelEvents.ON_ACTIVITY_LABEL:
       return { type: 'activity_label', data: frame.data };
     case ReasoningLabelEvents.ON_REASONING_LABEL:

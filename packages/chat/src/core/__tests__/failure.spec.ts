@@ -56,16 +56,6 @@ describe('handleTransportFailure', () => {
     expect(ctx.sub.finalReceived).toBe(true);
     expect(host.events.flushPendingDeltas).toHaveBeenCalled();
     expect(host.events.showError).toHaveBeenCalledWith('quota exceeded', ctx.sub.submission);
-    expect(host.steers.convertLocalToQueued).toHaveBeenCalledWith('c-1', {
-      claimParked: true,
-      generationProtocolVersion: 2,
-    });
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith({
-      conversationId: 'c-1',
-      outcome: 'error',
-      endedAt: 0,
-      generationCreatedAt: 2000,
-    });
   });
 
   it('settles a missing stream from persisted history', async () => {
@@ -78,10 +68,6 @@ describe('handleTransportFailure', () => {
     expect(host.cache.removeStreamStatus).toHaveBeenCalledWith('c-1');
     expect(host.messages.set).toHaveBeenCalledWith(persisted);
     expect(ctx.sub.retired).toBe(true);
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: 'c-1', outcome: 'aborted' }),
-      { retainDetached: false },
-    );
   });
 
   it('keeps a missing stream attached while its generation is still live', async () => {
@@ -93,8 +79,7 @@ describe('handleTransportFailure', () => {
       generationProtocolVersion: 2,
     });
     await handleTransportFailure(ctx, { status: 404 });
-    expect(host.pane.publishRunEnd).not.toHaveBeenCalled();
-    expect(host.steers.seed).toHaveBeenCalledWith('c-1', [], 2000, 2);
+    expect(ctx.sub.retired).toBe(false);
     clock.advance(1000);
     expect(host.subscribe).toHaveBeenCalledWith(
       expect.objectContaining({ streamId: 'c-1', generationCreatedAt: 2000 }),
@@ -108,7 +93,6 @@ describe('handleTransportFailure', () => {
     await handleTransportFailure(ctx, { status: 0 });
     expect(host.cache.setStreamStatus).toHaveBeenCalled();
     expect(run.reconnectAttempt).toBe(0);
-    expect(host.pane.publishRunEnd).not.toHaveBeenCalled();
   });
 
   it('settles a run the status proves terminal past the retry ceiling', async () => {
@@ -123,8 +107,5 @@ describe('handleTransportFailure', () => {
     await handleTransportFailure(ctx, { status: 0 });
     expect(ctx.sub.retired).toBe(true);
     expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'aborted', generationCreatedAt: 2000 }),
-    );
   });
 });

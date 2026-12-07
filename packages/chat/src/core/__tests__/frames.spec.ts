@@ -1,7 +1,6 @@
 import {
   StepEvents,
   UsageEvents,
-  SteerEvents,
   ContentTypes,
   ApprovalEvents,
   ActivityLabelEvents,
@@ -45,8 +44,6 @@ describe('normalizeFrame', () => {
       [UsageEvents.ON_CONTEXT_USAGE, 'context_usage'],
       [UsageEvents.ON_TOKEN_USAGE, 'token_usage'],
       [ApprovalEvents.ON_PENDING_ACTION, 'pending_action'],
-      [SteerEvents.ON_STEER_APPLIED, 'steer_applied'],
-      [SteerEvents.ON_STEER_UPDATED, 'steer_updated'],
       [ActivityLabelEvents.ON_ACTIVITY_LABEL, 'activity_label'],
       [ReasoningLabelEvents.ON_REASONING_LABEL, 'reasoning_label'],
       [ReasoningLabelEvents.ON_REASONING_LABEL_ATTEMPT, 'reasoning_label_attempt'],

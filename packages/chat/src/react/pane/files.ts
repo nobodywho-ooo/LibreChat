@@ -2,7 +2,7 @@ import { atom } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import type { PrimitiveAtom } from 'jotai';
 import type { ExtendedFile } from '../../core/files';
-import type { Family } from '../steer/family';
+import type { Family } from '../family';
 
 /** Files staged in one chat pane's composer, keyed by file id, per pane index. */
 export const filesFamily: Family<

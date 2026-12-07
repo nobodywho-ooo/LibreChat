@@ -2,9 +2,8 @@ import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useWatch } from 'react-hook-form';
 import { useAtom, useAtomValue } from 'jotai';
-import { useNavigate } from 'react-router-dom';
 import { useDirection } from '@radix-ui/react-direction';
-import { useSteering, showStopButtonByIndex, useComposerRestoreHost } from '@librechat/chat/react';
+import { showStopButtonByIndex, activeGenerationCreatedAtByConvoId } from '@librechat/chat/react';
 import {
   submitFromComposer,
   composerClearance,
@@ -31,8 +30,7 @@ import {
   ComposerHints as Hints,
   ComposerWaveform as Waveform,
 } from '@librechat/chat/components';
-import type { TChatProject, TMessage, TConversation } from 'librechat-data-provider';
-import type { QueuedMessageContext } from '@librechat/chat';
+import type { TChatProject, TConversation } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator, TAskFunction } from '~/common';
 import {
@@ -68,8 +66,6 @@ import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
-import { WatchedSendButton, WatchedDuringRunSendButton } from './watched';
-import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
@@ -83,13 +79,13 @@ import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import CodeWorkspaceMenu from './CodeWorkspaceMenu';
 import CodeApprovalMenu from './CodeApprovalMenu';
+import { WatchedSendButton } from './watched';
 import TextareaHeader from './TextareaHeader';
 import PromptsCommand from './PromptsCommand';
 import SkillsCommand from './SkillsCommand';
 import AutoPlayAudio from './AutoPlayAudio';
 import { mainTextareaId } from '~/common';
 import ToolDialogs from './ToolDialogs';
-import Queue from './Composer/Queue';
 import Tray from './Composer/Tray';
 import Bar from './Composer/Bar';
 import Mention from './Mention';
@@ -130,7 +126,6 @@ interface ChatFormProps {
   setFilesLoading: React.Dispatch<React.SetStateAction<boolean>>;
   newConversation: ConvoGenerator;
   handleStopGenerating: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  stopGenerating: () => void;
 }
 
 /** Targets that own focus themselves: form fields and links, popup disclosures
@@ -171,7 +166,6 @@ const ChatForm = memo(function ChatForm({
   setFilesLoading,
   newConversation,
   handleStopGenerating,
-  stopGenerating,
 }: ChatFormProps) {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -236,7 +230,6 @@ const ChatForm = memo(function ChatForm({
     () => conversation?.conversationId ?? Constants.NEW_CONVO,
     [conversation?.conversationId],
   );
-  const isNewConversation = conversationId === '' || conversationId === Constants.NEW_CONVO;
   /**
    * The quote feature merges excerpts server-side in `BaseClient.sendMessage`,
    * which the Assistants endpoints bypass, so hide the UI there rather than
@@ -281,13 +274,6 @@ const ChatForm = memo(function ChatForm({
     [focusTextArea],
   );
 
-  /** Actions that consume the composer from inside a popup (the during-run
-   * hovercard) sit in exempted popup content, so they restore focus themselves. */
-  const consumeComposer = useCallback(() => {
-    methods.reset();
-    focusTextArea();
-  }, [methods, focusTextArea]);
-
   const handleFocusOrClick = useCallback(() => {
     if (isCollapsed) {
       setIsCollapsed(false);
@@ -315,7 +301,7 @@ const ChatForm = memo(function ChatForm({
    *  locked composer keeps the draft to one line to leave the card on screen. */
   const compactComposer = isCollapsed || answerMode.composerLocked;
 
-  const { consumeDraft, preserveText, settleText } = useAutoSave({
+  const { preserveText, settleText } = useAutoSave({
     index,
     files,
     setFiles,
@@ -368,95 +354,6 @@ const ChatForm = memo(function ChatForm({
   const { submitMessage, submitPrompt } = useSubmitMessage();
   const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
 
-  /** Queued/steered sends carry their FULL submission context: explicit
-   *  (possibly empty) overrides stop `ask` from vacuuming quotes or skill
-   *  picks the user has staged in the composer for their NEXT message. */
-  const sendNow = useCallback(
-    (text: string, overrideFiles?: TMessage['files'], context?: QueuedMessageContext) =>
-      submitMessage({
-        text,
-        overrideFiles,
-        overrideQuotes: context?.quotes ?? [],
-        overrideManualSkills: context?.manualSkills ?? [],
-        overrideReasoning: context?.reasoningOverride ?? null,
-        overrideClientRequestId: context?.clientRequestId,
-        overrideRecoverySteerId: context?.recoverySteerId,
-        overrideExpectedPredecessorCreatedAt: context?.expectedPredecessorCreatedAt,
-        overrideQueuedMessageOrigin: context?.queuedMessageOrigin,
-      }),
-    [submitMessage],
-  );
-  const navigate = useNavigate();
-  /** A queued message becomes the first message of a fresh chat through the same
-   *  `prompt` + `submit` query contract that deep links already use. */
-  const startQueuedInNewChat = useCallback(
-    (text: string) => navigate(`/c/new?${new URLSearchParams({ prompt: text, submit: 'true' })}`),
-    [navigate],
-  );
-  const { restoreReclaimedSteer, canRestoreToComposer } = useComposerRestore({
-    index,
-    conversationId,
-    methods,
-    files,
-    setFiles,
-    textAreaRef,
-    answerModeActive: composerReserved,
-  });
-  /* Surfaces outside the composer (a steer cancelled from the thread) re-home
-     their words through the same guarded restore the queue rail gets as a
-     prop. Published while this composer is mounted; a recovery that resolves
-     after it has gone finds nothing and falls back to the queue. */
-  const { publish: publishComposerRestore, publishRewake } = useComposerRestoreHost();
-  useEffect(() => {
-    publishComposerRestore(restoreReclaimedSteer);
-    return () => publishComposerRestore(null);
-  }, [publishComposerRestore, restoreReclaimedSteer]);
-  const steering = useSteering({
-    consumeDraft,
-    addedConversation: addedConvo,
-    index,
-    conversationId,
-    conversation,
-    codeEnvironmentMode: codeWorkspace.mode,
-    isSubmitting,
-    answerModeActive: composerReserved,
-    composerDisabled: isPreparingFromUrl,
-    files,
-    setFiles,
-    filesLoading,
-    sendNow,
-    stopGenerating,
-  });
-  /* A steer retried from the thread can land in the queue after the run it
-     belonged to has ended and spent its one-shot drain signal; the thread
-     reaches the drain through the same host as the restore above. */
-  const { rewakeDrain: steeringRewakeDrain } = steering;
-  useEffect(() => {
-    publishRewake(steeringRewakeDrain);
-    return () => publishRewake(null);
-  }, [publishRewake, steeringRewakeDrain]);
-
-  /** Ctrl/Cmd+Enter selects the alternate; both interrupt chords use the same mode. */
-  const handleDuringRunModifier = useCallback(
-    (kind: 'other' | 'interrupt' | 'preempt') => {
-      const text = methods.getValues('text');
-      let consumed = false;
-      if (kind === 'interrupt') {
-        consumed = steering.interruptSteer(text);
-      } else if (kind === 'preempt') {
-        consumed = steering.interruptSteer(text);
-      } else if (steering.effectiveAction !== 'queue') {
-        consumed = steering.queueFromComposer(text);
-      } else {
-        consumed = steering.steerFromComposer(text);
-      }
-      if (consumed) {
-        methods.reset();
-      }
-    },
-    [methods, steering],
-  );
-
   const handleKeyUp = useHandleKeyUp({
     index,
     textAreaRef,
@@ -475,9 +372,8 @@ const ChatForm = memo(function ChatForm({
     disabled: disableInputs,
     // The composer IS the free-form answer box while a question pause is live.
     placeholder: composerReserved ? answerPlaceholder : placeholder,
-    // Enter stays live during a run when it can steer/queue instead of send.
-    allowSubmitWhileGenerating: steering.duringRunActive || answerMode.composerAnswers,
-    onDuringRunModifier: steering.duringRunActive ? handleDuringRunModifier : undefined,
+    // Enter stays live during a run only to answer a paused question.
+    allowSubmitWhileGenerating: answerMode.composerAnswers,
     answerModeActive: answerMode.composerAnswers,
     enterToSend,
   });
@@ -565,7 +461,6 @@ const ChatForm = memo(function ChatForm({
   );
   const dictation = useDictation({
     ask: dictationAsk,
-    duringRunSubmit: steering.duringRunActive ? steering.submitDuringRun : undefined,
     methods,
     /* Answer mode leaves the run submitting while handing the composer over,
        which is exactly when speech must still reach it: the send button is
@@ -595,92 +490,45 @@ const ChatForm = memo(function ChatForm({
 
   /* The abort is generation-scoped and inert until the start POST installs the
      epoch; assistants abort through their own path and need no epoch. */
-  const canStop = steering.canControlGeneration || isAssistantsEndpoint(endpoint);
-
-  /** One button slot while a run is generating: with composer text the send
-   *  button takes over (Enter steers/queues; hover reveals all actions);
-   *  clearing the text restores Stop. */
-  /* Memoized for `memo(Bar)`: an inline element is a new identity every render,
-     and this component re-renders on every keystroke. */
-  const duringRunSlot = useMemo(() => {
-    const sendOwnsSlot = steering.duringRunActive && (textValue?.trim() ?? '') !== '';
-    /* Stays mounted (hidden) behind the during-run send button: the stop
-       shortcut resolves against the focused form, so a half-typed steer would
-       otherwise leave it reaching into another pane or doing nothing. */
-    const stopButton = showStopButton ? (
-      <StopButton
-        stop={handleStopGenerating}
-        setShowStopButton={setShowStopButton}
-        canStop={canStop}
-        hidden={sendOwnsSlot && !isPreparingFromUrl}
-      />
-    ) : null;
-    if (sendOwnsSlot) {
-      return (
-        <>
-          <WatchedDuringRunSendButton
-            ref={submitButtonRef}
-            control={methods.control}
-            steering={steering}
-            isNewConversation={isNewConversation}
-            getText={() => methods.getValues('text')}
-            onConsumed={consumeComposer}
-            disabled={filesLoading || isPreparingFromUrl}
-            enterToSend={enterToSend}
-          />
-          {stopButton}
-        </>
-      );
-    }
-    return stopButton;
-  }, [
-    consumeComposer,
-    isNewConversation,
-    isPreparingFromUrl,
-    steering,
-    textValue,
-    methods,
-    submitButtonRef,
-    filesLoading,
-    showStopButton,
-    setShowStopButton,
-    handleStopGenerating,
-    canStop,
-    enterToSend,
-  ]);
+  const activeGenerationCreatedAt = useAtomValue(
+    activeGenerationCreatedAtByConvoId(conversationId ?? Constants.NEW_CONVO),
+  );
+  const canStop = activeGenerationCreatedAt != null || isAssistantsEndpoint(endpoint);
 
   /* Memoized for `memo(Bar)`: an inline element is a new identity every render,
-     and this component re-renders on every keystroke. */
-  /* Gated on the slot having something to show rather than on `showStopButton`:
-     that flag only flips once the start POST installs the generation epoch, and
-     until then Enter already queues while this slot still offered the ordinary
-     send button, disabled. The slot decides for itself between the during-run
-     control, Stop, and nothing, so an empty one falls through to send. */
+     and this component re-renders on every keystroke. While a run generates the
+     slot shows Stop once the start POST installs the generation epoch, and the
+     disabled send button until then. */
   const actionSlot = useMemo(
     () =>
-      isSubmitting && !answerMode.composerAnswers && duringRunSlot != null
-        ? duringRunSlot
-        : endpoint && (
-            <WatchedSendButton
-              ref={submitButtonRef}
-              control={methods.control}
-              fileCount={submittableFileCount}
-              disabled={
-                filesLoading ||
-                isPreparingFromUrl ||
-                disableInputs ||
-                !codeWorkspace.canSubmit ||
-                isNotAppendable ||
-                answerMode.composerLocked ||
-                (isSubmitting && !answerMode.composerAnswers)
-              }
-            />
-          ),
+      isSubmitting && !answerMode.composerAnswers && showStopButton ? (
+        <StopButton
+          stop={handleStopGenerating}
+          setShowStopButton={setShowStopButton}
+          canStop={canStop}
+        />
+      ) : (
+        endpoint && (
+          <WatchedSendButton
+            ref={submitButtonRef}
+            control={methods.control}
+            fileCount={submittableFileCount}
+            disabled={
+              filesLoading ||
+              isPreparingFromUrl ||
+              disableInputs ||
+              !codeWorkspace.canSubmit ||
+              isNotAppendable ||
+              answerMode.composerLocked ||
+              (isSubmitting && !answerMode.composerAnswers)
+            }
+          />
+        )
+      ),
     [
       codeWorkspace.canSubmit,
       isPreparingFromUrl,
       endpoint,
-      duringRunSlot,
       filesLoading,
       disableInputs,
       isNotAppendable,
@@ -689,6 +537,11 @@ const ChatForm = memo(function ChatForm({
       answerMode.composerLocked,
       submittableFileCount,
       methods.control,
+      showStopButton,
+      setShowStopButton,
+      handleStopGenerating,
+      canStop,
+      submitButtonRef,
     ],
   );
 
@@ -708,15 +561,13 @@ const ChatForm = memo(function ChatForm({
     floating: centerFormOnLanding && !isSubmitting,
   });
 
-  /** Answer mode, then during-run steering or queueing (a run in flight, or a
-   *  queued follow-up about to start), then an ordinary send: the same route
-   *  for typed, dictated, and shortcut-bound submissions. */
+  /** Answer mode, then an ordinary send: the same route for typed, dictated,
+   *  and shortcut-bound submissions. */
   const submitComposerText = useCallback(
     (data: { text: string }): false | void =>
       submitFromComposer(
         {
           answerMode,
-          steering,
           submitMessage: (message) => {
             const result = submitMessage(message);
             if (result !== false) {
@@ -728,7 +579,7 @@ const ChatForm = memo(function ChatForm({
         },
         data,
       ),
-    [answerMode, steering, submitMessage, methods, index],
+    [answerMode, submitMessage, methods, index],
   );
 
   return (
@@ -755,7 +606,7 @@ const ChatForm = memo(function ChatForm({
       )}
     >
       {/* `min-w-0`: a flex item's automatic minimum size is its content's
-          min-content width, and one long unbroken word in a queued message
+          min-content width, and one long unbroken word in a chip
           propagates all the way up here: the composer stretched past the
           thread and its chips ran off the side. Zeroing it lets the width come
           from the form, so the chips inside truncate instead. */}
@@ -763,15 +614,6 @@ const ChatForm = memo(function ChatForm({
         {/* Primary composer owns the selection popup so split-view doesn't double it. */}
         {index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
         <div className="relative flex w-full flex-col">
-          {steering.enabled && (
-            <Queue
-              steering={steering}
-              conversationId={conversationId}
-              onRestoreToComposer={restoreReclaimedSteer}
-              canRestoreToComposer={canRestoreToComposer}
-              onStartNewChat={startQueuedInNewChat}
-            />
-          )}
           {(project || codeWorkspace.visible) && (
             <div
               data-testid="composer-context-rail"
@@ -1041,12 +883,6 @@ const ChatForm = memo(function ChatForm({
             enterToSend={enterToSend}
             hasText={(textValue?.trim() ?? '') !== ''}
             isSubmitting={isSubmitting}
-            duringRunActive={steering.duringRunActive}
-            canControlGeneration={steering.canControlGeneration}
-            duringRunAction={steering.effectiveAction}
-            /* A staged reasoning choice forces the message to queue, and the
-               send-now chord then queues too; do not advertise it. */
-            canSteer={steering.canSteer && steering.pendingReasoningOverride == null}
             answerModeActive={answerMode.active}
             uploadingCount={uploadingCount}
             idleActions={idleActions}
@@ -1100,7 +936,6 @@ function ChatFormWrapper({
     setFilesLoading,
     newConversation,
     handleStopGenerating,
-    stopGenerating,
   } = useChatContext();
 
   /**
@@ -1154,12 +989,6 @@ function ChatFormWrapper({
     [],
   );
 
-  const stopRef = useRef(stopGenerating);
-  stopRef.current = stopGenerating;
-  const stableStop = useCallback(() => {
-    void stopRef.current();
-  }, []);
-
   return (
     <ChatForm
       index={index}
@@ -1180,7 +1009,6 @@ function ChatFormWrapper({
       setFilesLoading={setFilesLoading}
       newConversation={stableNewConversation}
       handleStopGenerating={stableHandleStop}
-      stopGenerating={stableStop}
     />
   );
 }

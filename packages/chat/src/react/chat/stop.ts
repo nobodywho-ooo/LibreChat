@@ -1,15 +1,13 @@
 import { useCallback } from 'react';
-import { useStore, useAtomValue } from 'jotai';
+import { useAtomValue } from 'jotai';
 import { Constants, isAssistantsEndpoint } from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
 import type { ChatContract } from './contract';
 import {
   activeGenerationCreatedAtByConvoId,
   activeGenerationProtocolVersionByConvoId,
-} from '../steer/atoms';
-import { stopRequestedByConvoId, drainAfterAbortByIndex, runEndByIndex } from '../steer/queue';
-import { resolveAbortSteerTarget, supportsGenerationProtocolV2 } from '../../core';
-import useSteerConvert from '../steering/useSteerConvert';
+} from '../generation';
+import { supportsGenerationProtocolV2 } from '../../core';
 import { useClearSubmissions } from '../submission';
 import { useAbortCleanup } from './abort';
 import { useChatHost } from './host';
@@ -28,55 +26,12 @@ export function useStopGenerating(
   const abortStream = host.useAbortStream();
   const cache = host.useMessageCache();
   const clearAllSubmissions = useClearSubmissions();
-  const convertSteersToQueued = useSteerConvert();
   const { captureSubmission, clearSubmissionsUnlessReplaced } = useAbortCleanup(index);
   const activeGenerationCreatedAt = useAtomValue(
     activeGenerationCreatedAtByConvoId(conversationId ?? Constants.NEW_CONVO),
   );
   const activeGenerationProtocolVersion = useAtomValue(
     activeGenerationProtocolVersionByConvoId(conversationId ?? Constants.NEW_CONVO),
-  );
-
-  /** Async abort responses can settle after this pane has moved to another
-   * conversation and armed its own interrupt. Clear only the intent owned by
-   * the request that produced the response. */
-  const queueStore = useStore();
-  const clearInterruptDrain = useCallback(
-    (convoId: string, generationCreatedAt: number) => {
-      const armed = queueStore.get(drainAfterAbortByIndex(index));
-      if (
-        armed !== false &&
-        armed.conversationId === convoId &&
-        armed.generationCreatedAt === generationCreatedAt
-      ) {
-        queueStore.set(drainAfterAbortByIndex(index), false);
-      }
-    },
-    [index, queueStore],
-  );
-
-  /** A missing job cannot deliver FINAL, so release its armed interrupt queue. */
-  const signalInterruptDrain = useCallback(
-    (convoId: string, generationCreatedAt: number, armedConversationId = convoId) => {
-      const armed = queueStore.get(drainAfterAbortByIndex(index));
-      const runEnd = queueStore.get(runEndByIndex(index));
-      const matchesArm =
-        armed !== false &&
-        armed.conversationId === armedConversationId &&
-        armed.generationCreatedAt === generationCreatedAt;
-      const alreadySignaled =
-        runEnd?.conversationId === convoId && runEnd.generationCreatedAt === generationCreatedAt;
-      if (!matchesArm || alreadySignaled) {
-        return;
-      }
-      queueStore.set(runEndByIndex(index), {
-        conversationId: convoId,
-        outcome: 'aborted',
-        endedAt: Date.now(),
-        generationCreatedAt,
-      });
-    },
-    [index, queueStore],
   );
 
   /**
@@ -104,13 +59,10 @@ export function useStopGenerating(
       if (activeGenerationCreatedAt == null) {
         return;
       }
-      // The aborted run's final SSE can land (and the interrupt drain can
-      // start the NEXT submission) while the abort response is in flight;
-      // the fallback clear below must not tear down that new run.
+      // The aborted run's final SSE can land (and a new submission start)
+      // while the abort response is in flight; the fallback clear below must
+      // not tear down that new run.
       const submissionAtAbort = captureSubmission();
-      const stoppedRun = { generationCreatedAt: activeGenerationCreatedAt };
-      const stopFamily = stopRequestedByConvoId(conversationId);
-      queueStore.set(stopFamily, stoppedRun);
       try {
         console.log('[useChatHelpers] Calling abort mutation for:', conversationId);
         const response = await abortStream({
@@ -126,51 +78,20 @@ export function useStopGenerating(
          * a newer generation may have started while this response was in flight.
          * Refetch instead so that replacement remains represented. */
         cache.refetchActiveJobs();
-        if (canUseV2AbortResponse && response?.settled === true) {
-          /** Natural completion/error won the terminal CAS, so this request did
-           * not emit an abort FINAL and must not release the abort-drain queue.
-           * The winning terminal event/status owns reconciliation. A run that
-           * completed or failed was not stopped, so its persisted outcome may
-           * still drain; one another Stop already aborted stays stopped. */
-          clearInterruptDrain(conversationId, activeGenerationCreatedAt);
-          if (response.terminalStatus !== 'aborted' && queueStore.get(stopFamily) === stoppedRun) {
-            queueStore.set(stopFamily, null);
-          }
+        if (
+          canUseV2AbortResponse &&
+          (response?.settled === true || response?.persistenceFailed === true)
+        ) {
+          /** Natural completion/error won the terminal CAS, or the process was
+           * interrupted without a durable terminal payload. Either way no abort
+           * FINAL follows: the terminal event/status owns reconciliation. */
           cache.refetchMessages(conversationId);
           cache.refetchStreamStatus(conversationId);
-          return;
         }
-        if (canUseV2AbortResponse && response?.persistenceFailed === true) {
-          /** The process was interrupted, but neither a durable terminal
-           * payload nor a trustworthy leftover-steer set exists. Keep the SSE
-           * submission attached for its reconciliation frame/status retry and
-           * do not consume the armed interrupt queue against unknown history. */
-          clearInterruptDrain(conversationId, activeGenerationCreatedAt);
-          cache.refetchMessages(conversationId);
-          cache.refetchStreamStatus(conversationId);
-          return;
-        }
-        // The response's `aborted` field is the RESOLVED job id, authoritative
-        // when this turn still holds the `new` placeholder. Chips and the drain
-        // signal land where the mounted composer's queue machinery looks, while
-        // the parked-copy claim uses the resolved id the server keyed it under.
-        const { chipConvoId, claimConvoId } = resolveAbortSteerTarget({
-          conversationId,
-          resolvedId: response?.aborted,
-        });
-        /** Keep the submission attached until FINAL/status reconciles history.
-         * Clearing on the ACK can close SSE during terminal authorization and
-         * strand the preliminary response as an unsaved follow-up parent.
-         * Only terminal reconciliation may release the interrupt queue. */
-        // Restore uninjected steers from the ACK as well as FINAL. Conversion
-        // dedupes by steer id; `claimParked` reconciles the replayable copy.
-        if (Array.isArray(response?.pendingSteers)) {
-          convertSteersToQueued(chipConvoId, response.pendingSteers, {
-            claimParked: true,
-            claimConversationId: claimConvoId,
-            generationProtocolVersion: canUseV2AbortResponse ? 2 : 1,
-          });
-        }
+        /** Otherwise keep the submission attached until FINAL/status reconciles
+         * history. Clearing on the ACK can close SSE during terminal
+         * authorization and strand the preliminary response as an unsaved
+         * follow-up parent. */
       } catch (error) {
         console.error('[useChatHelpers] Abort failed:', error);
         const errorData = (
@@ -184,8 +105,7 @@ export function useStopGenerating(
           activeGenerationProtocolVersion === 2 &&
           supportsGenerationProtocolV2(errorData)
         ) {
-          // This tab targeted an older generation. Do not emit an abort run-end
-          // or consume its armed queue against the newer live owner.
+          // This tab targeted an older generation; leave the newer live owner alone.
           cache.refetchActiveJobs();
           clearSubmissionsUnlessReplaced(submissionAtAbort);
           return;
@@ -193,16 +113,13 @@ export function useStopGenerating(
         const status = (error as { response?: { status?: number } } | null | undefined)?.response
           ?.status;
         if (status === 404) {
-          // A missing job cannot still consume the interrupt follow-up. Release
-          // the armed queue even if its ordinary terminal frame raced cleanup.
-          signalInterruptDrain(conversationId, activeGenerationCreatedAt);
+          // The job is already gone; its terminal frame raced cleanup.
           clearSubmissionsUnlessReplaced(submissionAtAbort);
           return;
         }
         /** A timeout/5xx is an unknown mutation outcome: the job may still be
          * live, or the abort may have committed without its response. Keep the
-         * attachment and armed queue parked until SSE/status proves a terminal
-         * boundary; firing it now could replace a still-running generation. */
+         * attachment until SSE/status proves a terminal boundary. */
         cache.refetchActiveJobs();
         cache.refetchStreamStatus(conversationId);
       }
@@ -215,16 +132,12 @@ export function useStopGenerating(
     conversationId,
     endpoint,
     endpointType,
-    queueStore,
     activeGenerationCreatedAt,
     activeGenerationProtocolVersion,
     abortStream,
     captureSubmission,
-    convertSteersToQueued,
-    signalInterruptDrain,
     clearSubmissionsUnlessReplaced,
     clearAllSubmissions,
     cache,
-    clearInterruptDrain,
   ]);
 }

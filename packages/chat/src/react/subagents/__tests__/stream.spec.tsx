@@ -77,9 +77,7 @@ const host: StreamHost = {
   },
   useLegacyStream: () => undefined,
   useTransport: () => transport,
-  useQueuedTurnReceipts: () => ({ data: undefined, dataUpdatedAt: 0 }),
   useActiveJobs: () => ({ data: undefined, dataUpdatedAt: 0 }),
-  extendActiveJobsGrace: () => undefined,
   useStreamStatus: () => ({
     data: undefined,
     dataUpdatedAt: 0,

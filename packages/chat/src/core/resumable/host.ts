@@ -3,7 +3,6 @@ import type {
   TMessage,
   TSubmission,
   TConversation,
-  TPendingSteer,
   TAttachment,
   ChatTransport,
   ChatTransportRequest,
@@ -14,13 +13,10 @@ import type {
   ChatContentFrame,
   TTokenUsageEvent,
   TContextUsageEvent,
-  TSteerUpdatedEvent,
-  TSteerAppliedEvent,
   TActivityLabelEvent,
   TReasoningLabelEvent,
 } from 'librechat-data-provider';
 import type { GenerationProtocolVersion } from '../protocol';
-import type { RunEnd } from '../steer/types';
 import type { StepEvent } from '../reducer';
 import type { ResumableRun } from './run';
 
@@ -69,10 +65,6 @@ export interface StreamStatusResponse {
   /** Live pending approval when `status === 'requires_action'`; mirrors
    *  `resumeState.pendingAction`, surfaced top-level for the resume-on-load path. */
   pendingAction?: Agents.PendingAction;
-  /** Acknowledged steers a terminal drain parked because no subscriber was
-   *  live for the final/abort event. Reads are replayable until an exact
-   *  recovery turn persists or the user discards the item. */
-  unrecoveredSteers?: TPendingSteer[];
 }
 
 /** Reads a conversation's generation status. */
@@ -97,70 +89,6 @@ export interface SubscriptionHost {
   fetchStatus: FetchStreamStatus;
   /** Attaches a fresh subscription to `target`; how a subscription re-attaches itself. */
   subscribe: (target: SubscriptionTarget) => void;
-}
-
-/** How steers the run never injected are turned into queued follow-ups. */
-export interface SteerQueueOptions {
-  /** Reconcile the parked server copy of live-delivered terminal steers. */
-  claimParked?: boolean;
-  /** Protocol selected for the source generation. */
-  generationProtocolVersion?: GenerationProtocolVersion;
-  /** Exact recovery sources a post-terminal status read proved were not consumed. */
-  allowPreviouslyConvertedIds?: readonly string[];
-  /** Local failures have no durable receipt to reclaim on a later send. */
-  bindRecoverySource?: boolean;
-  /** Leave the converted rows for an explicit send instead of the run-end drain. */
-  needsExplicitSend?: boolean;
-}
-
-/** The pane's steer chips: what the composer shows for steers sent into the running turn. */
-export interface ResumableSteers {
-  /**
-   * Removes the pending chip once its steer is injected, records the ids as applied, and
-   * returns the ids applied for the first time.
-   */
-  resolve: (
-    conversationId: string,
-    steerId: string,
-    clientSteerId?: string,
-    appliedPartQuotes?: string[],
-  ) => string[];
-  /** Marks the steer whose inline part just mounted, so it plays its draw-in once. */
-  markLiveApplied: (steerId: string) => void;
-  /** Patches the chips the server re-labelled (preempt capability); never removes one. */
-  update: (event: TSteerUpdatedEvent) => void;
-  /** Whether the user has already dealt with the parked steer a recovery start replays. */
-  isRecoveryHeld: (conversationId: string, recoverySteerId: string) => boolean;
-  /** Refuses further recovery of a parked steer the server rejected. */
-  blockRecovery: (conversationId: string, recoverySteerId: string) => void;
-  /** Puts a queued turn whose start was refused back in its queue position. */
-  restoreQueued: (submission: TSubmission, expectedPredecessorCreatedAt?: number) => void;
-  /** Re-seeds the chips from the server's still-queued steers. */
-  seed: (
-    conversationId: string,
-    steers: TPendingSteer[],
-    generationCreatedAt?: number,
-    generationProtocolVersion?: GenerationProtocolVersion,
-  ) => void;
-  /** The steer ids the given messages or content parts already hold as applied parts. */
-  appliedIds: (values: unknown[] | undefined) => string[];
-  /** Settles the chips whose steers the given content already holds. */
-  settleApplied: (conversationId: string, values: unknown[] | undefined) => void;
-  convertToQueued: (
-    conversationId: string,
-    steers: TPendingSteer[],
-    options?: SteerQueueOptions,
-  ) => void;
-  /** Sweeps the pane's local chips into queued follow-ups. */
-  convertLocalToQueued: (
-    conversationId: string,
-    options?: {
-      claimParked?: boolean;
-      statuses?: readonly ('sending' | 'pending' | 'failed')[];
-      excludeSteerIds?: Iterable<string>;
-      generationProtocolVersion?: GenerationProtocolVersion;
-    },
-  ) => void;
 }
 
 /** The app's query cache, as far as a resumable run reads and refreshes it. */
@@ -200,23 +128,6 @@ export interface ResumableCache {
   addOptimisticConversation: (conversationId: string, submission: TSubmission) => TSubmission;
 }
 
-/** The run markers the queue drain reads for a conversation this pane may leave mid-run. */
-export interface ResumableQueue {
-  /** Clears the stop and detached-run markers an earlier generation left, keeping the ones
-   *  `isSameGeneration` says belong to the generation being resumed. */
-  clearSupersededMarkers: (
-    conversationId: string,
-    isSameGeneration: (generationCreatedAt?: number) => boolean,
-  ) => void;
-  /** Whether the user stopped this generation. */
-  isStopped: (conversationId: string, generationCreatedAt: number) => boolean;
-  /** Records a run the pane left while it was still generating. */
-  rememberDetachedRun: (
-    conversationId: string,
-    run: { userMessageId: string; responseMessageId?: string; generationCreatedAt: number },
-  ) => void;
-}
-
 /** The pane's controls and run bookkeeping a resumable run drives. */
 export interface ResumablePane {
   setIsSubmitting: (isSubmitting: boolean) => void;
@@ -237,20 +148,11 @@ export interface ResumablePane {
     conversationId: string | null | undefined,
     options: { includeNewChatDraft: boolean },
   ) => void;
-  publishRunEnd: (end: RunEnd, options?: { retainDetached?: boolean }) => void;
-  /** Consumes an armed "interrupt & send" for exactly this generation. */
-  clearDrainAfterAbort: (conversationId: string, generationCreatedAt?: number) => void;
   /** Refreshes the token balance, when the deployment tracks one. */
   refreshBalance: () => void;
   setAbortScroll: (abort: boolean) => void;
   /** Starts a new identity for the run the pane displays (a `created` or resume `sync`). */
   renewActiveRun: () => void;
-  /** Where a run's end lands: an early-aborted first turn keys under the new-chat id. */
-  runEndTarget: (params: {
-    conversationId: string;
-    earlyAbort: boolean;
-    startedAsNewConvo: boolean;
-  }) => { conversationId: string; startedAsNewConvo: boolean };
   /** Sets the pane's conversation, whatever response the pane adds. */
   setConversation?: (update: (current: TConversation | null) => TConversation | null) => void;
   /** Resets the pane to a fresh new chat. */
@@ -259,14 +161,6 @@ export interface ResumablePane {
   replaceNewConversationUrl: (conversationId: string) => void;
   /** Updates the pane's conversation; absent for a pane that only adds a comparison response. */
   updateConversation?: (update: (current: TConversation | null) => TConversation | null) => void;
-  /**
-   * The end of a run this pane left mid-stream and is now reattached to, as `messages` record
-   * it. `resolvable` is false when no such run is remembered or the user stopped it.
-   */
-  resolveDetachedEnd: (
-    conversationId: string,
-    messages: TMessage[] | undefined,
-  ) => { resolvable: boolean; end: RunEnd | null };
 }
 
 /** What the event handlers that render the stream expose to the run. */
@@ -288,13 +182,8 @@ export interface ResumableEvents {
   flushPendingDeltas: () => void;
   /** Discards the live usage estimate for a run that stopped streaming. */
   resetLive: (submission: TSubmission) => void;
-  /** Writes the error card for a start that failed, from the response body it failed with, or
-   *  for a recovery start the user already dealt with. */
-  showStartFailure: (
-    submission: TSubmission,
-    errorData?: unknown,
-    reason?: 'recovery_held',
-  ) => void;
+  /** Writes the error card for a start that failed, from the response body it failed with. */
+  showStartFailure: (submission: TSubmission, errorData?: unknown) => void;
   /** Writes the failed turn's error card from the text (or raw error value) the server sent. */
   showError: (text: string | boolean | { message?: string }, submission: TSubmission) => void;
 }
@@ -323,12 +212,6 @@ export interface ResumableMessages {
  * finds the response each one targets among the pane's messages.
  */
 export interface ResumableParts {
-  applySteer: (message: TMessage, event: TSteerAppliedEvent) => TMessage;
-  findSteerTarget: (
-    messages: TMessage[],
-    event: TSteerAppliedEvent,
-    fallbackMessageIds?: readonly (string | null | undefined)[],
-  ) => number;
   applyActivityLabel: (message: TMessage, event: TActivityLabelEvent) => TMessage;
   findActivityLabelTarget: (
     messages: TMessage[],
@@ -348,9 +231,7 @@ export interface ResumableParts {
 /** Everything a resumable run needs from the app it runs in. */
 export interface ResumableHost extends SubscriptionHost {
   cache: ResumableCache;
-  queue: ResumableQueue;
   pane: ResumablePane;
-  steers: ResumableSteers;
   events: ResumableEvents;
   messages: ResumableMessages;
   parts: ResumableParts;

@@ -1,6 +1,6 @@
 import { atom } from 'jotai';
 import { atomFamily } from 'jotai/utils';
-import type { Family } from '../steer/family';
+import type { Family } from '../family';
 
 /**
  * True while the backend reported the stateful code sandbox is cold-booting

@@ -25,7 +25,6 @@ export function attachResumableStream(
   }
   const sub = new ResumableSubscription(run, host, target);
   const { streamId, isResume, generationCreatedAt, generationProtocolVersion } = sub;
-  run.subscribedEpoch = generationCreatedAt ?? null;
   if (generationCreatedAt != null) {
     host.pane.setGenerationEpoch(
       streamId,

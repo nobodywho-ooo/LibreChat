@@ -95,15 +95,8 @@ export interface MessagePartsHost {
   useToolArtifactClaim: (
     artifactId: string,
   ) => [string | null, Dispatch<SetStateAction<string | null>>];
-  /** Whether a steer in a conversation is being escalated to an interrupt. */
-  useSteerEscalating: (conversationId: string) => boolean;
   /** The conversation a pane is showing, or `null`. */
   usePaneConversationId: (index: number) => string | null;
-  /**
-   * Whether a steer was just applied live (and should animate in), plus a stable function that
-   * clears that mark for a steer id once the part has seen it.
-   */
-  useLiveAppliedSteer: (steerId: string) => [boolean, (steerId: string) => void];
 }
 
 const MessagePartsHostContext = createContext<MessagePartsHost | null>(null);

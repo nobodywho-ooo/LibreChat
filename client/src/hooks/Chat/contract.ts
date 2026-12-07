@@ -9,19 +9,7 @@ import type {
 } from 'librechat-data-provider';
 import type { NewConversationParams } from '@librechat/chat/react';
 import type { SetStateAction, Dispatch } from 'react';
-import type { PendingSteer } from '@librechat/chat';
-import type {
-  ArmSteerParams,
-  ArmSteerResponse,
-  AbortStreamParams,
-  CancelSteerParams,
-  SteerMessageParams,
-  CancelSteerResponse,
-  AbortStreamResponse,
-  SteerMessageResponse,
-  AgentQueuedTurnReceipt,
-  EnqueueAgentQueuedTurnRequest,
-} from '~/data-provider';
+import type { AbortStreamParams, AbortStreamResponse } from '~/data-provider';
 import type { MessagesEditing } from '~/Providers/MessagesViewContext';
 import type { Artifact, PtcTrace } from '~/common';
 
@@ -47,9 +35,6 @@ export type AddedChatContract = {
   generateConversation: (params?: NewConversationParams) => TConversation;
 };
 
-/** Composer action while a run is in flight: fold the text into the run, or queue a new turn. */
-export type DuringRunAction = 'steer' | 'interrupt' | 'queue';
-
 /** The deployment settings the chat hooks act on, resolved by the host from its startup config.
  *  An unset timeout falls back to the chat's own default. */
 export type ChatConfig = {
@@ -63,9 +48,6 @@ export type ChatConfig = {
   canRenameRunningChat: boolean;
   /** Model specs the deployment offers, for presets and token limits a spec carries. */
   modelSpecs?: TModelSpec[];
-  queuedSendLockTimeoutMs?: number;
-  queuedTurnReconciliationTimeoutMs?: number;
-  steerArmConfirmationTimeoutMs?: number;
   /** Whether the deployment has answered with its config; until then the fields above are
    *  defaults, and a decision that depends on them (a rebuilt turn's retention) waits. A host
    *  that leaves it unset has no config to wait for. */
@@ -88,9 +70,6 @@ export type ChatAuth = {
  * different value than a host that supplies its own.
  */
 export type ChatSettings = {
-  /** Default composer action while a run is in flight. */
-  duringRunDefaultAction: DuringRunAction;
-  setDuringRunDefaultAction: (action: DuringRunAction) => void;
   /** Closes the artifacts panel, called when the active conversation changes. */
   resetVisibleArtifacts: () => void;
   /** Whether composer text and attachments are kept as drafts across navigation. */
@@ -105,9 +84,6 @@ export type ChatSettings = {
   addedConversation: TConversation | null;
   config: ChatConfig;
   auth: ChatAuth;
-  /** The conversation each mounted chat pane shows, read when called rather than at render:
-   *  steer recovery asks whether any pane holding a conversation is still running. */
-  getPaneConversations: () => ReadonlyArray<PaneConversation>;
   /** A hook, stable across renders: the conversation a pane shows, subscribed so the reader
    *  re-renders when the pane moves to another conversation. `null` before the pane has one. */
   usePaneConversation: (index: string | number) => TConversation | null;
@@ -122,13 +98,6 @@ export type PaneConversationState = {
   setConversation: Dispatch<SetStateAction<TConversation | null>>;
 };
 
-/** One mounted chat pane and the conversation it shows. */
-export type PaneConversation = {
-  /** The pane key, as the app keys its panes (`0` for the main chat). */
-  index: string | number;
-  conversationId: string | null;
-};
-
 /** The assistants abort route and the run it stops. */
 export type AbortRunRequest = {
   /** The assistants endpoint whose `/abort` route owns the run. */
@@ -138,12 +107,12 @@ export type AbortRunRequest = {
 };
 
 /**
- * The wire the chat runs over, supplied by the host: starting a turn, streaming it, stopping
- * it, and steering or queueing behind it. A host that substitutes its own (a test, another
+ * The wire the chat runs over, supplied by the host: starting a turn, streaming it and stopping
+ * it. A host that substitutes its own (a test, another
  * backend) changes no chat hook for those. Answers that resume a paused run (tool approvals,
  * ask-user replies) still post to the stock resume route directly.
  *
- * AI SDK: `ChatTransport`, widened by the control requests a resumable, steerable run needs.
+ * AI SDK: `ChatTransport`, widened by the control requests a resumable run needs.
  */
 export interface Transport {
   /**
@@ -160,24 +129,6 @@ export interface Transport {
   abort: (params: AbortStreamParams) => Promise<AbortStreamResponse>;
   /** Stops an Assistants run, which has no resumable generation to address. */
   abortRun: (request: AbortRunRequest) => Promise<Response>;
-  /** Queues a message for injection into the running generation. */
-  steer: (params: SteerMessageParams) => Promise<SteerMessageResponse>;
-  /** Withdraws a steer that has not been injected yet. */
-  cancelSteer: (params: CancelSteerParams) => Promise<CancelSteerResponse>;
-  /** Escalates a queued steer to interrupt the running step. */
-  armSteer: (params: ArmSteerParams) => Promise<ArmSteerResponse>;
-  /** Reads the server's queued turns for a conversation, narrowed to known request ids. */
-  listQueued: (
-    conversationId: string,
-    clientRequestIds?: string[],
-  ) => Promise<AgentQueuedTurnReceipt[]>;
-  /** Adds a turn to the server's queue behind the running generation. */
-  enqueue: (input: EnqueueAgentQueuedTurnRequest) => Promise<AgentQueuedTurnReceipt>;
-  /** Withdraws a queued turn the server has not admitted yet. */
-  cancelQueued: (input: {
-    conversationId: string;
-    queuedTurnId: string;
-  }) => Promise<AgentQueuedTurnReceipt>;
 }
 
 export type {
@@ -215,8 +166,6 @@ declare module '@librechat/chat/react' {
     usePtcTrace: (messageId: string, toolCallId: string) => PtcTrace;
     /** The artifact panel, scoped to one artifact. */
     useArtifactPanel: (artifactId: string) => MessagePartArtifactPanel;
-    /** Steers sent to a conversation that the server has not confirmed yet. */
-    usePendingSteers: (conversationId: string) => PendingSteer[];
     /** The messages view an inline editor reads and writes; only rendered inside one. */
     useMessagesEditing: () => MessagesEditing;
     /** The messages view's `ask`, or one that does nothing outside a messages view. */

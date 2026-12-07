@@ -49,11 +49,6 @@ export class ResumableRun {
   /** Pending action whose tool-call content part hasn't rendered yet, retried on the next frame
    *  so a fast pause-before-render race still attaches. */
   pendingActionRetry: number | null = null;
-  /** EVERY steer retry frame, not only the newest one. Several steers can be applied before
-   *  their shared response placeholder renders; retaining one handle let the older chains
-   *  outlive navigation/terminal cleanup and mutate a later generation that reused the same
-   *  response id. */
-  readonly steerRetryFrames: Set<number> = new Set();
   /** EVERY outstanding label-retry frame, not a single handle: labels fire two events per slot
    *  (reservation, then fill), so concurrent retry chains are the norm: a single handle would
    *  let cleanup cancel only the newest chain while the others kept running for up to 120
@@ -70,15 +65,6 @@ export class ResumableRun {
   /** Generation the cleared-prefix state above belongs to, so it is dropped when a new
    *  generation starts rather than when a subscribe happens to be live. */
   prefixStateGenerationId: string | null = null;
-  /** The generation epoch the pane's stream is attached to, kept so a run left mid-stream can
-   *  carry it. A server that reports no epoch leaves it unset. */
-  subscribedEpoch: number | null = null;
-  /** Whether the current submission's run end already reached the queue drain. A run that
-   *  ended attached must not also be resolved as detached when the user later leaves. */
-  runEndPublished = false;
-  /** Whether the server named the current submission's user message (`created`, or a resume's
-   *  sync). Only a run whose identity it confirmed is remembered when the user leaves. */
-  identityConfirmed = false;
 
   constructor(readonly scheduler: ResumableScheduler = browserScheduler) {}
 
@@ -88,13 +74,6 @@ export class ResumableRun {
       this.scheduler.clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
-  }
-
-  cancelSteerRetryFrames(): void {
-    for (const frameId of this.steerRetryFrames) {
-      this.scheduler.cancelFrame(frameId);
-    }
-    this.steerRetryFrames.clear();
   }
 
   /** Cancels every frame retry still waiting on a response placeholder. */
@@ -107,7 +86,6 @@ export class ResumableRun {
       this.scheduler.cancelFrame(frameId);
     }
     this.activityLabelRetryFrames.clear();
-    this.cancelSteerRetryFrames();
   }
 
   /**

@@ -9,26 +9,17 @@ import { useChatHelpers, useResumableSSE } from '@librechat/chat/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Tools, QueryKeys, ContentTypes, EModelEndpoint, request } from 'librechat-data-provider';
 import {
-  activeGenerationCreatedAtByConvoId,
-  activeGenerationProtocolVersionByConvoId,
-  queuedMessagesByConvoId,
-  pendingSteersByConvoId,
-  resetSteerFamilies,
   submissionByIndex,
   clearSubmissions,
-  resetQueueFamilies,
-  useSteerReclaim,
-  useSteerEscalate,
-  useSteering,
+  activeGenerationCreatedAtByConvoId,
+  activeGenerationProtocolVersionByConvoId,
 } from '@librechat/chat/react';
 import type {
-  TEnqueueAgentQueuedTurnRequest,
   TSubmission,
   TConversation,
   ChatTransportOptions,
   ChatTransportRequest,
 } from 'librechat-data-provider';
-import type { PendingSteer } from '@librechat/chat';
 import type { MutableSnapshot } from 'recoil';
 import type { StreamStatusResponse } from '~/data-provider';
 import type { ChatContract } from '~/hooks/Chat/contract';
@@ -38,8 +29,8 @@ import { usePaneConversation, usePaneConversationState } from '~/routes/ChatSett
 import { ChatTransportContext } from '~/Providers/ChatTransportContext';
 import { ChatContext, useChatContext } from '~/Providers/ChatContext';
 import { startupConfigKey } from '~/data-provider/Endpoints/queries';
+import { streamStatusQueryKey } from '~/data-provider/SSE/queries';
 import { StreamHostTestProvider } from 'test/streamHost';
-import { SteerHostTestProvider } from 'test/steerHost';
 import { ChatHostTestProvider } from 'test/chatHost';
 import useSSE from '~/hooks/SSE/useSSE';
 import store from '~/store';
@@ -76,16 +67,9 @@ function createFakeTransport(overrides: Partial<Transport> = {}) {
       streamId: 'convo-1',
       conversationId: 'convo-1',
       generationCreatedAt: 1000,
-      generationProtocolVersion: 2,
     })),
     abort: jest.fn(async () => ({ success: true })),
     abortRun: jest.fn(async () => new Response(null, { status: 204 })),
-    steer: jest.fn(),
-    cancelSteer: jest.fn(),
-    armSteer: jest.fn(),
-    listQueued: jest.fn(async () => []),
-    enqueue: jest.fn(),
-    cancelQueued: jest.fn(),
     ...overrides,
   };
   return { transport, streams, sends };
@@ -119,17 +103,15 @@ function createWrapper(
               seed?.(state);
             }}
           >
-            <SteerHostTestProvider>
-              <ChatHostTestProvider>
-                <StreamHostTestProvider>
-                  <ChatSettingsContext.Provider value={chatSettings}>
-                    <ChatTransportContext.Provider value={transport}>
-                      {children}
-                    </ChatTransportContext.Provider>
-                  </ChatSettingsContext.Provider>
-                </StreamHostTestProvider>
-              </ChatHostTestProvider>
-            </SteerHostTestProvider>
+            <ChatHostTestProvider>
+              <StreamHostTestProvider>
+                <ChatSettingsContext.Provider value={chatSettings}>
+                  <ChatTransportContext.Provider value={transport}>
+                    {children}
+                  </ChatTransportContext.Provider>
+                </ChatSettingsContext.Provider>
+              </StreamHostTestProvider>
+            </ChatHostTestProvider>
           </RecoilRoot>
         </QueryClientProvider>
       </MemoryRouter>
@@ -169,60 +151,11 @@ const buildChatHelpers = () => ({
   newConversation: jest.fn(),
 });
 
-const seedSteerableRun = ({ set }: MutableSnapshot) => {
-  set(store.conversationByIndex(0), {
-    conversationId: 'convo-1',
-    endpoint: 'agents',
-  } as TConversation);
-  getDefaultStore().set(activeGenerationCreatedAtByConvoId('convo-1'), 1000);
-  getDefaultStore().set(activeGenerationProtocolVersionByConvoId('convo-1'), 2);
-};
-
-/** The running turn: queued follow-ups chain off its in-flight response. */
-const seedLiveBranch = (queryClient: QueryClient) =>
-  queryClient.setQueryData(
-    [QueryKeys.messages, 'convo-1'],
-    [
-      { ...buildSubmission().userMessage },
-      {
-        messageId: 'resp-1',
-        conversationId: 'convo-1',
-        parentMessageId: 'msg-1',
-        text: '',
-        isCreatedByUser: false,
-        sender: 'Assistant',
-      },
-    ],
-  );
-
-const renderSteering = (transport: Transport) =>
-  renderHook(
-    () => ({
-      steering: useSteering({
-        consumeDraft: jest.fn(),
-        index: 0,
-        conversationId: 'convo-1',
-        conversation: { conversationId: 'convo-1', endpoint: 'agents' } as TConversation,
-        isSubmitting: true,
-        answerModeActive: false,
-        sendNow: jest.fn(),
-        stopGenerating: jest.fn(),
-      }),
-      queue: useAtomValue(queuedMessagesByConvoId('convo-1')),
-    }),
-    { wrapper: createWrapper(transport, seedSteerableRun, seedLiveBranch) },
-  );
-
 /** The host builds the pane's chat contract, as the chat view does. */
 function ChatHost({ children }: { children: React.ReactNode }) {
   const helpers: ChatContract = useChatHelpers(0, 'convo-1');
   return <ChatContext.Provider value={helpers}>{children}</ChatContext.Provider>;
 }
-
-beforeEach(() => {
-  resetQueueFamilies();
-  resetSteerFamilies();
-});
 
 afterEach(() => {
   clearSubmissions(getDefaultStore());
@@ -362,184 +295,6 @@ describe('chat transport boundary', () => {
     });
   });
 
-  describe('steer', () => {
-    it('sends a steer to the running generation through the host transport', async () => {
-      const fake = createFakeTransport({
-        steer: jest.fn(async () => ({
-          status: 'queued' as const,
-          steerId: 'steer-1',
-          position: 0,
-          conversationId: 'convo-1',
-          generationProtocolVersion: 2,
-        })),
-      });
-      const { result } = renderSteering(fake.transport);
-
-      act(() => {
-        expect(result.current.steering.steerFromComposer('fold this in')).toBe(true);
-      });
-
-      await waitFor(() => expect(fake.transport.steer).toHaveBeenCalledTimes(1));
-      expect((fake.transport.steer as jest.Mock).mock.calls[0][0]).toEqual(
-        expect.objectContaining({
-          conversationId: 'convo-1',
-          generationCreatedAt: 1000,
-          text: 'fold this in',
-        }),
-      );
-      expect(result.current.queue).toEqual([]);
-    });
-
-    it('keeps a refused steer as a queued turn', async () => {
-      const refusal = Object.assign(new Error('Steering unsupported'), {
-        response: { status: 409, data: { code: 'STEER_UNSUPPORTED' } },
-      });
-      const fake = createFakeTransport({ steer: jest.fn(async () => Promise.reject(refusal)) });
-      const { result } = renderSteering(fake.transport);
-
-      act(() => {
-        result.current.steering.steerFromComposer('do not lose me');
-      });
-
-      await waitFor(() =>
-        expect(result.current.queue).toEqual([expect.objectContaining({ text: 'do not lose me' })]),
-      );
-      expect(fake.transport.steer).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('steer controls', () => {
-    const pendingSteer: PendingSteer = {
-      steerId: 'steer-1',
-      text: 'fold this in',
-      status: 'pending',
-      createdAt: 1,
-    };
-    const seedPendingSteer = (snapshot: MutableSnapshot) => {
-      seedSteerableRun(snapshot);
-      getDefaultStore().set(pendingSteersByConvoId('convo-1'), [pendingSteer]);
-    };
-
-    it('withdraws a waiting steer through the host transport', async () => {
-      const fake = createFakeTransport({ cancelSteer: jest.fn(async () => ({ removed: true })) });
-      const { result } = renderHook(
-        () => ({
-          reclaim: useSteerReclaim('convo-1'),
-          pending: useAtomValue(pendingSteersByConvoId('convo-1')),
-        }),
-        { wrapper: createWrapper(fake.transport, seedPendingSteer) },
-      );
-
-      let outcome = '';
-      await act(async () => {
-        outcome = await result.current.reclaim(pendingSteer);
-      });
-
-      expect(outcome).toBe('reclaimed');
-      expect((fake.transport.cancelSteer as jest.Mock).mock.calls[0][0]).toEqual({
-        conversationId: 'convo-1',
-        steerId: 'steer-1',
-        generationCreatedAt: 1000,
-      });
-      expect(result.current.pending).toEqual([]);
-    });
-
-    it('escalates a waiting steer to an interrupt through the host transport', async () => {
-      const fake = createFakeTransport({
-        armSteer: jest.fn(async () => ({
-          armed: true,
-          preemptRevision: 1,
-          generationProtocolVersion: 2,
-        })),
-      });
-      const { result } = renderHook(
-        () => ({
-          escalate: useSteerEscalate('convo-1'),
-          pending: useAtomValue(pendingSteersByConvoId('convo-1')),
-        }),
-        { wrapper: createWrapper(fake.transport, seedPendingSteer) },
-      );
-
-      act(() => result.current.escalate({ steerId: 'steer-1' }));
-
-      await waitFor(() =>
-        expect(result.current.pending).toEqual([
-          expect.objectContaining({ steerId: 'steer-1', preempt: true }),
-        ]),
-      );
-      expect((fake.transport.armSteer as jest.Mock).mock.calls[0][0]).toEqual({
-        conversationId: 'convo-1',
-        steerId: 'steer-1',
-        generationCreatedAt: 1000,
-      });
-    });
-  });
-
-  describe('queue', () => {
-    const receiptFor = (input: TEnqueueAgentQueuedTurnRequest, status = 'queued' as const) => ({
-      ...input,
-      queuedTurnId: 'queued-turn-1',
-      status,
-      revision: 0,
-      createdAt: '2026-10-01T00:00:00.000Z',
-      updatedAt: '2026-10-01T00:00:00.000Z',
-    });
-
-    it('reads, adds and withdraws server queued turns through the host transport', async () => {
-      const fake = createFakeTransport({
-        enqueue: jest.fn(async (input: TEnqueueAgentQueuedTurnRequest) => receiptFor(input)),
-        cancelQueued: jest.fn(async () => ({
-          ...receiptFor({} as TEnqueueAgentQueuedTurnRequest),
-          status: 'cancelled' as const,
-        })),
-      });
-      const { result } = renderSteering(fake.transport);
-
-      await waitFor(() => expect(fake.transport.listQueued).toHaveBeenCalled());
-      expect((fake.transport.listQueued as jest.Mock).mock.calls[0][0]).toBe('convo-1');
-
-      await act(async () => {
-        expect(result.current.steering.queueFromComposer('after this run')).toBe(true);
-      });
-
-      await waitFor(() => expect(fake.transport.enqueue).toHaveBeenCalledTimes(1));
-      expect((fake.transport.enqueue as jest.Mock).mock.calls[0][0]).toEqual(
-        expect.objectContaining({ conversationId: 'convo-1', text: 'after this run' }),
-      );
-      await waitFor(() =>
-        expect(result.current.queue[0].server).toEqual(
-          expect.objectContaining({ id: 'queued-turn-1' }),
-        ),
-      );
-
-      let discarded = false;
-      await act(async () => {
-        discarded = await result.current.steering.discardQueued(result.current.queue[0]);
-      });
-      expect(discarded).toBe(true);
-      expect(fake.transport.cancelQueued).toHaveBeenCalledWith({
-        conversationId: 'convo-1',
-        queuedTurnId: 'queued-turn-1',
-      });
-    });
-
-    it('keeps a turn queued locally when the server has no queue', async () => {
-      const unsupported = Object.assign(new Error('Not found'), { response: { status: 404 } });
-      const fake = createFakeTransport({
-        enqueue: jest.fn(async () => Promise.reject(unsupported)),
-      });
-      const { result } = renderSteering(fake.transport);
-
-      await act(async () => {
-        result.current.steering.queueFromComposer('hold me here');
-      });
-
-      await waitFor(() => expect(fake.transport.enqueue).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(result.current.queue[0]?.server).toBeUndefined());
-      expect(result.current.queue).toEqual([expect.objectContaining({ text: 'hold me here' })]);
-    });
-  });
-
   describe('resume', () => {
     /** The resume-on-load path and the stream hook a chat view mounts, read through `useChat`. */
     const useResumablePane = () => {
@@ -557,15 +312,11 @@ describe('chat transport boundary', () => {
         endpoint: 'agents',
       } as TConversation);
 
-    let status: StreamStatusResponse;
-    /** A running job as the status route reports it, with the turn it answers. */
-    const runningStatus = (): StreamStatusResponse => ({
-      active: true,
-      streamId: 'convo-1',
-      status: 'running',
-      createdAt: 2000,
-      generationProtocolVersion: 2,
-      resumeState: {
+    /** Whether the server reports the conversation as generating, as its detail answers. */
+    let generating: boolean;
+    /** The running turn as a resume's sync frame carries it. */
+    const runningResumeState = (): NonNullable<StreamStatusResponse['resumeState']> =>
+      ({
         runSteps: [],
         aggregatedContent: [],
         userMessage: {
@@ -576,20 +327,26 @@ describe('chat transport boundary', () => {
         },
         responseMessageId: 'resp-1',
         conversationId: 'convo-1',
-      } as StreamStatusResponse['resumeState'],
-    });
+      }) as NonNullable<StreamStatusResponse['resumeState']>;
+    let paneQueryClient: QueryClient;
+    /** Reads of the pane's stream status, which the conversation detail answers. */
     const statusReads = () =>
-      (request.get as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/status/'))
-        .length;
+      paneQueryClient.getQueryState(streamStatusQueryKey('convo-1'))?.dataUpdateCount ?? 0;
+    /** Waits for the mount's status reads to settle and answers how many there were. */
+    const settledStatusReads = async () => {
+      await waitFor(() => expect(statusReads()).toBeGreaterThan(0));
+      await waitFor(() => expect(paneQueryClient.isFetching()).toBe(0));
+      return statusReads();
+    };
 
     beforeEach(() => {
-      status = { active: false };
-      /** The status read is the server's answer to "is anything running"; the stream itself
-       *  comes from the fake transport. */
+      generating = false;
+      /** The conversation detail is the server's answer to "is anything running"; the stream
+       *  itself comes from the fake transport. */
       jest.spyOn(request, 'get').mockImplementation(async (url: string) =>
         url.includes('/api/conversations/')
           ? {
-              conversation: { conversationId: 'convo-1', generating: status.active },
+              conversation: { conversationId: 'convo-1', generating },
               messages: [],
             }
           : [],
@@ -602,6 +359,7 @@ describe('chat transport boundary', () => {
 
     /** Resume waits for the startup config, which decides a rebuilt turn's retention. */
     const seedStartupConfig = (queryClient: QueryClient) => {
+      paneQueryClient = queryClient;
       queryClient.setQueryData(startupConfigKey(false), {});
       /** The turn the running generation answers, as history holds it on reload. */
       queryClient.setQueryData([QueryKeys.messages, 'convo-1'], [buildSubmission().userMessage]);
@@ -624,10 +382,10 @@ describe('chat transport boundary', () => {
     it('reattaches to a running generation through the host transport', async () => {
       const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
-      await waitFor(() => expect(statusReads()).toBe(1));
+      await settledStatusReads();
       expect(fake.streams).toHaveLength(0);
 
-      status = runningStatus();
+      generating = true;
       await act(async () => {
         await result.current.resumeStream();
       });
@@ -636,20 +394,20 @@ describe('chat transport boundary', () => {
       expect(fake.transport.stream).toHaveBeenCalledWith();
       expect(fake.streams[0].url).toContain('/api/conversations/convo-1/generation');
       expect(fake.streams[0].url).toContain('resume=true');
-      expect(fake.streams[0].url).toContain('generationCreatedAt=2000');
+      expect(fake.streams[0].url).toMatch(/generationCreatedAt=\d+/);
       expect(fake.transport.start).not.toHaveBeenCalled();
     });
 
     it('re-reads the status and stays detached when nothing is running', async () => {
       const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
-      await waitFor(() => expect(statusReads()).toBe(1));
+      const readsBefore = await settledStatusReads();
 
       await act(async () => {
         await result.current.resumeStream();
       });
 
-      await waitFor(() => expect(statusReads()).toBe(2));
+      await waitFor(() => expect(statusReads()).toBeGreaterThan(readsBefore));
       expect(fake.streams).toHaveLength(0);
       expect(result.current.status).toBe('ready');
     });
@@ -664,7 +422,7 @@ describe('chat transport boundary', () => {
           endpoint: 'assistants',
         } as TConversation),
       );
-      status = runningStatus();
+      generating = true;
 
       await act(async () => {
         await result.current.resumeStream();
@@ -688,7 +446,7 @@ describe('chat transport boundary', () => {
       const store = getDefaultStore();
       const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
-      await waitFor(() => expect(statusReads()).toBe(1));
+      const readsBefore = await settledStatusReads();
 
       await act(async () => {
         /** Another pane asks in the same tick, before any effect runs. */
@@ -696,7 +454,7 @@ describe('chat transport boundary', () => {
         await result.current.resumeStream();
       });
 
-      await waitFor(() => expect(statusReads()).toBe(2));
+      await waitFor(() => expect(statusReads()).toBeGreaterThan(readsBefore));
       expect([...store.get(resumeRequestsAtom)]).toEqual(['convo-2']);
       store.set(resumeRequestsAtom, new Set<string>());
     });
@@ -704,12 +462,11 @@ describe('chat transport boundary', () => {
     it('resolves a tool part against an attachment streamed mid-run', async () => {
       const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
-      await waitFor(() => expect(statusReads()).toBe(1));
+      await settledStatusReads();
       /** The run has a memory call whose output reads as a success; its error artifact has not
        *  arrived, and the message cache keeps no attachments until the final. */
-      const running = runningStatus();
-      running.resumeState = {
-        ...running.resumeState,
+      const resumeState = {
+        ...runningResumeState(),
         aggregatedContent: [
           {
             type: ContentTypes.TOOL_CALL,
@@ -724,7 +481,7 @@ describe('chat transport boundary', () => {
           },
         ],
       } as StreamStatusResponse['resumeState'];
-      status = running;
+      generating = true;
       await act(async () => {
         await result.current.resumeStream();
       });
@@ -732,7 +489,7 @@ describe('chat transport boundary', () => {
       act(() =>
         fake.streams[0].options.onEvent({
           type: 'sync',
-          data: { sync: true, resumeState: running.resumeState, pendingEvents: [] },
+          data: { sync: true, resumeState, pendingEvents: [] },
         }),
       );
 
@@ -762,15 +519,14 @@ describe('chat transport boundary', () => {
     it('reports a reattached stream that fails as an error', async () => {
       const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
-      await waitFor(() => expect(statusReads()).toBe(1));
-      status = runningStatus();
+      await settledStatusReads();
+      generating = true;
       await act(async () => {
         await result.current.resumeStream();
       });
       await waitFor(() => expect(fake.streams).toHaveLength(1));
 
-      /** The run ends with the error, and the teardown re-reads the status to confirm it. */
-      status = { active: false, status: 'error', createdAt: 2000, generationProtocolVersion: 2 };
+      generating = false;
       act(() =>
         fake.streams[0].options.onEvent({ type: 'error', data: { message: 'Generation failed' } }),
       );
@@ -782,15 +538,15 @@ describe('chat transport boundary', () => {
     it('reports a failure on a stream reattached without resume state', async () => {
       const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
-      await waitFor(() => expect(statusReads()).toBe(1));
-      /** An older server answers a running job without the turn it belongs to. */
-      status = { active: true, streamId: 'convo-1', status: 'running', createdAt: 2000 };
+      await settledStatusReads();
+      /** The server reports the job as running without the turn it belongs to. */
+      generating = true;
       await act(async () => {
         await result.current.resumeStream();
       });
       await waitFor(() => expect(fake.streams).toHaveLength(1));
 
-      status = { active: false, status: 'error', createdAt: 2000 };
+      generating = false;
       act(() => fake.streams[0].options.onEvent({ type: 'error', data: { message: 'x' } }));
 
       await waitFor(() => expect(result.current.status).toBe('error'));
@@ -799,29 +555,15 @@ describe('chat transport boundary', () => {
   });
 
   describe('useChat', () => {
-    const consumeDraft = jest.fn();
-    const sendNow = jest.fn();
-
     /**
-     * A pane as the chat view mounts it: the stream hook for its submissions and the composer's
-     * steering, with the turn itself driven through `useChat`.
+     * A pane as the chat view mounts it: the stream hook for its submissions, with the turn
+     * itself driven through `useChat`.
      */
     const usePane = () => {
       const helpers = useChatContext();
       const submission = useAtomValue(submissionByIndex(0));
       useResumableSSE(submission, helpers, false, 0);
-      const steering = useSteering({
-        consumeDraft,
-        index: 0,
-        conversationId: 'convo-1',
-        conversation: helpers.conversation,
-        isSubmitting: helpers.isSubmitting,
-        answerModeActive: false,
-        sendNow,
-        stopGenerating: helpers.stopGenerating,
-      });
-      const queue = useAtomValue(queuedMessagesByConvoId('convo-1'));
-      return { chat: useChat(), submission, steering, queue };
+      return { chat: useChat(), submission };
     };
 
     const seedConversation = ({ set }: MutableSnapshot) =>
@@ -836,7 +578,6 @@ describe('chat transport boundary', () => {
     };
 
     beforeEach(() => {
-      /** Teardown confirms with the status route that the run it attached to has ended. */
       jest
         .spyOn(request, 'get')
         .mockImplementation(async (url: string) =>
@@ -1005,24 +746,8 @@ describe('chat transport boundary', () => {
       ]);
     });
 
-    it('steers and queues behind the turn it started, and refuses a second send', async () => {
-      const fake = createFakeTransport({
-        steer: jest.fn(async () => ({
-          status: 'queued' as const,
-          steerId: 'steer-1',
-          position: 0,
-          conversationId: 'convo-1',
-          generationProtocolVersion: 2,
-        })),
-        enqueue: jest.fn(async (input: TEnqueueAgentQueuedTurnRequest) => ({
-          ...input,
-          queuedTurnId: 'queued-turn-1',
-          status: 'queued' as const,
-          revision: 0,
-          createdAt: '2026-10-01T00:00:00.000Z',
-          updatedAt: '2026-10-01T00:00:00.000Z',
-        })),
-      });
+    it('refuses a second send while the turn it started is running', async () => {
+      const fake = createFakeTransport();
       const { result } = renderPane(fake.transport);
       await sendTurn(result, fake);
 
@@ -1032,34 +757,6 @@ describe('chat transport boundary', () => {
       });
       expect(sent).toBe(false);
       expect(fake.transport.start).toHaveBeenCalledTimes(1);
-
-      act(() => {
-        expect(result.current.steering.steerFromComposer('fold this in')).toBe(true);
-      });
-      await waitFor(() => expect(fake.transport.steer).toHaveBeenCalledTimes(1));
-      expect((fake.transport.steer as jest.Mock).mock.calls[0][0]).toEqual(
-        expect.objectContaining({
-          conversationId: 'convo-1',
-          generationCreatedAt: 1000,
-          text: 'fold this in',
-        }),
-      );
-
-      await act(async () => {
-        expect(result.current.steering.queueFromComposer('after this run')).toBe(true);
-      });
-      await waitFor(() => expect(fake.transport.enqueue).toHaveBeenCalledTimes(1));
-      expect((fake.transport.enqueue as jest.Mock).mock.calls[0][0]).toEqual(
-        expect.objectContaining({ conversationId: 'convo-1', text: 'after this run' }),
-      );
-      await waitFor(() =>
-        expect(result.current.queue).toEqual([
-          expect.objectContaining({
-            text: 'after this run',
-            server: expect.objectContaining({ id: 'queued-turn-1' }),
-          }),
-        ]),
-      );
       expect(result.current.chat.status).toBe('submitted');
       expect(fake.transport.start).toHaveBeenCalledTimes(1);
     });

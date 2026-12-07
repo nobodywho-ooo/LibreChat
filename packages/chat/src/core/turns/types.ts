@@ -33,9 +33,8 @@ export type TOptions = {
   overrideMessages?: TMessage[];
   /**
    * Authoritative attachment list for this submission: a rerun replays the edited
-   * message's stored files, and an auto-drained queued message replays the ones taken
-   * out of the composer when it was queued. Authoritative even when empty, so a drain
-   * never vacuums up attachments the user staged for their next send.
+   * message's stored files. Authoritative even when empty, so a rerun never vacuums up
+   * attachments the user staged for their next send.
    */
   overrideFiles?: TMessage['files'];
   /**
@@ -63,14 +62,6 @@ export type TOptions = {
   overrideReasoning?: TReasoningOverride | null;
   /** Added conversation for multi-convo feature - sent to server as part of submission payload */
   addedConvo?: TConversation;
-  /** Reuse a durable submission identity (terminal steer recovery). */
-  overrideClientRequestId?: string;
-  /** Exact parked steer source for a recovery attempt. */
-  overrideRecoverySteerId?: string;
-  /** Exact terminal generation observed before an automatic queued start. */
-  overrideExpectedPredecessorCreatedAt?: number;
-  /** Client-only exact queue position restored if admission is rejected. */
-  overrideQueuedMessageOrigin?: unknown;
 };
 
 export type TAskFunction = (props: TAskProps, options?: TOptions) => false | void;

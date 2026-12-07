@@ -2,7 +2,11 @@ import { memo } from 'react';
 import { Check, CheckCheck } from 'lucide-react';
 import { cn, ESide, useLocalize, InfoHoverCard } from '@librechat/client';
 import type { NamedExoticComponent } from 'react';
-import { STEER_DOT, STEER_ICON } from './identity';
+
+/** Theme-aware status role for the steering identity; clears the text and graphics contrast
+ *  floors on every canvas, including the enhanced-contrast themes. */
+const STEER_ICON = 'text-status-warning';
+const STEER_DOT = 'bg-status-warning';
 
 export type SteerReceiptState = 'sending' | 'delivered' | 'interrupting' | 'applied';
 

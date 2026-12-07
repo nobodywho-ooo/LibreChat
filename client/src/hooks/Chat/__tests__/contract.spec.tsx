@@ -10,7 +10,6 @@ import type { ChatSettings } from '../contract';
 import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import useTemporaryChat from '~/hooks/Conversations/useTemporaryChat';
 import { usePaneConversationState } from '~/routes/ChatSettings';
-import { SteerHostTestProvider } from 'test/steerHost';
 import { ChatHostTestProvider } from 'test/chatHost';
 import useTokenLimits from '../useTokenLimits';
 import store from '~/store';
@@ -51,9 +50,7 @@ function createWrapper(
       <QueryClientProvider client={queryClient}>
         <RecoilRoot initializeState={initializeState}>
           <ChatSettingsContext.Provider value={settings}>
-            <SteerHostTestProvider>
-              <ChatHostTestProvider>{children}</ChatHostTestProvider>
-            </SteerHostTestProvider>
+            <ChatHostTestProvider>{children}</ChatHostTestProvider>
           </ChatSettingsContext.Provider>
         </RecoilRoot>
       </QueryClientProvider>

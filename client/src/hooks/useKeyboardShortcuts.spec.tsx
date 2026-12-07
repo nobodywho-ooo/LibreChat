@@ -154,9 +154,8 @@ function appendResponseCopyButton(onClick: () => void) {
   document.body.appendChild(button);
 }
 
-/** A composer form carrying the stop control the way `ChatForm` renders it:
- *  visible when it owns the action slot, hidden behind the during-run send
- *  button while the user types a steer. */
+/** A composer form carrying the stop control the way `ChatForm` renders it,
+ *  optionally hidden. */
 function appendComposerForm({ hidden = false }: { hidden?: boolean } = {}) {
   const onClick = jest.fn();
   const pane = document.createElement('div');
@@ -196,22 +195,6 @@ function appendPaletteForm({ uploadShortcut = true }: { uploadShortcut?: boolean
   pane.appendChild(form);
   document.body.appendChild(pane);
   return { form: pane, textarea, anchor, onClick };
-}
-
-function appendEscalationButton(
-  surface: 'bubble' | 'queued',
-  active = false,
-  parent: HTMLElement = document.body,
-) {
-  const onClick = jest.fn();
-  const button = document.createElement('button');
-  button.dataset.escalateSteer = surface;
-  if (active) {
-    button.dataset.escalateSteerActive = 'true';
-  }
-  button.addEventListener('click', onClick);
-  parent.appendChild(button);
-  return { button, onClick };
 }
 
 function appendPortalFocus(paneIndex: number, tag: 'button' | 'input' = 'button') {
@@ -262,9 +245,6 @@ describe('binding resolution helpers', () => {
       shift: true,
       key: '.',
     });
-    expect(bindingFor('escalateSteer', overrides)).toBeNull();
-    expect(displayFor('escalateSteer', overrides)).toBe('');
-    expect(ariaFor('escalateSteer', overrides)).toBe('');
   });
 
   it("does not treat an other-platform edit's copied default as a custom claim", () => {
@@ -341,14 +321,13 @@ describe('global shortcut dispatch', () => {
 
   it('yields an editing-allowed chord that the focused input claimed', () => {
     renderHarness();
-    const escalation = appendEscalationButton('bubble');
-    const input = document.createElement('input');
-    input.addEventListener('keydown', (e) => e.preventDefault());
-    document.body.appendChild(input);
+    const composer = appendComposerForm();
+    composer.textarea.addEventListener('keydown', (e) => e.preventDefault());
+    composer.textarea.focus();
 
-    dispatchKey({ key: '.', ctrlKey: true, shiftKey: true }, input);
+    dispatchKey({ key: 'x', ctrlKey: true, shiftKey: true }, composer.textarea);
 
-    expect(escalation.onClick).not.toHaveBeenCalled();
+    expect(composer.onClick).not.toHaveBeenCalled();
   });
 
   it('ignores shortcuts while a modal dialog is open', () => {
@@ -435,72 +414,21 @@ describe('global shortcut dispatch', () => {
       snapshot.set(store.customShortcuts, overrides);
     });
     const before = getByTestId('sidebar').textContent;
-    const escalation = appendEscalationButton('bubble');
 
     const event = dispatchKey({ key: '.', ctrlKey: true, shiftKey: true });
 
     expect(event.defaultPrevented).toBe(true);
     expect(getByTestId('sidebar').textContent).not.toBe(before);
-    expect(escalation.onClick).not.toHaveBeenCalled();
   });
 
-  it('targets the active waiting row before falling back to the newest one', () => {
-    renderHarness();
-    const active = appendEscalationButton('bubble', true);
-    const newest = appendEscalationButton('bubble');
-
-    dispatchKey({ key: '.', ctrlKey: true, shiftKey: true });
-
-    expect(active.onClick).toHaveBeenCalledTimes(1);
-    expect(newest.onClick).not.toHaveBeenCalled();
-
-    active.button.removeAttribute('data-escalate-steer-active');
-    dispatchKey({ key: '.', ctrlKey: true, shiftKey: true });
-
-    expect(newest.onClick).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps escalation inside the pane containing keyboard focus', () => {
-    renderHarness();
-    const focusedPane = document.createElement('section');
-    const otherPane = document.createElement('section');
-    focusedPane.dataset.chatPane = '0';
-    otherPane.dataset.chatPane = '1';
-    const textarea = document.createElement('textarea');
-    const focused = appendEscalationButton('bubble', false, focusedPane);
-    const other = appendEscalationButton('bubble', true, otherPane);
-    focusedPane.appendChild(textarea);
-    document.body.append(focusedPane, otherPane);
-    textarea.focus();
-
-    const event = dispatchKey({ key: '.', ctrlKey: true, shiftKey: true }, textarea);
-
-    expect(focused.onClick).toHaveBeenCalledTimes(1);
-    expect(other.onClick).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(true);
-  });
-
-  it('keeps escalation scoped while focus is inside a portaled palette', () => {
-    renderHarness();
-    const firstPane = document.createElement('section');
-    const secondPane = document.createElement('section');
-    firstPane.dataset.chatPane = '0';
-    secondPane.dataset.chatPane = '1';
-    const first = appendEscalationButton('bubble', true, firstPane);
-    const second = appendEscalationButton('bubble', false, secondPane);
-    document.body.append(firstPane, secondPane);
-    const focusTarget = appendPortalFocus(1, 'input');
-
-    const event = dispatchKey({ key: '.', ctrlKey: true, shiftKey: true }, focusTarget);
-
-    expect(second.onClick).toHaveBeenCalledTimes(1);
-    expect(first.onClick).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(true);
-  });
-
-  it('dispatches the escalation shortcut by physical key on a non-US layout', () => {
-    renderHarness();
-    const escalation = appendEscalationButton('bubble');
+  it('dispatches a punctuation chord by physical key on a non-US layout', () => {
+    const overrides = {
+      toggleSidebar: { mac: 'Meta+Shift+.', other: 'Control+Shift+.' },
+    };
+    const { getByTestId } = renderHarness(undefined, '/c/test-convo', (snapshot) => {
+      snapshot.set(store.customShortcuts, overrides);
+    });
+    const before = getByTestId('sidebar').textContent;
 
     const event = dispatchKey({
       key: ':',
@@ -509,7 +437,7 @@ describe('global shortcut dispatch', () => {
       shiftKey: true,
     });
 
-    expect(escalation.onClick).toHaveBeenCalledTimes(1);
+    expect(getByTestId('sidebar').textContent).not.toBe(before);
     expect(event.defaultPrevented).toBe(true);
   });
 });
@@ -679,7 +607,7 @@ describe('stop generating shortcut', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it('stops through the hidden control while the during-run send button owns the slot', () => {
+  it('stops through the hidden control of the focused pane', () => {
     renderHarness();
     const other = appendComposerForm();
     const focused = appendComposerForm({ hidden: true });

@@ -3072,7 +3072,6 @@ describe('Chat', () => {
   });
 
   describe('stop answers and reattachment targets', () => {
-    const steer = { steerId: 'steer-1', text: 'Shorter' };
     const pausedAction = {
       actionId: 'action-5',
       streamId: 'new',
@@ -3084,11 +3083,11 @@ describe('Chat', () => {
       },
     } as Agents.PendingAction;
 
-    it('hands back the steers a stop found uninjected, under the conversation it stopped', async () => {
+    it('answers a stop with the conversation it stopped', async () => {
       const { chat, stream, transport } = setup();
       transport.abort.mockImplementation(async () => {
         stream.push(finalEvent({ terminalStatus: 'aborted' }));
-        return { success: true, aborted: 'stream-7', pendingSteers: [steer] };
+        return { success: true, aborted: 'stream-7' };
       });
       const sent = chat.sendMessage({ parts: [{ type: 'text', text: 'Hi' }] });
       await flush();
@@ -3097,30 +3096,8 @@ describe('Chat', () => {
       await expect(chat.stop()).resolves.toEqual({
         status: 'stopped',
         conversationId: 'convo-1',
-        pendingSteers: [steer],
       });
       await sent;
-    });
-
-    it('hands back no steers from a stop the run had already settled or could not save', async () => {
-      for (const answer of [
-        { settled: true, terminalStatus: 'complete' as const },
-        { persistenceFailed: true },
-      ]) {
-        const { chat, stream, transport } = setup();
-        transport.abort.mockImplementation(async () => {
-          stream.push(finalEvent({ terminalStatus: 'aborted' }));
-          return { success: true, aborted: 'convo-1', pendingSteers: [steer], ...answer };
-        });
-        const sent = chat.sendMessage({ parts: [{ type: 'text', text: 'Hi' }] });
-        await flush();
-
-        await expect(chat.stop()).resolves.toEqual({
-          status: 'stopped',
-          conversationId: 'convo-1',
-        });
-        await sent;
-      }
     });
 
     it('reports a turn under `new` it saw no frame for as unaddressable, leaving it attached', async () => {

@@ -1,8 +1,6 @@
-import type { TSubmission } from 'librechat-data-provider';
 import {
   getReconnectDelay,
   waitForRetryDelay,
-  getRecoverySteerId,
   getRetryAfterDelay,
   isServerNotReadyError,
   isSettledStartResponse,
@@ -13,7 +11,6 @@ import {
   getStartGenerationStreamId,
   getStartGenerationCreatedAt,
   isUnnegotiatedV2StartControl,
-  getPredecessorMismatchStartResponse,
 } from '../resumable';
 import { supportsGenerationProtocolV2, getGenerationProtocolVersion } from '../protocol';
 
@@ -52,37 +49,6 @@ describe('start responses', () => {
     expect(isUnnegotiatedV2StartControl({ status: 'replaced' })).toBe(true);
     expect(isUnnegotiatedV2StartControl({ ...v2, status: 'replaced' })).toBe(false);
     expect(isResumedStartResponse({ status: 'resumed' })).toBe(true);
-  });
-
-  it('reads a predecessor mismatch only from its complete 409 body', () => {
-    const body = {
-      status: 'predecessor_mismatch',
-      code: 'GENERATION_PREDECESSOR_MISMATCH',
-      streamId: 's-1',
-      conversationId: 'c-1',
-      generationCreatedAt: 5,
-      active: true,
-    };
-    expect(getPredecessorMismatchStartResponse(httpError(409, body))).toEqual({
-      streamId: 's-1',
-      conversationId: 'c-1',
-      generationCreatedAt: 5,
-      active: true,
-    });
-    expect(getPredecessorMismatchStartResponse(httpError(400, body))).toBeNull();
-    expect(
-      getPredecessorMismatchStartResponse(httpError(409, { ...body, active: 'yes' })),
-    ).toBeNull();
-  });
-
-  it('names the parked steer a recovery submission replays', () => {
-    const submission = (fields: Partial<TSubmission>) => fields as TSubmission;
-    expect(getRecoverySteerId(submission({ recoverySteerId: 'steer-1' }))).toBe('steer-1');
-    expect(getRecoverySteerId(submission({ clientRequestId: 'steer-recovery:steer-2' }))).toBe(
-      'steer-2',
-    );
-    expect(getRecoverySteerId(submission({ clientRequestId: 'steer-recovery:' }))).toBeNull();
-    expect(getRecoverySteerId(submission({ clientRequestId: 'other' }))).toBeNull();
   });
 });
 

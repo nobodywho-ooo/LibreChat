@@ -10,7 +10,6 @@ import {
   applyPendingPastesToDraft,
   captureComposerDraft,
   clearDraft,
-  clearAllDrafts,
   getDraft,
   getFilesDraft,
   getNewConversationDraftId,
@@ -322,13 +321,6 @@ export const useAutoSave = ({
     [saveDrafts, activeStorageId, _conversationId, index],
   );
 
-  /** Only autosave knows whether a foreign tab kept this composer on the
-   * pending key. Submission consumes that actual key under its ownership guard. */
-  const consumeDraft = useCallback(() => {
-    if (activeStorageId) {
-      clearAllDrafts(activeStorageId);
-    }
-  }, [activeStorageId]);
   useEffect(() => {
     // This useEffect is responsible for setting up and cleaning up the auto-save functionality
     // for the text area input. It saves the text to localStorage with a debounce to prevent
@@ -688,5 +680,5 @@ export const useAutoSave = ({
     _conversationId,
   ]);
 
-  return { consumeDraft, preserveText, settleText };
+  return { preserveText, settleText };
 };

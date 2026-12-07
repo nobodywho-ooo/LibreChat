@@ -109,11 +109,9 @@ export default function useResumableEvents({
   const events = useMemo<ResumableEvents>(
     () => ({
       stepHandler,
-      showStartFailure: (failedSubmission, errorData, reason) => {
+      showStartFailure: (failedSubmission, errorData) => {
         let text: string | undefined;
-        if (reason === 'recovery_held') {
-          text = localize('com_ui_steer_recovery_held');
-        } else if (reopenTermsOnRefusal(queryClient, errorData)) {
+        if (reopenTermsOnRefusal(queryClient, errorData)) {
           text = localize('com_error_terms_not_accepted');
         }
         errorHandler({

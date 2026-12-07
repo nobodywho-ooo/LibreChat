@@ -7,8 +7,7 @@ import {
   clearPendingApprovalForTerminal,
   clearAttachedGenerationCreatedAt,
 } from './terminal';
-import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
-import { MAX_RETRIES, getReconnectDelay, getRecoverySteerId } from './start';
+import { MAX_RETRIES, getReconnectDelay } from './start';
 import { settleAfterRetryCeiling } from './ceiling';
 import { recoverMissingStream } from './missing';
 
@@ -21,7 +20,7 @@ async function handleServedError(
   data: ChatErrorData | string,
 ): Promise<void> {
   const { sub, host } = ctx;
-  const { run, generationCreatedAt, generationProtocolVersion } = sub;
+  const { run } = sub;
   const currentStreamId = sub.streamId;
   sub.finalReceived = true;
   const recoveryConvoId = sub.submission.conversation?.conversationId ?? currentStreamId;
@@ -29,7 +28,6 @@ async function handleServedError(
     return;
   }
   host.logger.log('ResumableSSE', 'Server-sent error event received:', data);
-  run.cancelSteerRetryFrames();
   sub.close();
   /** FLUSH (not cancel): the error card below is built from the cache
    * tail, so queued tokens must land first, and a stale trailing
@@ -43,7 +41,6 @@ async function handleServedError(
     host.cache.removeConversation(currentStreamId);
   }
 
-  const errorSupportsV2 = supportsGenerationProtocolV2(data);
   const errorString =
     typeof data === 'string' ? data : (data.error ?? data.message ?? JSON.stringify(data));
 
@@ -68,58 +65,6 @@ async function handleServedError(
 
   host.pane.setIsSubmitting(false);
   host.pane.setShowStopButton(false);
-  const recoverySteerId = getRecoverySteerId(sub.submission);
-  if (
-    recoverySteerId != null &&
-    generationProtocolVersion === GENERATION_PROTOCOL_VERSION &&
-    errorSupportsV2
-  ) {
-    try {
-      /** The error was received on the exact generation-fenced stream.
-       * Read status only now, after terminal was observed: a claim
-       * started before this recovery could return a stale parked copy
-       * after a successful commit and must never authorize redelivery. */
-      const terminalStatus = await host.fetchStatus(recoveryConvoId);
-      if (!sub.isCurrent()) {
-        return;
-      }
-      const releasedSource = terminalStatus.unrecoveredSteers?.find(
-        (steer) => steer.steerId === recoverySteerId,
-      );
-      if (
-        terminalStatus.active === false &&
-        supportsGenerationProtocolV2(terminalStatus) &&
-        releasedSource != null
-      ) {
-        host.steers.convertToQueued(recoveryConvoId, [releasedSource], {
-          generationProtocolVersion,
-          allowPreviouslyConvertedIds: [recoverySteerId],
-        });
-      }
-    } catch (error) {
-      if (!sub.isCurrent()) {
-        return;
-      }
-      host.logger.warn('ResumableSSE', 'Could not recover source after generation error', {
-        conversationId: recoveryConvoId,
-        error,
-      });
-    }
-  }
-  // The error terminal's backstop parks acked leftovers server-side;
-  // claim it now so a reload can't resurrect the chips converted here.
-  if (generationProtocolVersion === 1 || errorSupportsV2) {
-    host.steers.convertLocalToQueued(recoveryConvoId, {
-      claimParked: true,
-      generationProtocolVersion,
-    });
-  }
-  host.pane.publishRunEnd({
-    conversationId: recoveryConvoId,
-    outcome: 'error',
-    endedAt: run.scheduler.now(),
-    generationCreatedAt,
-  });
   host.pane.setStreamId(null);
   run.releaseStream(currentStreamId);
   run.reconnectAttempt = 0;

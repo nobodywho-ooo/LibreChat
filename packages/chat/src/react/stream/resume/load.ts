@@ -16,16 +16,17 @@ import {
   buildSubmissionFromResumeState,
   getBranchSiblingIndexesForTarget,
 } from '../../../core';
+import {
+  submissionStartFamily,
+  useSetGenerationEpoch,
+  activeGenerationCreatedAtByConvoId,
+} from '../../generation';
 import { useSubmission, useIsSubmitting, submissionByIndex } from '../../submission';
-import { activeGenerationCreatedAtByConvoId } from '../../steer/atoms';
 import { pendingApprovalActionFamily } from '../../approval';
 import { siblingIdxFamily, siblingKey } from '../../thread';
-import { submissionStartFamily } from '../../generation';
 import { useResumeAnnouncements } from './announcements';
-import { useOwedSuccessor } from './successor';
-import { settleFinishedRun } from './finished';
 import { useChatHost } from '../../chat/host';
-import { useSteerState } from '../steer';
+import { useActiveJob } from './activeJob';
 import { useStreamHost } from '../host';
 
 /**
@@ -105,10 +106,7 @@ export function useResumeOnLoad(
     [jotaiStore],
   );
 
-  /** Pending-steer chips for steers the server still has queued (injected ones
-   *  already live inside the resumed aggregatedContent). */
-  const steerState = useSteerState();
-  const { seedSteerChips, settleAppliedSteerParts, updateActiveGenerationCreatedAt } = steerState;
+  const updateActiveGenerationCreatedAt = useSetGenerationEpoch();
 
   // Check for active stream when conversation changes
   const submissionConvoId = currentSubmission?.conversation?.conversationId;
@@ -139,13 +137,7 @@ export function useResumeOnLoad(
   const hasLiveSubmissionForThisConvo =
     hasActiveSubmissionForThisConvo && (isSubmitting || attachedGenerationCreatedAt != null);
 
-  const owed = useOwedSuccessor({
-    conversationId,
-    resumableEnabled,
-    attachedGenerationCreatedAt,
-    hasLiveSubmissionForThisConvo,
-  });
-  const { queuedTurnReceipts } = owed;
+  const activeJob = useActiveJob({ conversationId, resumableEnabled });
 
   const shouldCheck =
     resumableEnabled &&
@@ -272,24 +264,10 @@ export function useResumeOnLoad(
 
     if (!streamStatus.active || !streamStatus.streamId) {
       console.log('[ResumeOnLoad] No active job to resume for:', conversationId);
-      settleFinishedRun({
-        jotaiStore,
-        cache,
-        steers: steerState,
-        conversationId,
-        streamStatus,
-        streamStatusUpdatedAt,
-        queuedTurnReceipts,
-        getMessages,
-        generationProtocolVersion,
-      });
       processedConvoRef.current = conversationId;
       return;
     }
 
-    /** Still generating: a marker left for this run stays until the resume's stream delivers its
-     *  end or its recovery reads it from history, and the resume's start retires a marker left
-     *  for any other run, so the job deleted between this read and the attach is not lost. */
     processedConvoRef.current = conversationId;
     if (handoffGenerationKey != null) {
       consumedHandoffGenerationRef.current = handoffGenerationKey;
@@ -333,19 +311,6 @@ export function useResumeOnLoad(
     // Build submission from resume state if available
     if (streamStatus.resumeState) {
       restoreResumeBranch(streamStatus.resumeState, messages, conversationId);
-      seedSteerChips(
-        conversationId,
-        streamStatus.resumeState.pendingSteers ?? [],
-        streamStatus.createdAt,
-        generationProtocolVersion,
-      );
-      // Restore the server's pending snapshot before settling inline steer
-      // parts. A steer present in both views was applied during the snapshot
-      // boundary and must finish absent, never resurrected as a chip.
-      settleAppliedSteerParts(conversationId, [
-        ...messages,
-        ...(streamStatus.resumeState.aggregatedContent ?? []),
-      ]);
       const submission = buildSubmissionFromResumeState(
         streamStatus.resumeState,
         streamStatus.streamId,
@@ -381,15 +346,11 @@ export function useResumeOnLoad(
     isFetching,
     streamStatus,
     streamStatusUpdatedAt,
-    queuedTurnReceipts,
     cache,
     getMessages,
     setSubmission,
     setSubmissionStart,
     restoreResumeBranch,
-    steerState,
-    seedSteerChips,
-    settleAppliedSteerParts,
     updateActiveGenerationCreatedAt,
     jotaiStore,
     externalRunArm,
@@ -416,7 +377,7 @@ export function useResumeOnLoad(
   useResumeAnnouncements({
     conversationId,
     resumableEnabled,
-    owed,
+    activeJob,
     processedConvoRef,
     answeredActiveJobRef,
     setExternalRunArm,

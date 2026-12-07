@@ -147,27 +147,6 @@ describe('useSubmitMessage', () => {
     expect(ask).toHaveBeenCalled();
   });
 
-  it('uses the recovery source as the stable user row and forwards the attempt fields', () => {
-    ask.mockReturnValue(true);
-    const { result } = renderHook(() => useSubmitMessage());
-
-    act(() => {
-      result.current.submitMessage({
-        text: 'recover once',
-        overrideClientRequestId: 'attempt-uuid',
-        overrideRecoverySteerId: 'source-steer',
-      });
-    });
-
-    expect(ask).toHaveBeenCalledWith(
-      { text: 'recover once', overrideUserMessageId: 'source-steer' },
-      expect.objectContaining({
-        overrideClientRequestId: 'attempt-uuid',
-        overrideRecoverySteerId: 'source-steer',
-      }),
-    );
-  });
-
   it('forwards a queued reasoning override without resetting it on refusal', () => {
     ask.mockReturnValue(false);
     const { result } = renderHook(() => useSubmitMessage());

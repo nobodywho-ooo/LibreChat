@@ -8,9 +8,6 @@ import type {
   TEphemeralAgent,
   ChatEvent,
   TConversation,
-  TPendingSteer,
-  TAgentQueuedTurnReceipt,
-  TEnqueueAgentQueuedTurnRequest,
 } from 'librechat-data-provider';
 
 export type {
@@ -131,10 +128,8 @@ export type ChatStreamAbortResult = {
   /** The run reached its own terminal state first, so no abort event follows. */
   settled?: boolean;
   terminalStatus?: 'complete' | 'error' | 'aborted';
-  /** The run stopped but its terminal state was not saved; the queue must not drain behind it. */
+  /** The run stopped but its terminal state was not saved. */
   persistenceFailed?: boolean;
-  /** Steers the run never injected, handed back so they can be restored. */
-  pendingSteers?: TPendingSteer[];
   code?: string;
   error?: string;
 };
@@ -152,55 +147,6 @@ export type ChatRunAbortResult = {
 
 export type ChatAbortResult = ChatStreamAbortResult | ChatRunAbortResult;
 
-/** Text folded into the running generation at its next injection boundary. */
-export type ChatSteerRequest = {
-  conversationId: string;
-  /** The generation being steered; a steer for a finished generation is refused. */
-  generationCreatedAt?: number;
-  /** Correlates terminal events that can arrive before the steer is acknowledged. */
-  clientSteerId?: string;
-  text: string;
-  files?: TMessage['files'];
-  /** Quoted excerpts sent with the text, merged into the turn at the injection boundary. */
-  quotes?: string[];
-  /** Asks to interrupt the running step instead of waiting for a tool boundary. */
-  preempt?: boolean;
-};
-
-/** The server queued the steer; `settled` and `leftover` mark a receipt replayed after the run ended. */
-export type ChatSteerResult = {
-  generationProtocolVersion?: number;
-  status: 'queued';
-  steerId: string;
-  position: number;
-  conversationId: string;
-  preempt?: boolean;
-  preemptRevision?: number;
-  /** Whether the server kept the quotes; when absent they are restored to the composer. */
-  quotesAccepted?: boolean;
-  settled?: boolean;
-  leftover?: boolean;
-  replayed?: boolean;
-};
-
-/** Identifies a queued steer of one generation. */
-export type ChatSteerTarget = {
-  conversationId: string;
-  steerId: string;
-  generationCreatedAt?: number;
-};
-
-/** `removed: false` means the cancel lost its race with the injection or the run's end. */
-export type ChatCancelSteerResult = { generationProtocolVersion?: number; removed?: boolean };
-
-/** `armed: false` means the steer already injected, was cancelled, or cannot interrupt here. */
-export type ChatArmSteerResult = {
-  generationProtocolVersion?: number;
-  armed?: boolean;
-  code?: string;
-  preemptRevision?: number;
-};
-
 /** The server's view of a conversation's generation, read before reattaching. */
 export type ChatStreamStatus = {
   generationProtocolVersion?: number;
@@ -216,8 +162,6 @@ export type ChatStreamStatus = {
   isTemporary?: boolean;
   /** The pending approval while `status` is `requires_action`. */
   pendingAction?: Agents.PendingAction;
-  /** Steers a terminal drain parked because no subscriber was live; restored as queued. */
-  unrecoveredSteers?: TPendingSteer[];
 };
 
 /** The agent selection a paused generation resumes with, matching its original request. */
@@ -252,7 +196,7 @@ export type ChatResumeResult = {
 /**
  * A failed transport request. `code` is `ERR_NETWORK` when the request never got a response, so a
  * caller can tell an ambiguous failure from a refusal; `response.data` carries the server's reason,
- * such as `NO_ACTIVE_RUN`, `RUN_PAUSED`, `STEER_UNSUPPORTED` or `RUN_REPLACED`.
+ * such as `NO_ACTIVE_RUN`, `RUN_PAUSED` or `RUN_REPLACED`.
  */
 export type ChatTransportError = Error & {
   code?: string;
@@ -262,8 +206,7 @@ export type ChatTransportError = Error & {
 /**
  * The wire a chat runs over. AI SDK: `ChatTransport`, with LibreChat's two-step run underneath:
  * a turn is started by a POST and then attached to, so `reconnectToStream` can reattach to a
- * generation the server kept running. The steer and queue methods are optional capabilities; a chat
- * reports them as unsupported when the transport leaves them out.
+ * generation the server kept running.
  */
 export interface ChatTransport {
   /** Starts a turn, then attaches to its stream. Rejects with a {@link ChatTransportError}. */
@@ -287,32 +230,10 @@ export interface ChatTransport {
   getStatus?(conversationId: string): Promise<ChatStreamStatus>;
   /** Resumes a paused generation with approval decisions or an ask-user reply. */
   resume?(request: ChatResumeRequest): Promise<ChatResumeResult>;
-  /** Folds text into the running generation. */
-  steer?(request: ChatSteerRequest): Promise<ChatSteerResult>;
-  /** Withdraws a steer that has not been injected yet. */
-  cancelSteer?(
-    request: ChatSteerTarget & { clientSteerId?: string },
-  ): Promise<ChatCancelSteerResult>;
-  /** Escalates a queued steer to interrupt the running step. */
-  armSteer?(request: ChatSteerTarget): Promise<ChatArmSteerResult>;
-  listQueued?(
-    conversationId: string,
-    clientRequestIds?: string[],
-  ): Promise<TAgentQueuedTurnReceipt[]>;
-  enqueue?(input: TEnqueueAgentQueuedTurnRequest): Promise<TAgentQueuedTurnReceipt>;
-  cancelQueued?(input: {
-    conversationId: string;
-    queuedTurnId: string;
-  }): Promise<TAgentQueuedTurnReceipt>;
 }
-
-/** Composer action while a run is in flight: fold the text into the run, or queue a new turn. */
-export type DuringRunAction = 'steer' | 'interrupt' | 'queue';
 
 /** App-global preferences the chat reads but does not own. */
 export type ChatHostSettings = {
-  duringRunDefaultAction: DuringRunAction;
-  setDuringRunDefaultAction: (action: DuringRunAction) => void;
   /** Closes the artifacts panel, called when the active conversation changes. */
   resetVisibleArtifacts: () => void;
   /** Whether composer text and attachments are kept as drafts across navigation. */
@@ -333,9 +254,6 @@ export type ChatHostConfig = {
   /** Model specs the deployment offers, for the presets and token limits a spec carries. */
   modelSpecs?: TModelSpec[];
   balanceEnabled: boolean;
-  queuedSendLockTimeoutMs?: number;
-  queuedTurnReconciliationTimeoutMs?: number;
-  steerArmConfirmationTimeoutMs?: number;
 };
 
 export type ChatHostAuth = {

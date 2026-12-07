@@ -6,19 +6,11 @@ import { Constants } from 'librechat-data-provider';
 import { useAtomValue, useSetAtom, getDefaultStore } from 'jotai';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { TSubmission, TConversation } from 'librechat-data-provider';
-import type { DrainAfterAbort, RunEnd } from '../../../core';
 import type { ChatHost, ChatMessageCache } from '../host';
 import {
-  resetSteerFamilies,
   activeGenerationCreatedAtByConvoId,
   activeGenerationProtocolVersionByConvoId,
-} from '../../steer/atoms';
-import {
-  runEndByIndex,
-  resetQueueFamilies,
-  stopRequestedByConvoId,
-  drainAfterAbortByIndex,
-} from '../../steer/queue';
+} from '../../generation';
 import { submissionByIndex, clearSubmissions } from '../../submission';
 import { createTurnServices } from '../__fixtures__/services';
 import { ChatHostProvider } from '../host';
@@ -26,12 +18,6 @@ import { useAbortCleanup } from '../abort';
 import useChatHelpers from '../helpers';
 
 const mockAbortStream = jest.fn();
-const mockConvertSteersToQueued = jest.fn();
-
-jest.mock('../../steering/useSteerConvert', () => ({
-  __esModule: true,
-  default: () => mockConvertSteersToQueued,
-}));
 
 const noop = () => undefined;
 const turnServices = createTurnServices();
@@ -46,7 +32,6 @@ const cache: ChatMessageCache = {
   invalidateMessages: jest.fn(),
   messagesUpdatedAt: () => undefined,
   reloadMessages: () => Promise.resolve(),
-  readQueuedTurns: () => undefined,
 };
 
 /** A host with no app behind it: one fixed pane conversation and the abort under test. */
@@ -105,11 +90,6 @@ function setup() {
   return { handles, current };
 }
 
-beforeEach(() => {
-  resetQueueFamilies();
-  resetSteerFamilies();
-});
-
 afterEach(() => {
   clearSubmissions(getDefaultStore());
 });
@@ -138,15 +118,15 @@ describe('useAbortCleanup', () => {
   it('keeps a submission that replaced the aborted one while the abort was in flight', async () => {
     const { handles, current } = setup();
     const aborted = submission('aborted-run');
-    const nextRun = submission('interrupt-follow-up');
+    const nextRun = submission('next-run');
 
     act(() => {
       handles.setSubmission!(aborted);
     });
     const captured = handles.captureSubmission!();
 
-    // The final SSE fired the interrupt drain and started the next run
-    // before the abort HTTP response resolved.
+    // The final SSE landed and the user started the next run before the
+    // abort HTTP response resolved.
     act(() => {
       handles.setSubmission!(nextRun);
     });
@@ -160,7 +140,7 @@ describe('useAbortCleanup', () => {
 
   it('keeps a new submission even when the abort started with none captured', async () => {
     const { handles, current } = setup();
-    const nextRun = submission('drained-after-abort');
+    const nextRun = submission('started-after-abort');
 
     const captured = handles.captureSubmission!();
     expect(captured).toBeNull();
@@ -198,55 +178,41 @@ describe('useAbortCleanup', () => {
   });
 });
 
-describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
-  const observed: { runEnd: RunEnd | null; drainAfterAbort: DrainAfterAbort | false } = {
-    runEnd: null,
-    drainAfterAbort: false,
-  };
+describe('useChatHelpers stopGenerating', () => {
   let currentSubmission: TSubmission | null = null;
 
   function setupStop(conversationId: string, generationCreatedAt: number | null = 41) {
-    let setDrainAfterAbort: ((value: DrainAfterAbort | false) => void) | undefined;
     const stoppedSubmission = submission('stopped-run');
-    function RunEndProbe() {
+    function SubmissionProbe() {
       currentSubmission = useAtomValue(submissionByIndex(INDEX));
-      observed.runEnd = useAtomValue(runEndByIndex(INDEX));
-      observed.drainAfterAbort = useAtomValue(drainAfterAbortByIndex(INDEX));
-      setDrainAfterAbort = useSetAtom(drainAfterAbortByIndex(INDEX));
       return null;
     }
-    getDefaultStore().set(submissionByIndex(INDEX), stoppedSubmission);
-    /** Arm interrupt & send so the abort response writes the drain signal. */
-    getDefaultStore().set(drainAfterAbortByIndex(INDEX), {
-      conversationId,
-      generationCreatedAt: 41,
-    });
-    if (generationCreatedAt != null) {
-      getDefaultStore().set(
-        activeGenerationCreatedAtByConvoId(conversationId),
-        generationCreatedAt,
-      );
-      getDefaultStore().set(activeGenerationProtocolVersionByConvoId(conversationId), 2);
-    }
+    const store = getDefaultStore();
+    store.set(submissionByIndex(INDEX), stoppedSubmission);
+    store.set(activeGenerationCreatedAtByConvoId(conversationId), generationCreatedAt);
+    store.set(
+      activeGenerationProtocolVersionByConvoId(conversationId),
+      generationCreatedAt != null ? 2 : 1,
+    );
     const host = createHost({ conversationId, endpoint: 'agents' } as TConversation);
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <ChatHostProvider host={host}>
-        <RunEndProbe />
+        <SubmissionProbe />
         {children}
       </ChatHostProvider>
     );
     return {
       ...renderHook(() => useChatHelpers(INDEX), { wrapper }),
       stoppedSubmission,
-      setDrainAfterAbort: (value: DrainAfterAbort | false) => setDrainAfterAbort?.(value),
     };
   }
 
   beforeEach(() => {
-    observed.runEnd = null;
-    observed.drainAfterAbort = false;
+    currentSubmission = null;
     mockAbortStream.mockReset();
-    mockConvertSteersToQueued.mockReset();
+    jest.mocked(cache.refetchMessages).mockClear();
+    jest.mocked(cache.refetchActiveJobs).mockClear();
+    jest.mocked(cache.refetchStreamStatus).mockClear();
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
   });
 
@@ -269,65 +235,9 @@ describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
       });
 
       expect(currentSubmission).toBe(stoppedSubmission);
-      expect(observed.runEnd).toBeNull();
-      expect(observed.drainAfterAbort).toEqual({ conversationId, generationCreatedAt: 41 });
+      expect(cache.refetchActiveJobs).toHaveBeenCalled();
     },
   );
-
-  it('keeps chips on the new composer while waiting for FINAL to drain', async () => {
-    const pendingSteers = [{ steerId: 's1', text: 'leftover words' }];
-    mockAbortStream.mockResolvedValue({
-      success: true,
-      aborted: 'convo-resolved',
-      pendingSteers,
-      generationProtocolVersion: 2,
-    });
-
-    const { result } = setupStop(String(Constants.NEW_CONVO));
-    await act(async () => {
-      await result.current.stopGenerating();
-    });
-
-    expect(mockAbortStream).toHaveBeenCalledWith({
-      conversationId: String(Constants.NEW_CONVO),
-      generationCreatedAt: 41,
-    });
-    // The user is still on /c/new (nothing navigated), so the chips and the
-    // drain signal key under NEW_CONVO — but the parked server copy lives
-    // under the RESOLVED job id and must be claimed there.
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith(
-      String(Constants.NEW_CONVO),
-      pendingSteers,
-      {
-        claimParked: true,
-        claimConversationId: 'convo-resolved',
-        generationProtocolVersion: 2,
-      },
-    );
-    expect(observed.runEnd).toBeNull();
-  });
-
-  it('prefers the response resolved id over the client-held id for an existing conversation', async () => {
-    const pendingSteers = [{ steerId: 's2', text: 'other leftover' }];
-    mockAbortStream.mockResolvedValue({
-      success: true,
-      aborted: 'convo-resolved',
-      pendingSteers,
-      generationProtocolVersion: 2,
-    });
-
-    const { result } = setupStop('convo-held');
-    await act(async () => {
-      await result.current.stopGenerating();
-    });
-
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith('convo-resolved', pendingSteers, {
-      claimParked: true,
-      claimConversationId: 'convo-resolved',
-      generationProtocolVersion: 2,
-    });
-    expect(observed.runEnd).toBeNull();
-  });
 
   it('fences abort to the attached generation epoch', async () => {
     mockAbortStream.mockResolvedValue({ success: true, aborted: 'convo-held' });
@@ -343,7 +253,8 @@ describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
     });
   });
 
-  it('does not arm a run-end drain when abort targets a replaced generation', async () => {
+  it('releases the submission when abort targets a replaced generation', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockAbortStream.mockRejectedValue({
       response: {
         status: 409,
@@ -356,34 +267,29 @@ describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
       await result.current.stopGenerating();
     });
 
-    expect(observed.runEnd).toBeNull();
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
+    await waitFor(() => expect(currentSubmission).toBeNull());
+    expect(cache.refetchActiveJobs).toHaveBeenCalled();
   });
 
   it('keeps Stop inert before the generation epoch is known', async () => {
-    const { result } = setupStop('convo-held', null);
+    const { result, stoppedSubmission } = setupStop('convo-held', null);
 
     await act(async () => {
       await result.current.stopGenerating();
     });
 
     expect(mockAbortStream).not.toHaveBeenCalled();
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-    expect(observed.runEnd).toBeNull();
-    expect(observed.drainAfterAbort).toEqual({
-      conversationId: 'convo-held',
-      generationCreatedAt: 41,
-    });
+    expect(currentSubmission).toBe(stoppedSubmission);
   });
 
-  it('waits for SSE reconciliation when abort persistence fails', async () => {
+  it('refetches the terminal state when abort persistence fails', async () => {
     mockAbortStream.mockResolvedValue({
       success: true,
       aborted: 'convo-held',
       persistenceFailed: true,
       generationProtocolVersion: 2,
     });
-    const { result } = setupStop('convo-held');
+    const { result, stoppedSubmission } = setupStop('convo-held');
 
     await act(async () => {
       await result.current.stopGenerating();
@@ -393,15 +299,12 @@ describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
       conversationId: 'convo-held',
       generationCreatedAt: 41,
     });
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-    expect(observed.runEnd).toBeNull();
-    expect(observed.drainAfterAbort).toBe(false);
-    expect(getDefaultStore().get(stopRequestedByConvoId('convo-held'))).toEqual({
-      generationCreatedAt: 41,
-    });
+    expect(cache.refetchMessages).toHaveBeenCalledWith('convo-held');
+    expect(cache.refetchStreamStatus).toHaveBeenCalledWith('convo-held');
+    expect(currentSubmission).toBe(stoppedSubmission);
   });
 
-  it('does not release the abort-drain queue when natural completion already settled the run', async () => {
+  it('refetches the terminal state when natural completion already settled the run', async () => {
     mockAbortStream.mockResolvedValue({
       success: false,
       settled: true,
@@ -417,83 +320,26 @@ describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
     });
 
     expect(currentSubmission).toBe(stoppedSubmission);
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-    expect(observed.runEnd).toBeNull();
-    expect(observed.drainAfterAbort).toBe(false);
-    /** Stop lost the race, so the run's persisted outcome decides the queue if the user leaves. */
-    expect(getDefaultStore().get(stopRequestedByConvoId('convo-held'))).toBeNull();
+    expect(cache.refetchMessages).toHaveBeenCalledWith('convo-held');
+    expect(cache.refetchStreamStatus).toHaveBeenCalledWith('convo-held');
   });
 
-  it('keeps Stop when another Stop already aborted the run', async () => {
-    mockAbortStream.mockResolvedValue({
-      success: false,
-      settled: true,
-      code: 'RUN_ALREADY_SETTLED',
-      streamId: 'convo-held',
-      terminalStatus: 'aborted',
-      generationProtocolVersion: 2,
-    });
-    const { result } = setupStop('convo-held');
-
-    await act(async () => {
-      await result.current.stopGenerating();
-    });
-
-    expect(observed.runEnd).toBeNull();
-    expect(getDefaultStore().get(stopRequestedByConvoId('convo-held'))).toEqual({
-      generationCreatedAt: 41,
-    });
-  });
-
-  it('does not let a late abort response clear another conversation epoch', async () => {
-    let resolveAbort: ((value: unknown) => void) | undefined;
-    mockAbortStream.mockReturnValue(
-      new Promise((resolve) => {
-        resolveAbort = resolve;
-      }),
-    );
-    const { result, setDrainAfterAbort } = setupStop('convo-a');
-
-    let stopPromise: Promise<void> | undefined;
-    act(() => {
-      stopPromise = result.current.stopGenerating();
-    });
-    act(() => {
-      setDrainAfterAbort({ conversationId: 'convo-b', generationCreatedAt: 22 });
-    });
-    await act(async () => {
-      resolveAbort?.({
-        success: false,
-        settled: true,
-        code: 'RUN_ALREADY_SETTLED',
-        generationProtocolVersion: 2,
-      });
-      await stopPromise;
-    });
-
-    expect(observed.drainAfterAbort).toEqual({
-      conversationId: 'convo-b',
-      generationCreatedAt: 22,
-    });
-  });
-
-  it('does not release the armed queue for an unknown abort outcome', async () => {
+  it('keeps the submission attached for an unknown abort outcome', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockAbortStream.mockRejectedValue({ response: { status: 503 } });
-    const { result } = setupStop('convo-held');
+    const { result, stoppedSubmission } = setupStop('convo-held');
 
     await act(async () => {
       await result.current.stopGenerating();
     });
 
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-    expect(observed.runEnd).toBeNull();
-    expect(observed.drainAfterAbort).toEqual({
-      conversationId: 'convo-held',
-      generationCreatedAt: 41,
-    });
+    expect(currentSubmission).toBe(stoppedSubmission);
+    expect(cache.refetchActiveJobs).toHaveBeenCalled();
+    expect(cache.refetchStreamStatus).toHaveBeenCalledWith('convo-held');
   });
 
-  it('releases the armed queue only when abort authoritatively returns 404', async () => {
+  it('releases the submission when abort authoritatively returns 404', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockAbortStream.mockRejectedValue({ response: { status: 404 } });
     const { result } = setupStop('convo-held');
 
@@ -501,30 +347,6 @@ describe('useChatHelpers stopGenerating (abort steer targeting)', () => {
       await result.current.stopGenerating();
     });
 
-    expect(observed.runEnd).toMatchObject({
-      conversationId: 'convo-held',
-      outcome: 'aborted',
-      generationCreatedAt: 41,
-    });
-  });
-
-  it('falls back to the client-held id when the response carries no resolved id', async () => {
-    mockAbortStream.mockResolvedValue({
-      success: true,
-      pendingSteers: [],
-      generationProtocolVersion: 2,
-    });
-
-    const { result } = setupStop('convo-held');
-    await act(async () => {
-      await result.current.stopGenerating();
-    });
-
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith('convo-held', [], {
-      claimParked: true,
-      claimConversationId: 'convo-held',
-      generationProtocolVersion: 2,
-    });
-    expect(observed.runEnd).toBeNull();
+    await waitFor(() => expect(currentSubmission).toBeNull());
   });
 });

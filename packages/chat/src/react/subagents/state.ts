@@ -15,7 +15,7 @@ import type {
 import type { Getter, PrimitiveAtom, WritableAtom } from 'jotai';
 import type { SetStateAction } from 'react';
 import type { SubagentAggregatorState, SubagentContentPart, SubagentTickerState } from '../../core';
-import type { Family } from '../steer/family';
+import type { Family } from '../family';
 import {
   reconcileSubagentMessagePhases,
   reconcileSubagentToolTimings,

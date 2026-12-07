@@ -4,7 +4,6 @@ import type { StartGenerationResult } from './start';
 import type { ResumableHost } from './host';
 import type { ResumableRun } from './run';
 import {
-  getRecoverySteerId,
   getRetryAfterDelay,
   waitForRetryDelay,
   isServerNotReadyError,
@@ -18,14 +17,9 @@ import {
   isUnnegotiatedV2StartControl,
   START_GENERATION_NETWORK_RETRIES,
   getStartGenerationConversationId,
-  getPredecessorMismatchStartResponse,
   START_GENERATION_READINESS_TIMEOUT_MS,
 } from './start';
-import {
-  GENERATION_PROTOCOL_VERSION,
-  getGenerationProtocolVersion,
-  supportsGenerationProtocolV2,
-} from '../protocol';
+import { GENERATION_PROTOCOL_VERSION, getGenerationProtocolVersion } from '../protocol';
 
 /**
  * Starts a generation (the POST that returns the stream to attach to) through the host
@@ -55,20 +49,6 @@ export async function startGeneration(
   const readinessDeadline = run.scheduler.now() + START_GENERATION_READINESS_TIMEOUT_MS;
 
   while (!signal?.aborted) {
-    const recoverySteerId = getRecoverySteerId(currentSubmission);
-    const conversationId = currentSubmission.conversation?.conversationId;
-    if (
-      recoverySteerId != null &&
-      conversationId &&
-      host.steers.isRecoveryHeld(conversationId, recoverySteerId)
-    ) {
-      host.steers.restoreQueued(currentSubmission);
-      host.events.showStartFailure(currentSubmission, undefined, 'recovery_held');
-      host.pane.setShowStopButton(false);
-      host.pane.setIsSubmitting(false);
-      host.pane.setSubmission(null);
-      return null;
-    }
     requestAttempts += 1;
     try {
       const data = await host.start({ server: url, payload }, { signal });
@@ -137,23 +117,6 @@ export async function startGeneration(
         return null;
       }
 
-      const predecessorMismatch = getPredecessorMismatchStartResponse(error);
-      if (predecessorMismatch != null) {
-        /** Admission was atomically rejected before this queued turn
-         * created anything. Put the exact row back immediately and let
-         * the caller reconcile or hand off to the generation that won. */
-        host.steers.restoreQueued(currentSubmission);
-        host.logger.log('ResumableSSE', 'Queued generation lost predecessor fence', {
-          expectedPredecessorCreatedAt: currentSubmission.expectedPredecessorCreatedAt,
-          ...predecessorMismatch,
-        });
-        return {
-          status: 'predecessor_mismatch',
-          ...predecessorMismatch,
-          generationProtocolVersion: GENERATION_PROTOCOL_VERSION,
-        };
-      }
-
       lastError = error;
       const isNetworkError = isRetryableNetworkError(error);
       const isServerNotReady = isServerNotReadyError(error);
@@ -198,56 +161,6 @@ export async function startGeneration(
 
   const startError = toStartGenerationError(lastError);
   const errorData = startError?.response?.data;
-  const responseStatus = startError?.response?.status;
-  if (responseStatus != null && responseStatus >= 400 && responseStatus < 500) {
-    const recoverySteerId = getRecoverySteerId(currentSubmission);
-    const conversationId = currentSubmission.conversation?.conversationId;
-    const recoveryRejected =
-      errorData != null &&
-      typeof errorData === 'object' &&
-      'code' in errorData &&
-      (errorData.code === 'RECOVERY_PAYLOAD_MISMATCH' ||
-        errorData.code === 'INVALID_RECOVERY_REQUEST');
-    if (recoveryRejected && recoverySteerId != null && conversationId) {
-      host.steers.blockRecovery(conversationId, recoverySteerId);
-    }
-    // The server rejected admission before exposing a generation. Restore
-    // the exact queue row/position; ambiguous transport/5xx outcomes must
-    // first reconcile durable state instead of risking a duplicate start.
-    host.steers.restoreQueued(currentSubmission);
-  } else {
-    const recoverySteerId = getRecoverySteerId(currentSubmission);
-    const recoveryConvoId = currentSubmission.conversation?.conversationId;
-    if (recoverySteerId != null && recoveryConvoId) {
-      try {
-        const status = await host.fetchStatus(recoveryConvoId);
-        if (signal?.aborted) {
-          return null;
-        }
-        const releasedSource = status.unrecoveredSteers?.find(
-          (steer) => steer.steerId === recoverySteerId,
-        );
-        if (
-          status.active === false &&
-          supportsGenerationProtocolV2(status) &&
-          releasedSource != null
-        ) {
-          host.steers.convertToQueued(recoveryConvoId, [releasedSource], {
-            generationProtocolVersion: GENERATION_PROTOCOL_VERSION,
-            allowPreviouslyConvertedIds: [recoverySteerId],
-          });
-        }
-      } catch (error) {
-        if (signal?.aborted) {
-          return null;
-        }
-        host.logger.warn('ResumableSSE', 'Could not recover source after start failure', {
-          conversationId: recoveryConvoId,
-          error,
-        });
-      }
-    }
-  }
   if (signal?.aborted) {
     return null;
   }

@@ -227,8 +227,6 @@ describe('MentionPopover through a host list', () => {
     ));
     const host: ComposerHost = {
       useComposerBindings: () => NO_HOST_BINDINGS,
-      useShortcutDisplay: () => '',
-      useShortcutAriaKey: () => undefined,
       renderCommandList,
     };
     renderMention({}, host);

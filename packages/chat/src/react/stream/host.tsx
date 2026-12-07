@@ -4,7 +4,6 @@ import type {
   ChatTransport,
   RetentionMode,
   TConversation,
-  TAgentQueuedTurnReceipt,
 } from 'librechat-data-provider';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { ResumableHost, ResumableRun, StreamStatusResponse } from '../../core';
@@ -76,18 +75,8 @@ export interface StreamHost {
    * turn such as a subagent's activity. Changes when the token does.
    */
   useTransport(): ChatTransport | null;
-  /** A conversation's queued-turn receipts, observed from the app's cache without fetching. */
-  useQueuedTurnReceipts(conversationId: string): ResumeQuery<TAgentQueuedTurnReceipt[]>;
-  /**
-   * The signed-in user's active generations. `expectsSuccessor` keeps listening while the
-   * caller knows the server owes it a run.
-   */
-  useActiveJobs(
-    enabled: boolean,
-    expectsSuccessor: boolean,
-  ): ResumeQuery<{ activeJobIds: string[] }>;
-  /** Restarts the active-job list's handover window after a run was seen live another way. */
-  extendActiveJobsGrace(): void;
+  /** The signed-in user's active generations. */
+  useActiveJobs(enabled: boolean): ResumeQuery<{ activeJobIds: string[] }>;
   /** A conversation's generation status, read only while `enabled`. */
   useStreamStatus(conversationId: string | undefined, enabled: boolean): ResumeStatusQuery;
   /** The settings a pane's resume check reads. */

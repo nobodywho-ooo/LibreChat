@@ -16,7 +16,6 @@ import type { ChatFormValues } from '~/common';
 import { ChatContext, ChatFormProvider } from '~/Providers';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import DragDropWrapper from '../Files/DragDropWrapper';
-import { SteerHostTestProvider } from 'test/steerHost';
 import ChatForm from '../ChatForm';
 
 jest.mock('../TokenUsage', () => ({ __esModule: true, default: () => null }));
@@ -136,15 +135,13 @@ function renderComposer({ legacyUploadUX = false }: { legacyUploadUX?: boolean }
   return render(
     <QueryClientProvider client={queryClient}>
       <RecoilRoot>
-        <SteerHostTestProvider>
-          <Router>
-            <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
-              <DndProvider backend={HTML5Backend}>
-                <Harness />
-              </DndProvider>
-            </AuthContextProvider>
-          </Router>
-        </SteerHostTestProvider>
+        <Router>
+          <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
+            <DndProvider backend={HTML5Backend}>
+              <Harness />
+            </DndProvider>
+          </AuthContextProvider>
+        </Router>
       </RecoilRoot>
     </QueryClientProvider>,
   );

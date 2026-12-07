@@ -3,7 +3,7 @@ import { atomFamily } from 'jotai/utils';
 import { Constants } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import type { PrimitiveAtom, createStore } from 'jotai';
-import type { Family } from './steer/family';
+import type { Family } from './family';
 
 /** Unsaved split panes share the sentinel conversation id, so include the pane
  * index until a durable id exists. Saved conversations keep their stable id. */

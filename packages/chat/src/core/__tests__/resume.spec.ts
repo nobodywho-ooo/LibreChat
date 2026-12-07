@@ -7,7 +7,6 @@ import {
   getResumeMessageIndexes,
   hasSubmissionUserMessage,
   buildResumeEventSubmission,
-  completedResponseMessageId,
   isCompactionAnchorProjection,
   buildMinimalResumeSubmission,
   resumeStateMatchesSubmission,
@@ -166,13 +165,6 @@ describe('resume message merge', () => {
       'u-1',
       'r-1',
     ]);
-  });
-
-  it('identifies a completed response only when it is unambiguous', () => {
-    const sibling = message({ messageId: 'r-2', parentMessageId: 'u-1', isCreatedByUser: false });
-    expect(completedResponseMessageId([user, response], 'u-1', 'u-1')).toBe('r-1');
-    expect(completedResponseMessageId([user, response, sibling], 'u-1', 'u-1')).toBeUndefined();
-    expect(completedResponseMessageId([user, response, sibling], 'u-1', 'r-2_')).toBe('r-2');
   });
 });
 

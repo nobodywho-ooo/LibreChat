@@ -1,4 +1,3 @@
-import type { TSubmission } from 'librechat-data-provider';
 import type { GenerationProtocolVersion } from '../protocol';
 import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
 
@@ -10,8 +9,6 @@ export const getReconnectDelay = (attempt: number): number =>
 export const START_GENERATION_NETWORK_RETRIES = 3;
 export const START_GENERATION_READINESS_TIMEOUT_MS = 120000;
 const SERVER_NOT_READY_CODE = 'SERVER_NOT_READY';
-const PREDECESSOR_MISMATCH_CODE = 'GENERATION_PREDECESSOR_MISMATCH';
-const STEER_RECOVERY_REQUEST_PREFIX = 'steer-recovery:';
 
 export type StartGenerationError = {
   code?: string;
@@ -78,66 +75,6 @@ export const getStartGenerationCreatedAt = (data: unknown): number | null => {
     : null;
 };
 
-export type PredecessorMismatchStartResponse = {
-  streamId: string;
-  conversationId: string;
-  generationCreatedAt: number;
-  active: boolean;
-};
-
-export const getPredecessorMismatchStartResponse = (
-  error: unknown,
-): PredecessorMismatchStartResponse | null => {
-  const startError = toStartGenerationError(error);
-  const data = startError?.response?.data;
-  if (
-    startError?.response?.status !== 409 ||
-    data == null ||
-    typeof data !== 'object' ||
-    (data as { status?: unknown }).status !== 'predecessor_mismatch' ||
-    (data as { code?: unknown }).code !== PREDECESSOR_MISMATCH_CODE
-  ) {
-    return null;
-  }
-
-  const streamId = getStartGenerationStreamId(data);
-  const conversationId = getStartGenerationConversationId(data);
-  if (!streamId || !conversationId) {
-    return null;
-  }
-
-  const generationCreatedAt = getStartGenerationCreatedAt(data);
-  const active = (data as { active?: unknown }).active;
-  if (generationCreatedAt == null || typeof active !== 'boolean') {
-    return null;
-  }
-  return {
-    streamId,
-    conversationId,
-    generationCreatedAt,
-    active,
-  };
-};
-
-/** Recovery submissions use a deterministic request id tied to the parked
- * source. A status read performed only after this exact submission is proven
- * terminal may authorize that source past the client-side live-event
- * tombstone; unrelated status snapshots must remain deduped. */
-export const getRecoverySteerId = (submission: TSubmission): string | null => {
-  if (typeof submission.recoverySteerId === 'string' && submission.recoverySteerId.length > 0) {
-    return submission.recoverySteerId;
-  }
-  const clientRequestId = submission.clientRequestId;
-  if (
-    typeof clientRequestId !== 'string' ||
-    !clientRequestId.startsWith(STEER_RECOVERY_REQUEST_PREFIX)
-  ) {
-    return null;
-  }
-  const steerId = clientRequestId.slice(STEER_RECOVERY_REQUEST_PREFIX.length);
-  return steerId.length > 0 ? steerId : null;
-};
-
 export type StartGenerationResult =
   | {
       status: 'stream';
@@ -156,14 +93,6 @@ export type StartGenerationResult =
       streamId: string;
       conversationId: string;
       generationCreatedAt: number;
-      generationProtocolVersion: typeof GENERATION_PROTOCOL_VERSION;
-    }
-  | {
-      status: 'predecessor_mismatch';
-      streamId: string;
-      conversationId: string;
-      generationCreatedAt: number;
-      active: boolean;
       generationProtocolVersion: typeof GENERATION_PROTOCOL_VERSION;
     };
 

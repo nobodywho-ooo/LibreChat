@@ -9,13 +9,12 @@ import {
 } from './terminal';
 import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
 import { isInitialNewConversation, keepLocalCodeApprovalMode } from './messages';
-import { getRecoverySteerId, toStartGenerationError } from './start';
+import { toStartGenerationError } from './start';
 
 /**
  * A 404 from the stream route: the job completed and was cleaned up, and its messages are
- * persisted. Refetches and reconciles them before recovering local steers (the final response
- * may contain an applied steer whose live event was missed), unless a status read shows the
- * generation, or a newer one, still running.
+ * persisted. Refetches and reconciles them, unless a status read shows the generation, or a
+ * newer one, still running.
  */
 export async function recoverMissingStream(ctx: TerminalContext): Promise<void> {
   const { sub, host } = ctx;
@@ -26,7 +25,6 @@ export async function recoverMissingStream(ctx: TerminalContext): Promise<void> 
   // Keep the UI non-idle while the status read decides whether this is
   // terminal cleanup or a handoff to a newer generation epoch.
   run.reconnectAttempt = Math.max(run.reconnectAttempt, 1);
-  run.cancelSteerRetryFrames();
   sub.close();
   /** Terminal: drop any in-flight live estimate so the gauge doesn't
    *  keep counting stale streamed output after the stream ends */
@@ -66,15 +64,6 @@ export async function recoverMissingStream(ctx: TerminalContext): Promise<void> 
     host.cache.removeStreamStatus(convoId);
   }
   const recoveryConvoId = convoId ?? currentStreamId;
-  const reconciledIds = new Set(persistedMessages ? host.steers.appliedIds(persistedMessages) : []);
-  if (persistedMessages) {
-    host.steers.settleApplied(recoveryConvoId, persistedMessages);
-  }
-
-  // The status replay is owner-gated and non-destructive; creating a
-  // recovered follow-up consumes its exact source. Prefer these
-  // authoritative leftovers over guessing from local chips.
-  let confirmedV2Terminal = false;
   try {
     const status = await host.fetchStatus(recoveryConvoId);
     if (!sub.isCurrent()) {
@@ -108,8 +97,7 @@ export async function recoverMissingStream(ctx: TerminalContext): Promise<void> 
       /** A stream lookup can briefly lose its routing record while the
        * authoritative job status still proves the same generation is
        * alive. Preserve ownership and retry the attachment instead of
-       * publishing a terminal run-end (which could auto-drain queued
-       * text into a still-running generation). */
+       * ending the run. */
       const activeStreamId = status.streamId ?? currentStreamId;
       host.cache.setStreamStatus(recoveryConvoId, status);
       if (status.createdAt != null) {
@@ -121,38 +109,18 @@ export async function recoverMissingStream(ctx: TerminalContext): Promise<void> 
         );
       }
       host.cache.addActiveJob(activeStreamId);
-      restoreLiveStatus(ctx, recoveryConvoId, status, status.createdAt, generationProtocolVersion);
+      restoreLiveStatus(ctx, status);
       host.pane.setIsSubmitting(true);
       host.pane.setShowStopButton(status.createdAt != null);
       run.reconnectAttempt = Math.max(run.reconnectAttempt, 1);
       sub.scheduleReattach(1_000, activeStreamId, status.createdAt);
       return;
     }
-    confirmedV2Terminal =
-      generationProtocolVersion === GENERATION_PROTOCOL_VERSION &&
-      supportsGenerationProtocolV2(status);
-    const canRecoverTerminalSteers = generationProtocolVersion === 1 || confirmedV2Terminal;
-    const unrecovered = canRecoverTerminalSteers ? (status.unrecoveredSteers ?? []) : [];
-    if (unrecovered.length > 0) {
-      const recoverySteerId = getRecoverySteerId(sub.submission);
-      host.steers.convertToQueued(recoveryConvoId, unrecovered, {
-        generationProtocolVersion,
-        ...(recoverySteerId != null && {
-          allowPreviouslyConvertedIds: [recoverySteerId],
-        }),
-      });
-      for (const steer of unrecovered) {
-        reconciledIds.add(steer.steerId);
-        if (steer.clientSteerId) {
-          reconciledIds.add(steer.clientSteerId);
-        }
-      }
-    }
   } catch (error) {
     if (!sub.isCurrent()) {
       return;
     }
-    host.logger.warn('ResumableSSE', 'Could not recover parked steers after 404', {
+    host.logger.warn('ResumableSSE', 'Could not read generation status after 404', {
       conversationId: recoveryConvoId,
       error,
     });
@@ -201,41 +169,6 @@ export async function recoverMissingStream(ctx: TerminalContext): Promise<void> 
   host.pane.setIsSubmitting(false);
   host.pane.setShowStopButton(false);
 
-  // Only infer recovery from local accepted chips after the persisted
-  // final was successfully inspected. If that fetch failed, their
-  // applied-vs-leftover outcome is unknown and converting could send
-  // already-applied words twice.
-  if (persistedMessages && (generationProtocolVersion === 1 || confirmedV2Terminal)) {
-    host.steers.convertLocalToQueued(recoveryConvoId, {
-      excludeSteerIds: reconciledIds,
-      generationProtocolVersion,
-    });
-  }
-  // The true outcome is unknown here (job record already cleaned up):
-  // a non-'completed' outcome releases parked interrupt flags without
-  // auto-sending queued messages the user may not want fired. A run this
-  // pane left and came back to is the exception: the history just read
-  // names its response by epoch, which is the outcome it would have had.
-  // History read before the job finished may not hold that response yet, or
-  // may hold only the unfinished snapshot saved when the pane left, so a
-  // marker that read leaves unresolved or stopped outlives this end for the
-  // next visit, which reads history after the job is known to be done.
-  const detached = host.pane.resolveDetachedEnd(recoveryConvoId, persistedMessages);
-  const detachedResolvable = detached.resolvable;
-  const detachedEnd = detached.end;
-  host.pane.publishRunEnd(
-    {
-      conversationId: recoveryConvoId,
-      outcome: 'aborted',
-      endedAt: run.scheduler.now(),
-      ...detachedEnd,
-      startedAsNewConvo: run.optimisticStreamIds.has(currentStreamId),
-    },
-    {
-      retainDetached:
-        detachedResolvable && (detachedEnd == null || detachedEnd.outcome === 'aborted'),
-    },
-  );
   host.pane.setStreamId(null);
   run.releaseStream(currentStreamId);
   run.reconnectAttempt = 0;

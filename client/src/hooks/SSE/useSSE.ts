@@ -311,8 +311,8 @@ export default function useSSE(
           void handleAbort();
           return;
         default:
-          /** Steering and label events belong to agent runs, which stream
-           * through `useResumableSSE`; this path never receives them. */
+          /** Label events belong to agent runs, which stream through
+           * `useResumableSSE`; this path never receives them. */
           return;
       }
     };

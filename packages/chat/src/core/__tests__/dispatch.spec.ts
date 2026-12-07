@@ -56,7 +56,6 @@ describe('attachResumableStream', () => {
     expect(host.pane.setShowStopButton).toHaveBeenCalledWith(true);
     expect(host.usage.bindResponse).toHaveBeenCalledWith(submission);
     expect(run.prefixStateGenerationId).toBe('req-1');
-    expect(run.subscribedEpoch).toBe(2000);
     expect(host.stream.reconnectToStream).toHaveBeenCalledTimes(1);
   });
 
@@ -94,7 +93,6 @@ describe('handleFrame', () => {
       data: { created: true, message: { ...userMessage, messageId: 'u-2' } },
     } as ChatEvent);
     expect(host.pane.renewActiveRun).toHaveBeenCalled();
-    expect(run.identityConfirmed).toBe(true);
     expect(run.submission?.userMessage.messageId).toBe('u-2');
     expect(run.submission?.initialResponse?.messageId).toBe('u-2_');
     expect(host.events.createdHandler).toHaveBeenCalled();
@@ -104,7 +102,7 @@ describe('handleFrame', () => {
     );
   });
 
-  it('settles a final frame and publishes the run end', async () => {
+  it('settles a final frame', async () => {
     const { host, run, emit } = attach();
     const responseMessage = { messageId: 'r-1', conversationId: 'c-1' } as TMessage;
     await emit({
@@ -113,15 +111,6 @@ describe('handleFrame', () => {
     } as ChatEvent);
     expect(host.events.finalHandler).toHaveBeenCalled();
     expect(host.usage.finalizeUsage).toHaveBeenCalled();
-    expect(host.steers.convertLocalToQueued).toHaveBeenCalledWith('c-1');
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({
-        conversationId: 'c-1',
-        outcome: 'completed',
-        generationCreatedAt: 2000,
-        responseMessageId: 'r-1',
-      }),
-    );
     expect(host.cache.removeActiveJob).toHaveBeenCalledWith('c-1');
     expect(run.stream?.signal.aborted).toBe(true);
   });
@@ -133,13 +122,11 @@ describe('handleFrame', () => {
     expect(host.events.finalHandler).not.toHaveBeenCalled();
   });
 
-  it('routes side events to the patcher, usage and steer chips', async () => {
+  it('routes side events to the patcher and usage', async () => {
     const { host, emit } = attach();
     await emit({ type: 'title', data: { event: 'title' } } as ChatEvent);
-    await emit({ type: 'steer_updated', data: { conversationId: 'c-1', steers: [] } } as ChatEvent);
     await emit({ type: 'token_usage', data: {} } as ChatEvent);
     expect(host.events.titleHandler).toHaveBeenCalled();
-    expect(host.steers.update).toHaveBeenCalled();
     expect(host.usage.usageHandler).toHaveBeenCalled();
   });
 });
@@ -158,7 +145,6 @@ describe('handleSync', () => {
           userMessage: { messageId: 'u-1', parentMessageId: null, text: 'Hello' },
           responseMessageId: 'r-1',
           conversationId: 'c-1',
-          pendingSteers: [],
         },
         pendingEvents: [],
       },
@@ -167,21 +153,17 @@ describe('handleSync', () => {
     expect(response?.content).toEqual([{ type: 'text', text: 'partial' }]);
     expect(run.editPrefixCleared).toBe(true);
     expect(host.events.resetContentHandler).toHaveBeenCalled();
-    expect(host.steers.seed).toHaveBeenCalledWith('c-1', [], 2000, 1);
     expect(host.usage.seedLiveFromContent).toHaveBeenCalled();
     expect(host.pane.setIsSubmitting).toHaveBeenLastCalledWith(true);
   });
 });
 
 describe('handleClose', () => {
-  it('idles the pane and sweeps failed chips on an intentional close', async () => {
+  it('idles the pane on an intentional close', async () => {
     const { host, emit } = attach();
     await emit({ type: 'abort' });
     expect(host.pane.setIsSubmitting).toHaveBeenLastCalledWith(false);
     expect(host.pane.setStreamId).toHaveBeenCalledWith(null);
-    expect(host.steers.convertLocalToQueued).toHaveBeenCalledWith('c-1', {
-      statuses: ['failed'],
-    });
   });
 
   it('keeps the pane busy while a reconnect is pending', async () => {

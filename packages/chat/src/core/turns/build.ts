@@ -129,10 +129,6 @@ export function buildTurn({
     overrideFiles,
     targetResponseMessageId,
     addedConvo,
-    overrideClientRequestId,
-    overrideRecoverySteerId,
-    overrideExpectedPredecessorCreatedAt,
-    overrideQueuedMessageOrigin,
   } = options;
   const regenerateShaped = isRegenerate || compact;
   const isEditOrContinue = isEdited || isContinued;
@@ -163,7 +159,7 @@ export function buildTurn({
   /** Stable idempotency key for this submission: fresh per `ask()` (so regenerate differs)
    *  but reused across the client's start-generation network retries, letting the server
    *  dedup a retried request instead of starting a second billed generation. */
-  const clientRequestId = overrideClientRequestId ?? v4();
+  const clientRequestId = v4();
   if (parentMessageId == null) {
     parentMessageId = getAppendParentMessageId({ latestMessage, currentMessages });
   }
@@ -287,8 +283,8 @@ export function buildTurn({
     /** A compaction attaches nothing and must not consume files the user
      *  staged in the composer for their next message. */
     // `overrideFiles` (even empty) is authoritative for the submission:
-    // auto-drained queued messages must never vacuum up attachments the
-    // user has staged in the composer for their NEXT message.
+    // a rerun must never vacuum up attachments the user has staged in the
+    // composer for their NEXT message.
     const submittedFileIds: (string | undefined)[] = [];
     currentMsg.files = [];
     for (const [key, file] of files) {
@@ -450,9 +446,6 @@ export function buildTurn({
     codeEnvironmentMode,
     codeWorkspaces,
     clientRequestId,
-    recoverySteerId: overrideRecoverySteerId,
-    expectedPredecessorCreatedAt: overrideExpectedPredecessorCreatedAt,
-    queuedMessageOrigin: overrideQueuedMessageOrigin,
   };
 
   return {

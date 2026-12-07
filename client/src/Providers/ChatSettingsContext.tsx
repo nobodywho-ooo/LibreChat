@@ -10,8 +10,6 @@ function useLocalPaneConversation(): PaneConversationState {
 
 /** Stock values, used when no host supplies settings (isolated renders and tests). */
 export const defaultChatSettings: ChatSettings = {
-  duringRunDefaultAction: 'steer',
-  setDuringRunDefaultAction: () => undefined,
   resetVisibleArtifacts: () => undefined,
   saveDrafts: true,
   isTemporary: false,
@@ -20,7 +18,6 @@ export const defaultChatSettings: ChatSettings = {
   addedConversation: null,
   config: { feedbackEnabled: false, canRenameRunningChat: false },
   auth: {},
-  getPaneConversations: () => [],
   usePaneConversation: () => null,
   usePaneConversationState: useLocalPaneConversation,
 };

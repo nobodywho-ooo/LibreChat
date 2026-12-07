@@ -22,7 +22,6 @@ const CLIENT_PANELS = [
   'ui/LocalizedDateRangePicker.tsx',
   'Nav/AccountSettings.tsx',
   'Prompts/editor/VariablesDropdown.tsx',
-  'Variables/Editor.tsx',
 ];
 const SOURCE = /\.tsx$/;
 const SKIPPED = /(__tests__|\.spec\.|\.test\.)/;

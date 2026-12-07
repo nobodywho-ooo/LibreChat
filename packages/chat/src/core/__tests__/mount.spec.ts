@@ -35,10 +35,6 @@ describe('mountSubmission', () => {
       resumeGenerationCreatedAt: 2000,
       resumeGenerationProtocolVersion: 2,
     } as TSubmission);
-    expect(host.queue.clearSupersededMarkers).toHaveBeenCalledWith('c-1', expect.any(Function));
-    const [, isSameGeneration] = (host.queue.clearSupersededMarkers as jest.Mock).mock.calls[0];
-    expect(isSameGeneration(2000)).toBe(true);
-    expect(isSameGeneration(1000)).toBe(false);
     expect(host.start).not.toHaveBeenCalled();
     expect(host.cache.addActiveJob).toHaveBeenCalledWith('c-1');
     expect(host.stream.reconnectToStream).toHaveBeenCalledWith(
@@ -75,64 +71,17 @@ describe('mountSubmission', () => {
     await flush();
     expect(host.cache.setConversation).toHaveBeenCalledWith('c-1', persisted);
     expect(host.cache.invalidateMessages).toHaveBeenCalledWith('c-1', 'all');
-    expect(host.pane.publishRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: 'c-1', outcome: 'aborted' }),
-    );
     expect(host.stream.reconnectToStream).not.toHaveBeenCalled();
   });
 
-  it('hands a lost predecessor fence to the live replacement', async () => {
-    const { host, run, fetchStatus } = setup();
-    const error = Object.assign(new Error('mismatch'), {
-      response: {
-        status: 409,
-        headers: {},
-        data: {
-          status: 'predecessor_mismatch',
-          code: 'GENERATION_PREDECESSOR_MISMATCH',
-          streamId: 'c-1',
-          conversationId: 'c-1',
-          generationCreatedAt: 3000,
-          active: true,
-        },
-      },
-    });
-    (host.start as jest.Mock).mockRejectedValue(error);
-    fetchStatus.mockResolvedValue({
-      active: true,
-      streamId: 'c-1',
-      createdAt: 3000,
-      generationProtocolVersion: 2,
-    });
-    mountSubmission(run, host, {
-      ...submission,
-      expectedPredecessorCreatedAt: 1000,
-    } as TSubmission);
-    await flush();
-    await flush();
-    expect(host.steers.restoreQueued).toHaveBeenCalledWith(expect.anything(), 3000);
-    expect(run.replacementHandoff).toBe(true);
-    expect(host.cache.setStreamStatus).toHaveBeenCalledWith(
-      'c-1',
-      expect.objectContaining({ generationHandoff: true, createdAt: 3000 }),
-    );
-    expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
-  });
-
-  it('remembers a confirmed run the pane leaves mid-stream', () => {
+  it('closes the connection and idles the pane when it leaves mid-stream', () => {
     const { host, run } = setup();
     const cleanup = mountSubmission(run, host, {
       ...submission,
       resumeStreamId: 'c-1',
       resumeGenerationCreatedAt: 2000,
     } as TSubmission);
-    run.identityConfirmed = true;
     cleanup();
-    expect(host.queue.rememberDetachedRun).toHaveBeenCalledWith('c-1', {
-      userMessageId: 'u-1',
-      responseMessageId: 'u-1_',
-      generationCreatedAt: 2000,
-    });
     expect(run.stream).toBeNull();
     expect(host.pane.setIsSubmitting).toHaveBeenLastCalledWith(false);
   });

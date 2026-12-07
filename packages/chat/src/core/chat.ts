@@ -5,7 +5,6 @@ import type {
   TMessage,
   ChatEvent,
   UITextPart,
-  TPendingSteer,
   ChatFinalFrame,
   ChatSyncFrame,
   ChatErrorData,
@@ -128,8 +127,6 @@ export type ChatStopResult =
       status: 'stopped';
       /** The conversation the server stopped, authoritative while the chat still holds `new`. */
       conversationId?: string;
-      /** Steers the run never injected, which the host restores as queued turns. */
-      pendingSteers?: TPendingSteer[];
     }
   | { status: 'idle' }
   | { status: 'unaddressable' };
@@ -155,7 +152,7 @@ export type ChatInit = {
   resumeSelection?(): Omit<ChatResumeSelection, 'conversationId' | 'generationCreatedAt'>;
   onError?(error: Error): void;
   onFinish?(result: ChatFinishResult): void;
-  /** Every event, after it was applied: the side channels (usage, title, attachments, steering). */
+  /** Every event, after it was applied: the side channels (usage, title, attachments). */
   onEvent?(event: ChatEvent): void;
 };
 
@@ -482,22 +479,14 @@ const getSnapshotPause = (data: ChatSyncFrame): Agents.PendingAction | undefined
 const isExpired = (action: Agents.PendingAction): boolean =>
   action.expiresAt != null && action.expiresAt <= Date.now();
 
-/**
- * What a stop hands back to the host. Steers come back only from a stop that ended the run: one
- * that settled first leaves them to its own terminal frame, and an unsaved one has none to trust.
- */
+/** What a stop hands back to the host. */
 const getStopResult = (result: ChatAbortResult, conversationId?: string): ChatStopResult => {
   if (!isStreamAbort(result)) {
     /** An Assistants run's answer carries the conversation, which a first turn's server created. */
     const created = result?.conversation?.conversationId ?? undefined;
     return { status: 'stopped', ...(created != null && { conversationId: created }) };
   }
-  const ended = !result.settled && !result.persistenceFailed;
-  return {
-    status: 'stopped',
-    ...(conversationId != null && { conversationId }),
-    ...(ended && result.pendingSteers && { pendingSteers: result.pendingSteers }),
-  };
+  return { status: 'stopped', ...(conversationId != null && { conversationId }) };
 };
 
 type PauseOrder = Pick<Agents.PendingAction, 'createdAt'>;
@@ -533,15 +522,12 @@ const getFrameIdentity = (event: ChatEvent): FrameIdentity => {
         responseMessageId: event.data.responseMessage?.messageId ?? undefined,
       };
     case 'pending_action':
-    case 'steer_applied':
     case 'activity_label':
     case 'reasoning_label':
       return {
         conversationId: event.data.conversationId,
         responseMessageId: event.data.responseMessageId,
       };
-    case 'steer_updated':
-      return { conversationId: event.data.conversationId };
     case 'title':
       return { conversationId: event.data.data?.conversationId };
     case 'content':
@@ -1186,9 +1172,8 @@ export class Chat {
   /**
    * Stops the turn in flight. A request still starting is cancelled; an attached stream is
    * stopped on the server, and this resolves once the stream reported its end. Rejects when the
-   * server refused the stop, leaving the stream attached. Resolves with the steers the run never
-   * injected, for the host to restore, or `unaddressable` without contacting the server when the
-   * chat holds no frame-backed identity for the generation.
+   * server refused the stop, leaving the stream attached. Resolves `unaddressable` without
+   * contacting the server when the chat holds no frame-backed identity for the generation.
    */
   async stop(): Promise<ChatStopResult> {
     if (this.disposed) {

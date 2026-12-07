@@ -26,9 +26,7 @@ const createHost = (fontSize: string): MessagePartsHost => ({
   useToast: () => jest.fn(),
   useSandboxStarting: () => false,
   useToolArtifactClaim: () => [null, jest.fn()],
-  useSteerEscalating: () => false,
   usePaneConversationId: () => null,
-  useLiveAppliedSteer: () => [false, jest.fn()],
 });
 
 function FontSize() {

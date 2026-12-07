@@ -13,7 +13,7 @@ export async function settleStart(
   mount: MountContext,
   startResult: Extract<StartGenerationResult, { status: 'settled' }>,
 ): Promise<void> {
-  const { run, host, submission, isCurrent } = mount;
+  const { host, submission, isCurrent } = mount;
   const settledConversationId = startResult.conversationId;
   const startedAsNewConvo = isInitialNewConversation(submission);
   let persistedConversation: TConversation | undefined;
@@ -95,20 +95,8 @@ export async function settleStart(
     host.cache.removeConversationQueries(settledConversationId);
     host.pane.startNewConversation?.();
   }
-  if (conversationLookup === 'inconclusive') {
-    /** A network/5xx lookup cannot prove the conversation is absent.
-     * Preserve its optimistic/cache state for a later refetch and do
-     * not navigate or mint a fresh `/c/new` conversation. */
-    host.pane.clearDrainAfterAbort(settledConversationId, submission.expectedPredecessorCreatedAt);
-  }
   host.events.clearStepMaps();
   host.pane.setIsSubmitting(false);
   host.pane.setShowStopButton(false);
-  host.pane.publishRunEnd({
-    conversationId: settledConversationId,
-    outcome: conversationLookup === 'inconclusive' ? 'error' : 'aborted',
-    startedAsNewConvo,
-    endedAt: run.scheduler.now(),
-  });
   host.pane.setSubmission(null);
 }

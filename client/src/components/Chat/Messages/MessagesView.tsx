@@ -5,11 +5,9 @@ import { MessagePartsHostProvider, appMessagePartsHost } from '~/Providers/Messa
 import { MessagesViewProvider, useFileMapContext } from '~/Providers';
 import { useChatSurface } from '~/components/Chat/Subagents/surface';
 import useThreadRows from '~/hooks/Messages/useThreadRows';
-import PendingSteers from './Content/Parts/PendingSteers';
 import { FLAT_THREAD, ThreadList } from './Thread';
 import MultiMessage from './MultiMessage';
 import ScrollButton from './ScrollButton';
-import PendingTurn from './PendingTurn';
 import MessageNav from './MessageNav';
 
 /** The flat thread renderer by default, the recursive one when the flag turns it off. */
@@ -56,8 +54,6 @@ function MessagesViewContent({
       showScrollButton={showScrollButton}
       maximizeChatSpace={maximizeChatSpace}
       renderThread={(props) => <Thread {...props} />}
-      renderPendingTurn={(props) => <PendingTurn {...props} />}
-      renderPendingSteers={(props) => <PendingSteers {...props} />}
       renderScrollButton={(props) => <ScrollButton {...props} />}
       renderNav={({ conversationId, scrollableRef }) => (
         <MessageNav

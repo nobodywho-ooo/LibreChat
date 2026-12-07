@@ -19,7 +19,6 @@ import type { TranslationKeys } from '~/hooks/useLocalize';
 import { getDraft, getPendingDraftId, setDraft } from '~/utils';
 import { ChatContext, ChatFormProvider } from '~/Providers';
 import { AuthContextProvider } from '~/hooks/AuthContext';
-import { SteerHostTestProvider } from 'test/steerHost';
 import ChatForm from '../ChatForm';
 import store from '~/store';
 
@@ -187,17 +186,15 @@ function renderComposer({
           set(store.speechSettingsInitialized, speechSettingsInitialized);
         }}
       >
-        <SteerHostTestProvider>
-          <Router>
-            <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
-              <DndProvider backend={HTML5Backend}>
-                <main>
-                  <Harness />
-                </main>
-              </DndProvider>
-            </AuthContextProvider>
-          </Router>
-        </SteerHostTestProvider>
+        <Router>
+          <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
+            <DndProvider backend={HTML5Backend}>
+              <main>
+                <Harness />
+              </main>
+            </DndProvider>
+          </AuthContextProvider>
+        </Router>
       </RecoilRoot>
     </QueryClientProvider>,
   );
@@ -328,36 +325,6 @@ describe('ChatForm attachments', () => {
 
     await userEvent.click(sendButton());
 
-    expect(textarea).toHaveFocus();
-  }, 20000);
-
-  test('returns focus to the textarea after a during-run hovercard action', async () => {
-    renderComposer({ submitting: true });
-    const textarea = await screen.findByTestId('text-input');
-    await userEvent.type(textarea, 'later');
-    /** Ariakit shows a hovercard only after the pointer has travelled, and a
-     *  keydown resets that, so the hover needs real screen-coordinate movement. */
-    const anchor = await screen.findByTestId('during-run-send-button');
-    fireEvent.mouseMove(anchor, { screenX: 10, screenY: 10 });
-    fireEvent.mouseMove(anchor, { screenX: 20, screenY: 20 });
-    const hovercard = await screen.findByRole('dialog');
-    const queue = within(hovercard).getByRole('button', { name: /^Queue\b/ });
-    expect(queue).toBeEnabled();
-
-    await userEvent.click(queue);
-
-    await waitFor(() => expect(textarea).toHaveValue(''));
-    expect(textarea).toHaveFocus();
-  }, 20000);
-
-  test('returns focus to the textarea after the primary during-run submit', async () => {
-    renderComposer({ submitting: true });
-    const textarea = await screen.findByTestId('text-input');
-    await userEvent.type(textarea, 'later');
-
-    await userEvent.click(await screen.findByTestId('during-run-send-button'));
-
-    await waitFor(() => expect(textarea).toHaveValue(''));
     expect(textarea).toHaveFocus();
   }, 20000);
 

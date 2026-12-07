@@ -25,10 +25,6 @@ export default function useSubmitMessage() {
       overrideQuotes?: string[];
       overrideManualSkills?: string[];
       overrideReasoning?: TReasoningOverride | null;
-      overrideClientRequestId?: string;
-      overrideRecoverySteerId?: string;
-      overrideExpectedPredecessorCreatedAt?: number;
-      overrideQueuedMessageOrigin?: unknown;
     }) => {
       if (!data) {
         return console.warn('No data provided to submitMessage');
@@ -43,24 +39,14 @@ export default function useSubmitMessage() {
       }
 
       const submitted = ask(
-        {
-          text: data.text,
-          ...(data.overrideRecoverySteerId != null && {
-            overrideUserMessageId: data.overrideRecoverySteerId,
-          }),
-        },
+        { text: data.text },
         {
           addedConvo: addedConvo ?? undefined,
-          // Queued during-run messages carry their own consumed attachments,
-          // quote chips, and manual skill picks (undefined = drain composer).
+          // Undefined overrides drain the composer's own attachments, quotes and picks.
           overrideFiles: data.overrideFiles,
           overrideQuotes: data.overrideQuotes,
           overrideManualSkills: data.overrideManualSkills,
           overrideReasoning: data.overrideReasoning,
-          overrideClientRequestId: data.overrideClientRequestId,
-          overrideRecoverySteerId: data.overrideRecoverySteerId,
-          overrideExpectedPredecessorCreatedAt: data.overrideExpectedPredecessorCreatedAt,
-          overrideQueuedMessageOrigin: data.overrideQueuedMessageOrigin,
         },
       );
       if (submitted === false) {

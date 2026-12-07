@@ -5,7 +5,6 @@ import { useChatHelpers } from '@librechat/chat/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TStartupConfig } from 'librechat-data-provider';
 import ChatSettingsProvider from '~/routes/ChatSettings';
-import { SteerHostTestProvider } from 'test/steerHost';
 import { ChatHostTestProvider } from 'test/chatHost';
 
 let mockStartupConfig: Partial<TStartupConfig> | undefined;
@@ -41,9 +40,7 @@ function renderChatHelpers() {
     <QueryClientProvider client={queryClient}>
       <RecoilRoot>
         <ChatSettingsProvider>
-          <SteerHostTestProvider>
-            <ChatHostTestProvider>{children}</ChatHostTestProvider>
-          </SteerHostTestProvider>
+          <ChatHostTestProvider>{children}</ChatHostTestProvider>
         </ChatSettingsProvider>
       </RecoilRoot>
     </QueryClientProvider>

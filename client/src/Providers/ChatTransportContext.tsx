@@ -19,13 +19,6 @@ export const defaultChatTransport: Transport = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ abortKey, endpoint }),
     }),
-  steer: (params) => requests.steerMessage(params),
-  cancelSteer: (params) => requests.cancelSteerMessage(params),
-  armSteer: (params) => requests.armSteerMessage(params),
-  listQueued: (conversationId, clientRequestIds) =>
-    requests.fetchAgentQueuedTurns(conversationId, clientRequestIds),
-  enqueue: (input) => requests.enqueueAgentQueuedTurn(input),
-  cancelQueued: (input) => requests.cancelAgentQueuedTurn(input),
 };
 
 export const ChatTransportContext = createContext<Transport>(defaultChatTransport);

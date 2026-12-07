@@ -6,11 +6,9 @@ import type {
   TSubmission,
   TAttachment,
   TConversation,
-  TPendingSteer,
   TEndpointOption,
   TEphemeralAgent,
   TEndpointsConfig,
-  TAgentQueuedTurnReceipt,
   UIMappingOptions,
 } from 'librechat-data-provider';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
@@ -37,11 +35,8 @@ export interface AbortStreamResponse {
   streamId?: string;
   terminalStatus?: 'complete' | 'error' | 'aborted';
   error?: string;
-  /** The worker stopped, but its terminal state could not be made durable.
-   * The client must not infer a safe queue-drain boundary from this ACK. */
+  /** The worker stopped, but its terminal state could not be made durable. */
   persistenceFailed?: boolean;
-  /** Steers that never reached an injection boundary; restored as queued chips. */
-  pendingSteers?: TPendingSteer[];
 }
 
 /** The pane state `ask` and `regenerate` read and write for one pane. */
@@ -145,8 +140,6 @@ export type ChatMessageCache = {
   messagesUpdatedAt: (conversationId: string) => number | undefined;
   /** Refetches a conversation's messages; rejects when the fetch fails. */
   reloadMessages: (conversationId: string) => Promise<void>;
-  /** The server's queued-turn receipts last read for a conversation. */
-  readQueuedTurns: (conversationId: string) => TAgentQueuedTurnReceipt[] | undefined;
 };
 
 /** A conversation's messages as the app's data layer loads them. */

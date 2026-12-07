@@ -2,7 +2,7 @@ import { atomFamily } from 'jotai/utils';
 import { atom, useAtomValue } from 'jotai';
 import type { TAttachment } from 'librechat-data-provider';
 import type { Atom, PrimitiveAtom } from 'jotai';
-import type { Family } from '../steer/family';
+import type { Family } from '../family';
 
 /** The run the pane at this index is displaying, renewed by every `created` or resume `sync`;
  *  audio autoplay keys "already played" on it. */

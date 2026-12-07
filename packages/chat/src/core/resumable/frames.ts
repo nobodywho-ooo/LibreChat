@@ -3,7 +3,6 @@ import type {
   TMessage,
   ChatEvent,
   TAttachment,
-  TPendingSteer,
   ChatFinalFrame,
   EventSubmission,
   ChatCreatedFrame,
@@ -18,7 +17,6 @@ import {
 import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
 import { isInitialNewConversation, buildCreatedInitialResponse } from './messages';
 import { reconcileGenerationLifecycle } from './reconcile';
-import { ABORT_SWEEP_STATUSES } from '../steer/chips';
 import { isOAuthStepEvent } from './events';
 import { handleSync } from './sync';
 
@@ -35,10 +33,10 @@ export function handleOpen({ sub, host }: StreamContext): void {
   run.reconnectAttempt = 0;
 }
 
-/** The run's ordinary final: settles steers, writes the final response and publishes the end. */
+/** The run's ordinary final: writes the final response and ends the run. */
 async function handleFinal(ctx: StreamContext, data: ChatFinalFrame): Promise<void> {
   const { sub, host } = ctx;
-  const { run, generationCreatedAt, generationProtocolVersion } = sub;
+  const { run } = sub;
   const currentStreamId = sub.streamId;
   sub.finalReceived = true;
   const finalConvoId =
@@ -48,7 +46,6 @@ async function handleFinal(ctx: StreamContext, data: ChatFinalFrame): Promise<vo
   if (!(await authorizeTerminalTeardown(ctx, finalConvoId, 'FINAL')) || !sub.isCurrent()) {
     return;
   }
-  run.cancelSteerRetryFrames();
   run.clearReconnectTimeout();
   run.reconnectAttempt = 0;
   host.logger.log('ResumableSSE', 'Received FINAL event', {
@@ -64,81 +61,14 @@ async function handleFinal(ctx: StreamContext, data: ChatFinalFrame): Promise<vo
       run.optimisticStreamIds.has(currentStreamId) ||
       isInitialNewConversation(sub.submission),
   });
-  // A steer-applied event may still be waiting for its next-frame
-  // message target when FINAL arrives. Reconcile directly from the
-  // authoritative final message before converting leftovers so a
-  // late 202 ACK cannot resurrect (or queue) an already-applied steer.
-  const finalAppliedSteerIds = new Set(
-    host.steers.appliedIds(data.responseMessage ? [data.responseMessage] : []),
-  );
-  host.steers.settleApplied(
-    finalConvoId,
-    data.responseMessage ? [data.responseMessage] : undefined,
-  );
-  // Steers the run never injected ride the final event; convert them
-  // to queued follow-ups before the run-end signal fires the drain
-  // (also resets the applied-id set for the finished run).
-  // `claimParked` reconciles the replayable parked copy of the same
-  // steers; explicit dismissal or a persisted recovery removes it.
-  host.steers.convertToQueued(
-    finalConvoId,
-    (generationProtocolVersion === 1 || supportsGenerationProtocolV2(data)) &&
-      Array.isArray(data.pendingSteers)
-      ? (data.pendingSteers as TPendingSteer[]).filter(
-          (steer) =>
-            !finalAppliedSteerIds.has(steer.steerId) &&
-            (steer.clientSteerId == null || !finalAppliedSteerIds.has(steer.clientSteerId)),
-        )
-      : [],
-    {
-      claimParked: true,
-      generationProtocolVersion,
-    },
-  );
-  // A `failed` chip never reached the server, so it never rides
-  // `data.pendingSteers` above; without this it survives a NORMAL
-  // completion and renders (with a live Retry) under the NEXT run's
-  // reply. Idempotent alongside the call above: both dedupe by id.
-  host.steers.convertLocalToQueued(finalConvoId);
-  let finalHandled = false;
   try {
     host.events.finalHandler(data, sub.submission as EventSubmission);
-    finalHandled = true;
     host.usage.finalizeUsage(data, sub.liveSubmission());
   } catch (error) {
     host.logger.error('ResumableSSE', 'Error in finalHandler:', error);
     host.pane.setIsSubmitting(false);
     host.pane.setShowStopButton(false);
   }
-  // One-shot run-end signal for the queue drain. Written AFTER
-  // finalHandler so `isSubmitting` has flipped false by the time the
-  // drain effect observes it (both land in the same Recoil batch).
-  // An early-aborted FIRST turn keys under NEW_CONVO: finalHandler
-  // restored /c/new, so the optimistic id would strand the queue.
-  const runEndTarget = host.pane.runEndTarget({
-    conversationId: finalConvoId,
-    earlyAbort: data.earlyAbort === true,
-    startedAsNewConvo: run.optimisticStreamIds.has(currentStreamId),
-  });
-  let finalOutcome: 'completed' | 'aborted' | 'error' = 'error';
-  if (data.aborted === true || data.responseMessage?.unfinished === true) {
-    finalOutcome = 'aborted';
-  } else if (finalHandled) {
-    finalOutcome = 'completed';
-  }
-  host.pane.publishRunEnd({
-    conversationId: runEndTarget.conversationId,
-    // A Stop that lands before completion can arrive as a final with
-    // `unfinished: true` and no `aborted` flag (request.js's
-    // wasAbortedBeforeComplete branch); it must not auto-drain.
-    outcome: finalOutcome,
-    startedAsNewConvo: runEndTarget.startedAsNewConvo,
-    endedAt: run.scheduler.now(),
-    generationCreatedAt,
-    ...(data.responseMessage?.messageId != null && {
-      responseMessageId: data.responseMessage.messageId,
-    }),
-  });
   // Clear handler maps on stream completion to prevent memory leaks
   host.events.clearStepMaps();
   // Optimistically remove from active jobs
@@ -179,7 +109,6 @@ function handleCreated(ctx: StreamContext, data: ChatCreatedFrame): void {
     userMessage: sub.userMessage,
     initialResponse: createdInitialResponse,
   });
-  run.identityConfirmed = true;
   host.usage.bindResponse(sub.submission);
   host.events.createdHandler(data, sub.submission as EventSubmission);
   patcher.replayPreCreatedStepEvents();
@@ -208,7 +137,6 @@ export async function handleFrame(ctx: StreamContext, event: ChatEvent): Promise
       // response payload. Reconcile durable history (or hand off to a
       // replacement epoch) instead of passing them to finalHandler.
       sub.finalReceived = true;
-      run.cancelSteerRetryFrames();
       void reconcileGenerationLifecycle(ctx, data);
       return;
     }
@@ -249,16 +177,6 @@ export async function handleFrame(ctx: StreamContext, event: ChatEvent): Promise
     if (event.type === 'pending_action') {
       patcher.applyPendingAction(event.data);
       host.pane.setIsSubmitting(true);
-      return;
-    }
-
-    if (event.type === 'steer_applied') {
-      patcher.applySteer(event.data);
-      return;
-    }
-
-    if (event.type === 'steer_updated') {
-      host.steers.update(event.data);
       return;
     }
 
@@ -343,7 +261,6 @@ export async function handleFrame(ctx: StreamContext, event: ChatEvent): Promise
  */
 export function handleClose({ sub, host }: StreamContext): void {
   const { run } = sub;
-  const currentStreamId = sub.streamId;
   if (!sub.isCurrent()) {
     return;
   }
@@ -360,7 +277,6 @@ export function handleClose({ sub, host }: StreamContext): void {
   }
 
   host.logger.log('ResumableSSE', 'Stream aborted (intentional close) - no reconnect');
-  run.cancelSteerRetryFrames();
   // Clear any pending reconnect attempts
   run.clearReconnectTimeout();
   // Reset UI state - useResumeOnLoad will restore if user returns to this conversation
@@ -372,15 +288,4 @@ export function handleClose({ sub, host }: StreamContext): void {
    *  merge into the next response in this conversation. On a resume the
    *  collected usage is re-folded via backfillUsage, so nothing is lost. */
   host.events.resetLive(sub.liveSubmission());
-  // No final/error event fires on this path, so it's the only place left
-  // to sweep a local `failed` chip; otherwise it survives this close and
-  // renders (with a live Retry) under whatever run starts next. `pending`
-  // chips are deliberately left alone here: this listener also fires on
-  // navigation away while the run CONTINUES server-side, so a
-  // server-ACK'd `pending` steer is not stranded: the server injects it
-  // regardless, and sweeping it into the queue too would resend the same
-  // words as a duplicate turn once `useQueueDrain` fires at run end.
-  host.steers.convertLocalToQueued(sub.submission.conversation?.conversationId ?? currentStreamId, {
-    statuses: ABORT_SWEEP_STATUSES,
-  });
 }

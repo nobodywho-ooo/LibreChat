@@ -103,45 +103,15 @@ const mockQueryClient = {
   }),
 };
 
-/** The follow-up queue a restored submission lands back in. */
-const queuedIn = (conversationId: string) =>
-  getDefaultStore().get(queuedMessagesByConvoId(conversationId));
-
 const mockSetActiveRun = jest.fn();
 const mockSetAbortScroll = jest.fn();
 const mockSetSubmission = jest.fn();
 const mockSetShowStopButton = jest.fn();
-const mockSetRunEnd = jest.fn();
-const mockSetDrainAfterAbort = jest.fn();
-const mockResolveSteerChip = jest.fn();
-const mockUpdateSteerChips = jest.fn();
-const mockSeedSteerChips = jest.fn();
-const mockSettleAppliedSteerParts = jest.fn();
-const mockConvertLocalSteersToQueued = jest.fn();
 const mockUpdateGenerationEpoch = jest.fn();
 const mockUseSetRecoilStateMock = jest.fn((_atom: unknown) => jest.fn());
 function mockUseSetRecoilState(atom: unknown) {
   return mockUseSetRecoilStateMock(atom);
 }
-
-type DrainAfterAbortState =
-  | false
-  | {
-      conversationId: string;
-      generationCreatedAt: number;
-    };
-
-const applyLastDrainAfterAbortUpdate = (current: DrainAfterAbortState): DrainAfterAbortState => {
-  const calls = mockSetDrainAfterAbort.mock.calls;
-  const update = calls[calls.length - 1]?.[0] as
-    | DrainAfterAbortState
-    | ((armed: DrainAfterAbortState) => DrainAfterAbortState)
-    | undefined;
-  if (typeof update !== 'function') {
-    throw new Error('Expected a functional drain-after-abort update');
-  }
-  return update(current);
-};
 
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
@@ -160,13 +130,6 @@ jest.mock('jotai', () => {
   return {
     ...actual,
     useSetAtom: (atom: unknown) => {
-      const queue = jest.requireActual('@librechat/chat/react');
-      if (atom === queue.runEndByIndex(0)) {
-        return mockSetRunEnd;
-      }
-      if (atom === queue.drainAfterAbortByIndex(0)) {
-        return mockSetDrainAfterAbort;
-      }
       const generation = jest.requireActual('@librechat/chat/react');
       if (atom === generation.submissionByIndex(0)) {
         return mockSetSubmission;
@@ -201,7 +164,6 @@ jest.mock('~/Providers/ChatSettingsContext', () => {
 
 const mockFetchStreamStatus = jest.fn();
 const mockGetConversationById = jest.fn();
-const mockConvertSteersToQueued = jest.fn();
 const mockPostGenerationRequest = jest.fn();
 
 jest.mock('~/data-provider', () => ({
@@ -229,23 +191,7 @@ jest.mock('~/data-provider', () => ({
 
 jest.mock('@librechat/chat/react', () => ({
   ...jest.requireActual('@librechat/chat/react'),
-  useSteerConvert: () => mockConvertSteersToQueued,
-}));
-
-/** The steer-chip/queue writers are swapped for stable named spies, so these tests
- *  assert what the hook hands them rather than the chip state they would write. */
-const mockSteerState = {
-  resolveSteerChip: mockResolveSteerChip,
-  updateSteerChips: mockUpdateSteerChips,
-  seedSteerChips: mockSeedSteerChips,
-  settleAppliedSteerParts: mockSettleAppliedSteerParts,
-  convertSteersToQueued: mockConvertSteersToQueued,
-  convertLocalSteersToQueued: mockConvertLocalSteersToQueued,
-  updateActiveGenerationCreatedAt: mockUpdateGenerationEpoch,
-};
-jest.mock('~/hooks/SSE/steer', () => ({
-  __esModule: true,
-  default: () => mockSteerState,
+  useSetGenerationEpoch: () => mockUpdateGenerationEpoch,
 }));
 
 const mockErrorHandler = jest.fn();
@@ -309,20 +255,13 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-import { selectLocalSteersForQueue, ABORT_SWEEP_STATUSES } from '~/hooks/SSE/resumable';
 import { appStreamHost } from '~/Providers/StreamHostContext';
 import useSSE from '~/hooks/SSE/useSSE';
-import type { PendingSteer } from '@librechat/chat';
 import type { Transport } from '~/hooks/Chat/contract';
 import { ChatTransportContext, defaultChatTransport } from '~/Providers/ChatTransportContext';
 import {
   useResumableSSE,
   StreamHostProvider,
-  recoveryDispositionsFamily,
-  queuedMessagesByConvoId,
-  stopRequestedByConvoId,
-  detachedRunByConvoId,
-  resetQueueFamilies,
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
 
@@ -424,7 +363,6 @@ const advanceRetryTimer = async (ms: number) => {
 
 describe('useResumableSSE', () => {
   beforeEach(() => {
-    getDefaultStore().set(recoveryDispositionsFamily(CONV_ID), {});
     mockSSEInstances.length = 0;
     localStorage.clear();
     mockErrorHandler.mockClear();
@@ -451,16 +389,7 @@ describe('useResumableSSE', () => {
     mockSetAbortScroll.mockClear();
     mockSetSubmission.mockClear();
     mockSetShowStopButton.mockClear();
-    mockSetRunEnd.mockClear();
-    mockSetDrainAfterAbort.mockClear();
-    mockResolveSteerChip.mockClear();
-    mockUpdateSteerChips.mockClear();
-    mockSeedSteerChips.mockClear();
-    mockSettleAppliedSteerParts.mockClear();
-    mockConvertLocalSteersToQueued.mockClear();
     mockUpdateGenerationEpoch.mockClear();
-    resetQueueFamilies();
-    mockConvertSteersToQueued.mockClear();
     mockFetchStreamStatus.mockReset();
     mockFetchStreamStatus.mockResolvedValue({ active: false });
     mockGetConversationById.mockReset();
@@ -904,7 +833,6 @@ describe('useResumableSSE', () => {
     });
     const other = { conversationId: 'other', agent_id: 'different' };
     expect(update(other)).toBe(other);
-    expect(mockSetRunEnd).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'aborted' }));
     unmount();
   });
 
@@ -1022,8 +950,6 @@ describe('useResumableSSE', () => {
       ['streamStatus', CONV_ID],
       expect.objectContaining({ active: true, createdAt: 1000 }),
     );
-    expect(mockSeedSteerChips).toHaveBeenCalledWith(CONV_ID, pendingSteers, 1000, 1);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockSetSubmission).not.toHaveBeenCalledWith(null);
     expect(mockSetIsSubmitting).toHaveBeenLastCalledWith(true);
     expect(mockSetShowStopButton).toHaveBeenLastCalledWith(true);
@@ -1036,468 +962,6 @@ describe('useResumableSSE', () => {
     unmount();
   });
 
-  it('claims parked steers and writes a non-completed run end on 404', async () => {
-    const parked = [{ steerId: 'p1', text: 'parked words', createdAt: 1 }];
-    mockFetchStreamStatus.mockResolvedValue({ active: false, unrecoveredSteers: parked });
-
-    const { unmount } = await render404Scenario(CONV_ID);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(mockFetchStreamStatus).toHaveBeenCalledTimes(1);
-    expect(mockFetchStreamStatus).toHaveBeenCalledWith(CONV_ID);
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith(CONV_ID, parked, {
-      generationProtocolVersion: 1,
-    });
-    // The true outcome is unknown: the run-end signal must release parked
-    // interrupt flags WITHOUT auto-sending queued messages.
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'aborted' }),
-    );
-    expect(mockSetRunEnd).not.toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'completed' }),
-    );
-    unmount();
-  });
-
-  describe('a run the user leaves mid-stream', () => {
-    const renderLeavable = async () => {
-      const chatHelpers = buildChatHelpers();
-      const rendered = renderHook(
-        ({ current }: { current: TSubmission | null }) => useResumableSSE(current, chatHelpers),
-        { initialProps: { current: buildSubmission() as TSubmission | null } },
-      );
-      await flushMicrotasks();
-      expect(mockSSEInstances.length).toBeGreaterThan(0);
-      await confirmCreated();
-      return rendered;
-    };
-    const detachedRun = () => getDefaultStore().get(detachedRunByConvoId(CONV_ID));
-    /** The server names the run's user message, which differs from the optimistic one. */
-    const confirmCreated = async () => {
-      await act(async () => {
-        getLastSSE()._emit('message', {
-          data: JSON.stringify({
-            created: true,
-            message: { messageId: 'server-msg-1', conversationId: CONV_ID },
-          }),
-        });
-      });
-    };
-    const confirmResume = async () => {
-      await act(async () => {
-        getLastSSE()._emit('message', {
-          data: JSON.stringify({
-            sync: true,
-            resumeState: {
-              runSteps: [],
-              userMessage: { messageId: 'msg-1', conversationId: CONV_ID },
-            },
-          }),
-        });
-      });
-    };
-    const leftRun = expect.objectContaining({
-      userMessageId: 'server-msg-1',
-      generationCreatedAt: 1000,
-    });
-
-    it('remembers the run when navigation clears the submission, so its end is read on return', async () => {
-      const { rerender, unmount } = await renderLeavable();
-      rerender({ current: {} as TSubmission });
-      expect(detachedRun()).toEqual(leftRun);
-      unmount();
-    });
-
-    it('remembers the run when switching to a saved chat clears the submission to null', async () => {
-      const { rerender, unmount } = await renderLeavable();
-      rerender({ current: null });
-      expect(detachedRun()).toEqual(leftRun);
-      unmount();
-    });
-
-    it('records nothing for a run left before created names its user message', async () => {
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(buildSubmission(), chatHelpers));
-      await flushMicrotasks();
-      unmount();
-      expect(detachedRun()).toBeNull();
-    });
-
-    it('records nothing for a run on a server that reports no epoch', async () => {
-      (request.post as jest.Mock).mockResolvedValue({ streamId: 'stream-without-epoch' });
-      const { unmount } = await renderLeavable();
-      unmount();
-      expect(detachedRun()).toBeNull();
-    });
-
-    it('records nothing for a regeneration, which waits for a manual send', async () => {
-      const chatHelpers = buildChatHelpers();
-      const resumed = { ...resumeOf(4200), isRegenerate: true } as TSubmission;
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      await confirmResume();
-      unmount();
-      expect(detachedRun()).toBeNull();
-    });
-
-    it('carries a resumed epoch once the resume names its user message', async () => {
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumeOf(4200), chatHelpers));
-      await flushMicrotasks();
-      await confirmResume();
-      unmount();
-      expect(detachedRun()).toEqual(
-        expect.objectContaining({ userMessageId: 'msg-1', generationCreatedAt: 4200 }),
-      );
-    });
-
-    it('remembers the run when the chat unmounts mid-stream', async () => {
-      const { unmount } = await renderLeavable();
-      unmount();
-      expect(detachedRun()).toEqual(leftRun);
-    });
-
-    it('forgets a left run once a new run starts in that conversation', async () => {
-      const { rerender, unmount } = await renderLeavable();
-      rerender({ current: null });
-      expect(detachedRun()).not.toBeNull();
-      rerender({
-        current: buildSubmission({
-          userMessage: {
-            messageId: 'msg-2',
-            conversationId: CONV_ID,
-            text: 'Next',
-            isCreatedByUser: true,
-            sender: 'User',
-            parentMessageId: 'resp-1',
-          },
-        }),
-      });
-      expect(detachedRun()).toBeNull();
-      unmount();
-    });
-
-    it('records no detached run once the run end already reached the drain', async () => {
-      mockFetchStreamStatus.mockResolvedValue({ active: false });
-      const { rerender, unmount } = await renderLeavable();
-      await act(async () => {
-        getLastSSE()._emit('error', { responseCode: 404 });
-      });
-      await waitFor(() => expect(mockSetRunEnd).toHaveBeenCalled());
-      rerender({ current: {} as TSubmission });
-      expect(detachedRun()).toBeNull();
-      unmount();
-    });
-
-    const resumeOf = (generationCreatedAt?: number) =>
-      ({
-        ...buildSubmission(),
-        resumeStreamId: CONV_ID,
-        resumeGenerationCreatedAt: generationCreatedAt,
-      }) as TSubmission;
-
-    it('resolves a reattached run from history when its job is gone before the attach', async () => {
-      getDefaultStore().set(detachedRunByConvoId(CONV_ID), {
-        userMessageId: 'msg-1',
-        responseMessageId: 'resp-1',
-        generationCreatedAt: 4200,
-      });
-      mockFetchStreamStatus.mockResolvedValue({ active: false });
-      mockGetQueryData.mockImplementation((queryKey: unknown[]) =>
-        queryKey[0] === QueryKeys.messages
-          ? [
-              {
-                messageId: 'resp-1',
-                parentMessageId: 'msg-1',
-                conversationId: CONV_ID,
-                isCreatedByUser: false,
-                text: 'finished while away',
-                updatedAt: new Date(5000).toISOString(),
-              },
-            ]
-          : undefined,
-      );
-      const resumed = resumeOf(4200);
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      expect(detachedRun()).not.toBeNull();
-      await act(async () => {
-        getLastSSE()._emit('error', { responseCode: 404 });
-      });
-      await waitFor(() =>
-        expect(mockSetRunEnd).toHaveBeenCalledWith(
-          expect.objectContaining({
-            outcome: 'completed',
-            responseMessageId: 'resp-1',
-            generationCreatedAt: 4200,
-          }),
-        ),
-      );
-      expect(mockSetRunEnd).toHaveBeenCalledTimes(1);
-      expect(detachedRun()).toBeNull();
-      unmount();
-    });
-
-    it('keeps the marker when 404 history has not caught up with the reattached run', async () => {
-      const left = {
-        userMessageId: 'msg-1',
-        responseMessageId: 'resp-1',
-        generationCreatedAt: 4200,
-      };
-      getDefaultStore().set(detachedRunByConvoId(CONV_ID), left);
-      mockFetchStreamStatus.mockResolvedValue({ active: false });
-      mockGetQueryData.mockImplementation((queryKey: unknown[]) =>
-        queryKey[0] === QueryKeys.messages ? [] : undefined,
-      );
-      const resumed = resumeOf(4200);
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      await act(async () => {
-        getLastSSE()._emit('error', { responseCode: 404 });
-      });
-      await waitFor(() => expect(mockSetRunEnd).toHaveBeenCalledTimes(1));
-      expect(mockSetRunEnd).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'aborted' }));
-      expect(detachedRun()).toEqual(left);
-      unmount();
-    });
-
-    it('keeps the marker when 404 history holds only the unfinished disconnect snapshot', async () => {
-      const left = {
-        userMessageId: 'msg-1',
-        responseMessageId: 'resp-1',
-        generationCreatedAt: 4200,
-      };
-      getDefaultStore().set(detachedRunByConvoId(CONV_ID), left);
-      mockFetchStreamStatus.mockResolvedValue({ active: false });
-      mockGetQueryData.mockImplementation((queryKey: unknown[]) =>
-        queryKey[0] === QueryKeys.messages
-          ? [
-              {
-                messageId: 'resp-1',
-                parentMessageId: 'msg-1',
-                conversationId: CONV_ID,
-                isCreatedByUser: false,
-                text: 'partial saved when the pane left',
-                unfinished: true,
-                updatedAt: new Date(5000).toISOString(),
-              },
-            ]
-          : undefined,
-      );
-      const resumed = resumeOf(4200);
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      await act(async () => {
-        getLastSSE()._emit('error', { responseCode: 404 });
-      });
-      await waitFor(() => expect(mockSetRunEnd).toHaveBeenCalledTimes(1));
-      expect(mockSetRunEnd).toHaveBeenCalledWith(
-        expect.objectContaining({ outcome: 'aborted', generationCreatedAt: 4200 }),
-      );
-      expect(detachedRun()).toEqual(left);
-      unmount();
-    });
-
-    it('settles a reattached run the user stopped as stopped on 404, even if it persisted as done', async () => {
-      getDefaultStore().set(detachedRunByConvoId(CONV_ID), {
-        userMessageId: 'msg-1',
-        responseMessageId: 'resp-1',
-        generationCreatedAt: 4200,
-      });
-      getDefaultStore().set(stopRequestedByConvoId(CONV_ID), { generationCreatedAt: 4200 });
-      mockFetchStreamStatus.mockResolvedValue({ active: false });
-      mockGetQueryData.mockImplementation((queryKey: unknown[]) =>
-        queryKey[0] === QueryKeys.messages
-          ? [
-              {
-                messageId: 'resp-1',
-                parentMessageId: 'msg-1',
-                conversationId: CONV_ID,
-                isCreatedByUser: false,
-                text: 'stopped compaction settles as finished',
-                updatedAt: new Date(5000).toISOString(),
-              },
-            ]
-          : undefined,
-      );
-      const resumed = resumeOf(4200);
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      await act(async () => {
-        getLastSSE()._emit('error', { responseCode: 404 });
-      });
-      await waitFor(() => expect(mockSetRunEnd).toHaveBeenCalledTimes(1));
-      expect(mockSetRunEnd).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'aborted' }));
-      expect(detachedRun()).toBeNull();
-      unmount();
-    });
-
-    it('does not carry a resumed run into a fresh run left before created', async () => {
-      const chatHelpers = buildChatHelpers();
-      const rendered = renderHook(
-        ({ current }: { current: TSubmission | null }) => useResumableSSE(current, chatHelpers),
-        { initialProps: { current: resumeOf(4200) as TSubmission | null } },
-      );
-      await flushMicrotasks();
-      await confirmResume();
-      rendered.rerender({ current: null });
-      expect(detachedRun()).toEqual(expect.objectContaining({ generationCreatedAt: 4200 }));
-      rendered.rerender({
-        current: buildSubmission({
-          userMessage: {
-            messageId: 'msg-2',
-            conversationId: CONV_ID,
-            text: 'Next',
-            isCreatedByUser: true,
-            sender: 'User',
-            parentMessageId: 'resp-1',
-          },
-        }),
-      });
-      await flushMicrotasks();
-      rendered.rerender({ current: null });
-      expect(detachedRun()).toBeNull();
-      rendered.unmount();
-    });
-
-    it('keeps a Stop through a reattach to the stopped run, so leaving again records nothing', async () => {
-      getDefaultStore().set(stopRequestedByConvoId(CONV_ID), { generationCreatedAt: 4200 });
-      const resumed = resumeOf(4200);
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      await confirmResume();
-      unmount();
-      expect(detachedRun()).toBeNull();
-      expect(getDefaultStore().get(stopRequestedByConvoId(CONV_ID))).toEqual({
-        generationCreatedAt: 4200,
-      });
-    });
-
-    it('drops a Stop for a reattach whose epoch the server does not report, and records nothing', async () => {
-      getDefaultStore().set(stopRequestedByConvoId(CONV_ID), { generationCreatedAt: 4200 });
-      const resumed = resumeOf();
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      await confirmResume();
-      expect(getDefaultStore().get(stopRequestedByConvoId(CONV_ID))).toBeNull();
-      unmount();
-      expect(detachedRun()).toBeNull();
-    });
-
-    it('drops a Stop once a different run reattaches, and remembers that run when left', async () => {
-      getDefaultStore().set(stopRequestedByConvoId(CONV_ID), { generationCreatedAt: 4200 });
-      const resumed = resumeOf(9000);
-      const chatHelpers = buildChatHelpers();
-      const { unmount } = renderHook(() => useResumableSSE(resumed, chatHelpers));
-      await flushMicrotasks();
-      expect(getDefaultStore().get(stopRequestedByConvoId(CONV_ID))).toBeNull();
-      await confirmResume();
-      unmount();
-      expect(detachedRun()).toEqual(expect.objectContaining({ generationCreatedAt: 9000 }));
-    });
-
-    it('records no detached run for a run the user stopped before leaving', async () => {
-      const { rerender, unmount } = await renderLeavable();
-      getDefaultStore().set(stopRequestedByConvoId(CONV_ID), { generationCreatedAt: 1000 });
-      rerender({ current: {} as TSubmission });
-      expect(detachedRun()).toBeNull();
-      unmount();
-    });
-  });
-
-  it('authorizes only the exact failed recovery source past the conversion tombstone', async () => {
-    const parked = [
-      { steerId: 'failed-source', text: 'retry these words', createdAt: 1 },
-      { steerId: 'unrelated-source', text: 'dedupe this snapshot', createdAt: 2 },
-    ];
-    (request.post as jest.Mock).mockResolvedValue({
-      streamId: 'stream-123',
-      generationCreatedAt: 1000,
-      generationProtocolVersion: 2,
-    });
-    mockFetchStreamStatus.mockResolvedValue({
-      active: false,
-      generationProtocolVersion: 2,
-      unrecoveredSteers: parked,
-    });
-
-    const { unmount } = await render404Scenario(CONV_ID, {
-      clientRequestId: 'steer-recovery:failed-source',
-    });
-    await flushMicrotasks();
-
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith(CONV_ID, parked, {
-      generationProtocolVersion: 2,
-      allowPreviouslyConvertedIds: ['failed-source'],
-    });
-    unmount();
-  });
-
-  it('suppresses persisted-applied and parked steer ids from local 404 recovery', async () => {
-    const persisted = [
-      {
-        messageId: 'persisted-response',
-        parentMessageId: 'persisted-user',
-        conversationId: CONV_ID,
-        isCreatedByUser: false,
-        text: 'already applied',
-        content: [
-          {
-            type: ContentTypes.STEER,
-            steerId: 'persisted-steer',
-            clientSteerId: 'persisted-client-steer',
-            steer: 'already applied',
-          },
-        ],
-      },
-    ] as TMessage[];
-    const parked = [
-      {
-        steerId: 'parked-steer',
-        clientSteerId: 'parked-client-steer',
-        text: 'recover exactly once',
-        createdAt: 1,
-      },
-    ];
-    mockGetQueryData.mockReturnValue(persisted);
-    mockFetchStreamStatus.mockResolvedValue({ active: false, unrecoveredSteers: parked });
-
-    const { unmount } = await render404Scenario(CONV_ID);
-    await flushMicrotasks();
-
-    expect(mockSettleAppliedSteerParts).toHaveBeenCalledWith(CONV_ID, persisted);
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith(CONV_ID, parked, {
-      generationProtocolVersion: 1,
-    });
-    expect(mockConvertLocalSteersToQueued).toHaveBeenCalledTimes(1);
-    const recoveryOptions = mockConvertLocalSteersToQueued.mock.calls[0][1] as {
-      excludeSteerIds: Iterable<string>;
-    };
-    expect(new Set(recoveryOptions.excludeSteerIds)).toEqual(
-      new Set(['persisted-steer', 'persisted-client-steer', 'parked-steer', 'parked-client-steer']),
-    );
-    unmount();
-  });
-
-  it('does not convert anything when the 404 status claim returns no parked steers', async () => {
-    const { unmount } = await render404Scenario(CONV_ID);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'aborted' }));
-    unmount();
-  });
-
   it('still completes 404 cleanup when the status claim fails', async () => {
     mockFetchStreamStatus.mockRejectedValue(new Error('network down'));
 
@@ -1507,8 +971,6 @@ describe('useResumableSSE', () => {
     });
 
     expect(mockErrorHandler).not.toHaveBeenCalled();
-    expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'aborted' }));
     expect(mockSetIsSubmitting).toHaveBeenCalledWith(false);
     unmount();
   });
@@ -2194,7 +1656,6 @@ describe('useResumableSSE', () => {
     );
     expect(mockUpdateGenerationEpoch).toHaveBeenCalledWith(CONV_ID, 2000, undefined, 2);
     expect(mockSetSubmission).toHaveBeenCalledWith(null);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     unmount();
   });
 
@@ -2218,9 +1679,6 @@ describe('useResumableSSE', () => {
       queryKey: [QueryKeys.messages, CONV_ID],
       refetchType: 'all',
     });
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'aborted' }),
-    );
     unmount();
   });
 
@@ -2316,9 +1774,6 @@ describe('useResumableSSE', () => {
     expect(mockRemoveQueries).toHaveBeenCalledWith({
       queryKey: [QueryKeys.messages, CONV_ID],
     });
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'aborted' }),
-    );
     unmount();
   });
 
@@ -2350,10 +1805,6 @@ describe('useResumableSSE', () => {
     });
     /** The settled response carries no epoch, so it cannot authorize clearing
      * whichever conversation/generation may now own this pane's arm. */
-    expect(mockSetDrainAfterAbort).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'error' }),
-    );
     unmount();
   });
 
@@ -2405,7 +1856,6 @@ describe('useResumableSSE', () => {
     const generationB = getLastSSE();
     chatHelpers.setConversation.mockClear();
     mockSetSubmission.mockClear();
-    mockSetRunEnd.mockClear();
     mockSetIsSubmitting.mockClear();
     mockSetShowStopButton.mockClear();
 
@@ -2417,7 +1867,6 @@ describe('useResumableSSE', () => {
 
     expect(chatHelpers.setConversation).not.toHaveBeenCalled();
     expect(mockSetSubmission).not.toHaveBeenCalledWith(null);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
     expect(mockSetShowStopButton).not.toHaveBeenCalledWith(false);
     expect(generationB.close).not.toHaveBeenCalled();
@@ -2467,7 +1916,6 @@ describe('useResumableSSE', () => {
       }),
     );
     expect(mockSetSubmission).toHaveBeenCalledWith(null);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
     unmount();
   });
@@ -2523,7 +1971,6 @@ describe('useResumableSSE', () => {
       }),
     );
     expect(mockFinalHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
     unmount();
   });
@@ -2591,7 +2038,6 @@ describe('useResumableSSE', () => {
     const generationB = getLastSSE();
     mockFinalHandler.mockClear();
     mockSetSubmission.mockClear();
-    mockSetRunEnd.mockClear();
     mockSetIsSubmitting.mockClear();
     mockSetShowStopButton.mockClear();
 
@@ -2603,7 +2049,6 @@ describe('useResumableSSE', () => {
 
     expect(mockFinalHandler).not.toHaveBeenCalled();
     expect(mockSetSubmission).not.toHaveBeenCalledWith(null);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
     expect(mockSetShowStopButton).not.toHaveBeenCalledWith(false);
     expect(generationB.close).not.toHaveBeenCalled();
@@ -2675,11 +2120,8 @@ describe('useResumableSSE', () => {
     mockFetchStreamStatus.mockClear();
     mockFinalHandler.mockClear();
     mockSetSubmission.mockClear();
-    mockSetRunEnd.mockClear();
-    mockSetDrainAfterAbort.mockClear();
     mockSetIsSubmitting.mockClear();
     mockSetShowStopButton.mockClear();
-    mockSettleAppliedSteerParts.mockClear();
 
     await act(async () => {
       resolveMessages([]);
@@ -2689,10 +2131,7 @@ describe('useResumableSSE', () => {
 
     expect(mockFetchStreamStatus).not.toHaveBeenCalled();
     expect(mockFinalHandler).not.toHaveBeenCalled();
-    expect(mockSettleAppliedSteerParts).not.toHaveBeenCalled();
     expect(mockSetSubmission).not.toHaveBeenCalledWith(null);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
-    expect(mockSetDrainAfterAbort).not.toHaveBeenCalled();
     expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
     expect(mockSetShowStopButton).not.toHaveBeenCalledWith(false);
     expect(generationB.close).not.toHaveBeenCalled();
@@ -2747,7 +2186,6 @@ describe('useResumableSSE', () => {
       }),
     );
     expect(mockErrorHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
     unmount();
   });
@@ -2790,7 +2228,6 @@ describe('useResumableSSE', () => {
 
     expect(generationSSE.close).toHaveBeenCalled();
     expect(mockFinalHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
 
     await advanceRetryTimer(250);
 
@@ -2829,7 +2266,6 @@ describe('useResumableSSE', () => {
 
     expect(generationSSE.close).toHaveBeenCalled();
     expect(mockErrorHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
 
     await advanceRetryTimer(250);
 
@@ -2881,49 +2317,7 @@ describe('useResumableSSE', () => {
         generationHandoff: true,
       }),
     );
-    expect(mockSeedSteerChips).toHaveBeenCalledWith(CONV_ID, pendingSteers, 2000, 2);
     expect(mockUpdateGenerationEpoch).toHaveBeenCalledWith(CONV_ID, 2000, undefined, 2);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
-    unmount();
-  });
-
-  it('only disarms the replacement epoch when replacement status cannot be confirmed', async () => {
-    (request.post as jest.Mock).mockResolvedValue({
-      status: 'replaced',
-      streamId: CONV_ID,
-      conversationId: CONV_ID,
-      generationCreatedAt: 2000,
-      generationProtocolVersion: 2,
-    });
-    mockFetchStreamStatus.mockResolvedValue({
-      active: false,
-      createdAt: 2000,
-      generationProtocolVersion: 2,
-    });
-
-    const { unmount } = renderHook(() => useResumableSSE(buildSubmission(), buildChatHelpers()));
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-
-    expect(mockSetDrainAfterAbort).toHaveBeenCalledWith(expect.any(Function));
-    const conversationBArm = {
-      conversationId: 'conv-b',
-      generationCreatedAt: 3000,
-    };
-    const newerSameConversationArm = {
-      conversationId: CONV_ID,
-      generationCreatedAt: 3000,
-    };
-    expect(applyLastDrainAfterAbortUpdate(conversationBArm)).toBe(conversationBArm);
-    expect(applyLastDrainAfterAbortUpdate(newerSameConversationArm)).toBe(newerSameConversationArm);
-    expect(
-      applyLastDrainAfterAbortUpdate({
-        conversationId: CONV_ID,
-        generationCreatedAt: 2000,
-      }),
-    ).toBe(false);
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, generationCreatedAt: 2000 }),
-    );
     unmount();
   });
 
@@ -2942,7 +2336,6 @@ describe('useResumableSSE', () => {
 
     expect(mockSSEInstances).toHaveLength(0);
     expect(mockErrorHandler).toHaveBeenCalledWith(expect.objectContaining({ submission }));
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     unmount();
   });
 
@@ -3036,19 +2429,6 @@ describe('useResumableSSE', () => {
       expect(mockInvalidateQueries).toHaveBeenCalledWith({
         queryKey: [QueryKeys.pinnedConversations],
       });
-      expect(mockSettleAppliedSteerParts).toHaveBeenCalledWith(CONV_ID, persisted);
-      expect(mockSetRunEnd).toHaveBeenCalledWith(
-        expect.objectContaining({
-          conversationId: CONV_ID,
-          outcome: 'completed',
-          ...(['status', 'submission', 'unique-placeholder'].includes(identitySource) && {
-            responseMessageId: 'persisted-response',
-          }),
-        }),
-      );
-      if (['ambiguous-placeholder', 'missing-response'].includes(identitySource)) {
-        expect(mockSetRunEnd.mock.calls.at(-1)?.[0]).not.toHaveProperty('responseMessageId');
-      }
       expect(mockSetSubmission).toHaveBeenCalledWith(null);
       expect(mockUpdateGenerationEpoch).toHaveBeenCalledWith(CONV_ID, null, 1000);
       unmount();
@@ -3085,7 +2465,6 @@ describe('useResumableSSE', () => {
 
     expect(mockFinalHandler).not.toHaveBeenCalled();
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(sse.close).not.toHaveBeenCalled();
     unmount();
   });
@@ -3123,70 +2502,6 @@ describe('useResumableSSE', () => {
 
     expect(mockFinalHandler).not.toHaveBeenCalled();
     expect(mockErrorHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'error' }),
-    );
-    expect(mockSetRunEnd).not.toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'completed' }),
-    );
-    expect(mockConvertLocalSteersToQueued).not.toHaveBeenCalled();
-    unmount();
-  });
-
-  it('disarms interrupt drain before publishing an abort persistence failure', async () => {
-    (request.post as jest.Mock).mockResolvedValue({
-      streamId: CONV_ID,
-      status: 'started',
-      generationCreatedAt: 1000,
-      generationProtocolVersion: 2,
-    });
-    mockFetchQuery.mockResolvedValueOnce([]);
-    mockFetchStreamStatus.mockResolvedValue({ active: false, generationProtocolVersion: 2 });
-    const submission = buildSubmission();
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-
-    await act(async () => {
-      getLastSSE()._emit('message', {
-        data: JSON.stringify({
-          final: true,
-          reconcile: true,
-          reconcileReason: 'abort_persistence_failed',
-          terminalStatus: 'aborted',
-          generationCreatedAt: 1000,
-          generationProtocolVersion: 2,
-          conversation: { conversationId: CONV_ID },
-        }),
-      });
-      await Promise.resolve();
-    });
-    await flushMicrotasks();
-
-    expect(mockSetDrainAfterAbort).toHaveBeenCalledWith(expect.any(Function));
-    const conversationBArm = {
-      conversationId: 'conv-b',
-      generationCreatedAt: 2000,
-    };
-    const newerSameConversationArm = {
-      conversationId: CONV_ID,
-      generationCreatedAt: 2000,
-    };
-    expect(applyLastDrainAfterAbortUpdate(conversationBArm)).toBe(conversationBArm);
-    expect(applyLastDrainAfterAbortUpdate(newerSameConversationArm)).toBe(newerSameConversationArm);
-    expect(
-      applyLastDrainAfterAbortUpdate({
-        conversationId: CONV_ID,
-        generationCreatedAt: 1000,
-      }),
-    ).toBe(false);
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'aborted' }),
-    );
-    expect(mockSetDrainAfterAbort.mock.invocationCallOrder[0]).toBeLessThan(
-      mockSetRunEnd.mock.invocationCallOrder[0],
-    );
     unmount();
   });
 
@@ -3230,378 +2545,9 @@ describe('useResumableSSE', () => {
       ['streamStatus', CONV_ID],
       expect.objectContaining({ createdAt: 2000, generationHandoff: true }),
     );
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     expect(mockFinalHandler).not.toHaveBeenCalled();
     expect(mockSetSubmission).toHaveBeenCalledWith(null);
     expect(mockUpdateGenerationEpoch).toHaveBeenCalledWith(CONV_ID, 2000, undefined, 2);
-    unmount();
-  });
-
-  it('renders a steer applied before the first run step on the live placeholder', async () => {
-    const requestFrame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
-    const userMessage = {
-      messageId: 'user-1',
-      conversationId: CONV_ID,
-      text: 'Hello',
-      isCreatedByUser: true,
-    } as TMessage;
-    const submission = buildSubmission({ userMessage });
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-    const sse = getLastSSE();
-
-    /** `created` carries only the user message; the pane renders the response
-     *  under `${userMessageId}_` until the first run step renames it. */
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({ created: true, message: { ...userMessage } }),
-      });
-    });
-    chatHelpers.getMessages.mockReturnValue([
-      userMessage,
-      { messageId: 'user-1_', conversationId: CONV_ID, isCreatedByUser: false, content: [] },
-    ] as TMessage[]);
-    chatHelpers.setMessages.mockClear();
-
-    /** An interrupt before the model has said a word: the steer is injected at
-     *  content index 0, stamped with the server's pre-allocated response id —
-     *  which no local row carries yet. */
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({
-          event: 'on_steer_applied',
-          data: {
-            steerId: 'server-1',
-            clientSteerId: 'client-1',
-            conversationId: CONV_ID,
-            responseMessageId: 'a1b2c3d4-preallocated',
-            index: 0,
-            part: {
-              type: ContentTypes.STEER,
-              [ContentTypes.STEER]: 'change of plan',
-              steerId: 'server-1',
-              clientSteerId: 'client-1',
-            },
-          },
-        }),
-      });
-    });
-
-    const committed = chatHelpers.setMessages.mock.calls
-      .map(([messages]) => messages as TMessage[])
-      .find((messages) => messages?.some((m) => m.messageId === 'user-1_'));
-    const placeholder = committed?.find((m) => m.messageId === 'user-1_');
-    expect(placeholder?.content?.[0]).toEqual(
-      expect.objectContaining({ type: ContentTypes.STEER, steerId: 'server-1' }),
-    );
-    /** Landed on the first pass — no frame retries burned waiting for a rename
-     *  that only the first run step can perform. */
-    expect(requestFrame).not.toHaveBeenCalled();
-    requestFrame.mockRestore();
-    unmount();
-  });
-
-  it('hands the step handler a submission whose placeholder carries the early steer', async () => {
-    /** A regenerate seeds the renamed response from `submission.initialResponse`,
-     *  not from the store tail, so the steer landed on the placeholder must also
-     *  reach the submission the first run step is handed. */
-    const requestFrame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
-    const userMessage = {
-      messageId: 'user-1',
-      conversationId: CONV_ID,
-      text: 'Hello',
-      isCreatedByUser: true,
-    } as TMessage;
-    const submission = buildSubmission({
-      userMessage,
-      isRegenerate: true,
-      initialResponse: {
-        messageId: 'user-1_',
-        parentMessageId: 'user-1',
-        conversationId: CONV_ID,
-        text: '',
-        isCreatedByUser: false,
-        sender: 'Assistant',
-      },
-    });
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-    const sse = getLastSSE();
-
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({ created: true, message: { ...userMessage } }),
-      });
-    });
-    chatHelpers.getMessages.mockReturnValue([
-      userMessage,
-      { messageId: 'user-1_', conversationId: CONV_ID, isCreatedByUser: false, content: [] },
-    ] as TMessage[]);
-
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({
-          event: 'on_steer_applied',
-          data: {
-            steerId: 'server-1',
-            clientSteerId: 'client-1',
-            conversationId: CONV_ID,
-            responseMessageId: 'a1b2c3d4-preallocated',
-            index: 0,
-            part: {
-              type: ContentTypes.STEER,
-              [ContentTypes.STEER]: 'change of plan',
-              steerId: 'server-1',
-              clientSteerId: 'client-1',
-            },
-          },
-        }),
-      });
-    });
-
-    mockStepHandler.mockClear();
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({
-          event: 'on_run_step',
-          data: {
-            id: 'step-1',
-            runId: 'a1b2c3d4-preallocated',
-            index: 1,
-            type: 'message_creation',
-            stepDetails: { type: 'message_creation', message_creation: { message_id: 'm-1' } },
-          },
-        }),
-      });
-    });
-
-    expect(mockStepHandler).toHaveBeenCalled();
-    const calls = mockStepHandler.mock.calls;
-    const handed = calls[calls.length - 1][1] as TSubmission;
-    expect(handed.initialResponse?.messageId).toBe('user-1_');
-    expect(handed.initialResponse?.content?.[0]).toEqual(
-      expect.objectContaining({ type: ContentTypes.STEER, steerId: 'server-1' }),
-    );
-    requestFrame.mockRestore();
-    unmount();
-  });
-
-  it('shifts an early steer past the retained prefix of an edited resubmission', async () => {
-    /** The server indexes only the NEW content of an edited resubmission and
-     *  the steer claims that same server-local space, so it lands after the
-     *  kept prefix — and the seed handed to the first run step carries it. */
-    const requestFrame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
-    const userMessage = {
-      messageId: 'user-1',
-      conversationId: CONV_ID,
-      text: 'Hello',
-      isCreatedByUser: true,
-    } as TMessage;
-    const keptPrefix = [
-      { type: ContentTypes.TEXT, text: 'kept one' },
-      { type: ContentTypes.TEXT, text: 'kept two' },
-    ];
-    const submission = buildSubmission({
-      userMessage,
-      editedContent: { index: 1, type: ContentTypes.TEXT, text: 'kept two' },
-      editPrefixLength: keptPrefix.length,
-      initialResponse: {
-        messageId: 'user-1_',
-        parentMessageId: 'user-1',
-        conversationId: CONV_ID,
-        text: '',
-        isCreatedByUser: false,
-        sender: 'Assistant',
-        content: keptPrefix,
-      },
-    });
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-    const sse = getLastSSE();
-
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({ created: true, message: { ...userMessage } }),
-      });
-    });
-    chatHelpers.getMessages.mockReturnValue([
-      userMessage,
-      {
-        messageId: 'user-1_',
-        conversationId: CONV_ID,
-        isCreatedByUser: false,
-        content: keptPrefix,
-      },
-    ] as TMessage[]);
-    chatHelpers.setMessages.mockClear();
-
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({
-          event: 'on_steer_applied',
-          data: {
-            steerId: 'server-1',
-            clientSteerId: 'client-1',
-            conversationId: CONV_ID,
-            responseMessageId: 'a1b2c3d4-preallocated',
-            index: 0,
-            part: {
-              type: ContentTypes.STEER,
-              [ContentTypes.STEER]: 'change of plan',
-              steerId: 'server-1',
-              clientSteerId: 'client-1',
-            },
-          },
-        }),
-      });
-    });
-
-    const committed = chatHelpers.setMessages.mock.calls
-      .map(([messages]) => messages as TMessage[])
-      .find((messages) => messages?.some((m) => m.messageId === 'user-1_'));
-    const placeholder = committed?.find((m) => m.messageId === 'user-1_');
-    expect(placeholder?.content?.[0]).toEqual(expect.objectContaining({ text: 'kept one' }));
-    expect(placeholder?.content?.[1]).toEqual(expect.objectContaining({ text: 'kept two' }));
-    expect(placeholder?.content?.[2]).toEqual(
-      expect.objectContaining({ type: ContentTypes.STEER, steerId: 'server-1' }),
-    );
-
-    mockStepHandler.mockClear();
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({
-          event: 'on_run_step',
-          data: {
-            id: 'step-1',
-            runId: 'a1b2c3d4-preallocated',
-            index: 1,
-            type: 'message_creation',
-            stepDetails: { type: 'message_creation', message_creation: { message_id: 'm-1' } },
-          },
-        }),
-      });
-    });
-    const calls = mockStepHandler.mock.calls;
-    const handed = calls[calls.length - 1][1] as TSubmission;
-    expect(handed.initialResponse?.content?.[2]).toEqual(
-      expect.objectContaining({ type: ContentTypes.STEER, steerId: 'server-1' }),
-    );
-    requestFrame.mockRestore();
-    unmount();
-  });
-
-  it('settles every applied steer immediately and cancels all render retries at terminal', async () => {
-    let nextFrameId = 0;
-    const requestFrame = jest
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation(() => ++nextFrameId);
-    const cancelFrame = jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-    const submission = buildSubmission();
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-    const sse = getLastSSE();
-
-    for (const [steerId, clientSteerId] of [
-      ['server-1', 'client-1'],
-      ['server-2', 'client-2'],
-    ]) {
-      await act(async () => {
-        sse._emit('message', {
-          data: JSON.stringify({
-            event: 'on_steer_applied',
-            data: {
-              steerId,
-              clientSteerId,
-              conversationId: CONV_ID,
-              index: 0,
-              part: {
-                type: ContentTypes.STEER,
-                [ContentTypes.STEER]: steerId,
-                steerId,
-                clientSteerId,
-              },
-            },
-          }),
-        });
-      });
-    }
-
-    // 4th arg: the applied part's quotes (absent here) — see the pre-quotes
-    // server restage in resolveSteerChip.
-    expect(mockResolveSteerChip).toHaveBeenNthCalledWith(
-      1,
-      CONV_ID,
-      'server-1',
-      'client-1',
-      undefined,
-    );
-    expect(mockResolveSteerChip).toHaveBeenNthCalledWith(
-      2,
-      CONV_ID,
-      'server-2',
-      'client-2',
-      undefined,
-    );
-    expect(requestFrame).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      sse._emit('message', {
-        data: JSON.stringify({
-          final: true,
-          conversation: { conversationId: CONV_ID },
-          requestMessage: { messageId: 'msg-1', conversationId: CONV_ID },
-          responseMessage: { messageId: 'resp-1', conversationId: CONV_ID },
-        }),
-      });
-    });
-
-    expect(cancelFrame).toHaveBeenCalledTimes(2);
-    expect(cancelFrame).toHaveBeenNthCalledWith(1, 1);
-    expect(cancelFrame).toHaveBeenNthCalledWith(2, 2);
-    unmount();
-    requestFrame.mockRestore();
-    cancelFrame.mockRestore();
-  });
-
-  it('does not publish a completed run when the ordinary final cannot be applied', async () => {
-    mockFinalHandler.mockImplementationOnce(() => {
-      throw new Error('final application failed');
-    });
-    const submission = buildSubmission();
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-
-    await act(async () => {
-      getLastSSE()._emit('message', {
-        data: JSON.stringify({
-          final: true,
-          conversation: { conversationId: CONV_ID },
-          requestMessage: { messageId: 'msg-1', conversationId: CONV_ID },
-          responseMessage: {
-            messageId: 'resp-1',
-            conversationId: CONV_ID,
-            unfinished: false,
-          },
-        }),
-      });
-    });
-
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'error' }),
-    );
-    expect(mockSetRunEnd).not.toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'completed' }),
-    );
     unmount();
   });
 
@@ -3632,9 +2578,6 @@ describe('useResumableSSE', () => {
       expect.objectContaining(submission),
     );
     expect(mockFetchQuery).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'completed' }),
-    );
     unmount();
   });
 
@@ -3718,48 +2661,6 @@ describe('useResumableSSE', () => {
     unmount();
   });
 
-  it.each(['RECOVERY_PAYLOAD_MISMATCH', 'INVALID_RECOVERY_REQUEST'])(
-    'holds a rejected recovery (%s) without changing its words or binding',
-    async (code) => {
-      (request.post as jest.Mock).mockRejectedValueOnce({
-        response: { status: 409, data: { code } },
-      });
-      const item = {
-        id: 'leftover',
-        text: 'original words',
-        createdAt: 1,
-        recoverySteerId: 'source',
-        recoveryClientSteerId: 'client-source',
-        clientRequestId: 'attempt',
-        quotes: ['original excerpt'],
-        files: [{ file_id: 'original-file' }],
-      };
-      const submission = buildSubmission({
-        recoverySteerId: 'source',
-        clientRequestId: 'attempt',
-        queuedMessageOrigin: { item, beforeIds: [], afterIds: [] },
-      });
-      const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-      await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-      expect(getDefaultStore().get(recoveryDispositionsFamily(CONV_ID))).toEqual({
-        source: 'blocked',
-      });
-      expect(queuedIn(CONV_ID)).toEqual([item]);
-      expect(mockConvertSteersToQueued).not.toHaveBeenCalled();
-      expect(request.post).toHaveBeenCalledTimes(1);
-      unmount();
-    },
-  );
-
-  it('does not permanently hold a rate-limited recovery', async () => {
-    (request.post as jest.Mock).mockRejectedValueOnce({ response: { status: 429 } });
-    const submission = buildSubmission({ recoverySteerId: 'source', clientRequestId: 'attempt' });
-    const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-    expect(getDefaultStore().get(recoveryDispositionsFamily(CONV_ID))).toEqual({});
-    unmount();
-  });
-
   it('refetches the terms status when a send is refused for unaccepted terms', async () => {
     (request.post as jest.Mock).mockRejectedValueOnce({
       response: { status: 403, data: { code: 'terms_not_accepted' } },
@@ -3768,197 +2669,6 @@ describe('useResumableSSE', () => {
     await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
     expect(mockInvalidateQueries).toHaveBeenCalledWith([QueryKeys.userTerms]);
     expect(mockInvalidateQueries).toHaveBeenCalledWith([QueryKeys.startupConfig]);
-    unmount();
-  });
-
-  it('does not dispatch a recovery cancelled between dequeuing and startup', async () => {
-    getDefaultStore().set(recoveryDispositionsFamily(CONV_ID), { source: 'cancelled' });
-    const submission = buildSubmission({ recoverySteerId: 'source', clientRequestId: 'attempt' });
-    const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-    expect(request.post).not.toHaveBeenCalled();
-    expect(mockSSEInstances).toHaveLength(0);
-    unmount();
-  });
-
-  it('restores an exact queued row after a definitive pre-create rejection', async () => {
-    (request.post as jest.Mock).mockRejectedValueOnce({
-      response: { status: 429, data: { message: 'too many requests' } },
-    });
-    const queuedMessageOrigin = {
-      item: { id: 'queued-1', text: 'try later', createdAt: 1 },
-      beforeIds: [],
-      afterIds: ['queued-2'],
-    };
-    const submission = buildSubmission({ queuedMessageOrigin });
-    const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-
-    expect(queuedIn(CONV_ID)).toEqual([queuedMessageOrigin.item]);
-    expect(mockSSEInstances).toHaveLength(0);
-    unmount();
-  });
-
-  it('restores queued C and hands off to B when B wins the predecessor status window', async () => {
-    (request.post as jest.Mock).mockRejectedValueOnce({
-      response: {
-        status: 409,
-        data: {
-          status: 'predecessor_mismatch',
-          code: 'GENERATION_PREDECESSOR_MISMATCH',
-          streamId: CONV_ID,
-          conversationId: CONV_ID,
-          generationCreatedAt: 2000,
-          active: true,
-        },
-      },
-    });
-    // The atomic admission response can beat status publication. Its active
-    // replacement identity must still win over retrying C against stale A.
-    mockFetchStreamStatus.mockRejectedValueOnce(new Error('status publication lag'));
-    const queuedMessageOrigin = {
-      item: {
-        id: 'queued-c',
-        text: 'send C after B',
-        createdAt: 3,
-        expectedPredecessorCreatedAt: 1000,
-      },
-      beforeIds: [],
-      afterIds: ['queued-d'],
-    };
-    const submission = buildSubmission({
-      expectedPredecessorCreatedAt: 1000,
-      queuedMessageOrigin,
-    });
-    const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-
-    expect(request.post).toHaveBeenCalledTimes(1);
-    expect(queuedIn(CONV_ID)).toEqual([
-      { ...queuedMessageOrigin.item, expectedPredecessorCreatedAt: 2000 },
-    ]);
-    expect(mockSSEInstances).toHaveLength(0);
-    expect(mockSetQueryData).toHaveBeenCalledWith(
-      ['streamStatus', CONV_ID],
-      expect.objectContaining({
-        active: true,
-        streamId: CONV_ID,
-        createdAt: 2000,
-        generationProtocolVersion: 2,
-        generationHandoff: true,
-      }),
-    );
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QueryKeys.messages, CONV_ID],
-      refetchType: 'all',
-    });
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QueryKeys.allConversations],
-    });
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QueryKeys.pinnedConversations],
-    });
-    expect(mockErrorHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
-    expect(mockSetIsSubmitting).not.toHaveBeenCalledWith(false);
-    unmount();
-  });
-
-  it('keeps the rejected row queued when predecessor mismatch finds no active replacement', async () => {
-    (request.post as jest.Mock).mockRejectedValueOnce({
-      response: {
-        status: 409,
-        data: {
-          status: 'predecessor_mismatch',
-          code: 'GENERATION_PREDECESSOR_MISMATCH',
-          streamId: CONV_ID,
-          conversationId: CONV_ID,
-          generationCreatedAt: 2000,
-          active: false,
-        },
-      },
-    });
-    mockFetchStreamStatus.mockResolvedValueOnce({
-      active: false,
-      generationProtocolVersion: 2,
-      createdAt: 2000,
-    });
-    const queuedMessageOrigin = {
-      item: {
-        id: 'queued-c',
-        text: 'keep C queued',
-        createdAt: 3,
-        expectedPredecessorCreatedAt: 1000,
-      },
-      beforeIds: [],
-      afterIds: [],
-    };
-    const submission = buildSubmission({
-      expectedPredecessorCreatedAt: 1000,
-      queuedMessageOrigin,
-    });
-    const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-
-    expect(request.post).toHaveBeenCalledTimes(1);
-    expect(queuedIn(CONV_ID)).toEqual([
-      { ...queuedMessageOrigin.item, expectedPredecessorCreatedAt: 2000 },
-    ]);
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QueryKeys.messages, CONV_ID],
-      refetchType: 'all',
-    });
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QueryKeys.allConversations],
-    });
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QueryKeys.pinnedConversations],
-    });
-    expect(mockErrorHandler).not.toHaveBeenCalled();
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
-    expect(mockSetIsSubmitting).toHaveBeenCalledWith(false);
-    expect(mockSSEInstances).toHaveLength(0);
-    expect(mockSetDrainAfterAbort).toHaveBeenCalledWith(expect.any(Function));
-    const replacementArm = {
-      conversationId: CONV_ID,
-      generationCreatedAt: 2000,
-    };
-    expect(applyLastDrainAfterAbortUpdate(replacementArm)).toBe(replacementArm);
-    expect(
-      applyLastDrainAfterAbortUpdate({
-        conversationId: CONV_ID,
-        generationCreatedAt: 1000,
-      }),
-    ).toBe(false);
-    unmount();
-  });
-
-  it('re-queues a released recovery source after an ambiguous start failure', async () => {
-    (request.post as jest.Mock).mockRejectedValueOnce({
-      response: { status: 500, data: { message: 'failed to start' } },
-    });
-    const released = { steerId: 'source-steer', text: 'recover again', createdAt: 1 };
-    mockFetchStreamStatus.mockResolvedValue({
-      active: false,
-      generationProtocolVersion: 2,
-      unrecoveredSteers: [released],
-    });
-    const submission = buildSubmission({
-      clientRequestId: 'attempt-uuid',
-      recoverySteerId: 'source-steer',
-    });
-    const { unmount } = renderHook(() => useResumableSSE(submission, buildChatHelpers()));
-
-    await waitFor(() => expect(mockSetSubmission).toHaveBeenCalledWith(null));
-
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith(CONV_ID, [released], {
-      generationProtocolVersion: 2,
-      allowPreviouslyConvertedIds: ['source-steer'],
-    });
-    expect(queuedIn(CONV_ID)).toEqual([]);
     unmount();
   });
 
@@ -5064,8 +3774,6 @@ describe('useResumableSSE', () => {
     await flushMicrotasks();
 
     expect(mockFetchStreamStatus).toHaveBeenCalledWith(CONV_ID);
-    expect(mockSeedSteerChips).toHaveBeenCalledWith(CONV_ID, pendingSteers, 1000, 1);
-    expect(mockSettleAppliedSteerParts).toHaveBeenCalledWith(CONV_ID, aggregatedContent);
     expect(mockSetIsSubmitting).toHaveBeenLastCalledWith(true);
     expect(mockSetShowStopButton).toHaveBeenLastCalledWith(true);
     expect(mockSetSubmission).not.toHaveBeenCalledWith(null);
@@ -5124,54 +3832,9 @@ describe('useResumableSSE', () => {
       ['streamStatus', CONV_ID],
       expect.objectContaining({ createdAt: 2000, generationHandoff: true }),
     );
-    expect(mockSeedSteerChips).toHaveBeenCalledWith(CONV_ID, pendingSteers, 2000, 2);
     expect(mockSetSubmission).toHaveBeenCalledWith(null);
-    expect(mockSetRunEnd).not.toHaveBeenCalled();
     await advanceRetryTimer(30_000);
     expect(mockSSEInstances).toHaveLength(countAtCeiling);
-    unmount();
-  });
-
-  it('does not complete a terminal retry-ceiling status when persisted messages cannot be fetched', async () => {
-    jest.useFakeTimers();
-    mockFetchStreamStatus.mockResolvedValue({
-      active: false,
-      status: 'complete',
-      streamId: CONV_ID,
-      createdAt: 1000,
-      resumeState: { pendingSteers: [], aggregatedContent: [] },
-    });
-    mockFetchQuery.mockRejectedValueOnce(new Error('message refetch failed'));
-    const submission = {
-      ...buildSubmission(),
-      resumeStreamId: CONV_ID,
-      resumeGenerationCreatedAt: 1000,
-    } as TSubmission & { resumeStreamId: string; resumeGenerationCreatedAt: number };
-    const chatHelpers = buildChatHelpers();
-
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-
-    for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000]) {
-      await act(async () => {
-        getLastSSE()._emit('error');
-        await Promise.resolve();
-      });
-      await advanceRetryTimer(delay);
-    }
-    await act(async () => {
-      getLastSSE()._emit('error');
-      await Promise.resolve();
-    });
-    await flushMicrotasks();
-
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'error' }),
-    );
-    expect(mockSetRunEnd).not.toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: 'completed' }),
-    );
-    expect(mockConvertLocalSteersToQueued).not.toHaveBeenCalled();
     unmount();
   });
 
@@ -5499,7 +4162,6 @@ describe('useResumableSSE', () => {
       queryKey: [QueryKeys.messages, CONV_ID],
       queryFn: expect.any(Function),
     });
-    expect(mockSettleAppliedSteerParts).toHaveBeenCalledWith(CONV_ID, persisted);
     unmount();
   });
 
@@ -5640,50 +4302,6 @@ describe('useResumableSSE', () => {
     });
 
     expect(mockErrorHandler).toHaveBeenCalledTimes(1);
-    unmount();
-  });
-
-  it('re-queues the exact recovery source released by a post-start terminal error', async () => {
-    const released = { steerId: 'failed-source', text: 'retry these words', createdAt: 1 };
-    (request.post as jest.Mock).mockResolvedValue({
-      streamId: 'stream-123',
-      generationCreatedAt: 1000,
-      generationProtocolVersion: 2,
-    });
-    mockFetchStreamStatus.mockResolvedValue({
-      active: false,
-      generationProtocolVersion: 2,
-      unrecoveredSteers: [
-        released,
-        { steerId: 'unrelated-source', text: 'leave deduped', createdAt: 2 },
-      ],
-    });
-    const submission = buildSubmission({
-      clientRequestId: 'steer-recovery:failed-source',
-    });
-    const chatHelpers = buildChatHelpers();
-    const { unmount } = renderHook(() => useResumableSSE(submission, chatHelpers));
-    await flushMicrotasks();
-
-    await act(async () => {
-      getLastSSE()._emit('error', {
-        data: JSON.stringify({
-          error: 'initialization failed',
-          generationProtocolVersion: 2,
-        }),
-      });
-      await Promise.resolve();
-    });
-    await flushMicrotasks();
-
-    expect(mockFetchStreamStatus).toHaveBeenCalledWith(CONV_ID);
-    expect(mockConvertSteersToQueued).toHaveBeenCalledWith(CONV_ID, [released], {
-      generationProtocolVersion: 2,
-      allowPreviouslyConvertedIds: ['failed-source'],
-    });
-    expect(mockSetRunEnd).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONV_ID, outcome: 'error' }),
-    );
     unmount();
   });
 
@@ -6024,106 +4642,3 @@ describe('useResumableSSE - sync response identity', () => {
  * CONTINUES server-side: a server-ACK'd `pending` chip must be left alone
  * there, not swept into the queue as a duplicate of the server's own injection.
  */
-describe('selectLocalSteersForQueue', () => {
-  const chip = (over: Partial<PendingSteer> = {}): PendingSteer => ({
-    steerId: 's1',
-    text: 'default text',
-    status: 'pending',
-    createdAt: 1,
-    ...over,
-  });
-
-  it('final/error-path selection (default statuses) includes pending and failed chips, excluding sending', () => {
-    const chips = [
-      chip({ steerId: 'p1', status: 'pending' }),
-      chip({ steerId: 'f1', status: 'failed' }),
-      chip({ steerId: 'sending-1', status: 'sending' }),
-    ];
-    expect(selectLocalSteersForQueue(chips).map((steer) => steer.steerId)).toEqual(['p1', 'f1']);
-  });
-
-  it('abort-path selection (statuses: ["failed"]) sweeps only failed chips, leaving pending alone', () => {
-    // The abort listener fires on navigation away while the run CONTINUES
-    // server-side: a `pending` chip already has a server id and will be
-    // injected by the server regardless, so sweeping it here too would make
-    // `useQueueDrain` resend the same words as a duplicate turn at run end.
-    const chips = [
-      chip({ steerId: 'p1', status: 'pending' }),
-      chip({ steerId: 'f1', status: 'failed' }),
-      chip({ steerId: 'sending-1', status: 'sending' }),
-    ];
-    expect(selectLocalSteersForQueue(chips, ['failed']).map((steer) => steer.steerId)).toEqual([
-      'f1',
-    ]);
-  });
-
-  it('converts a failed local chip present at a run-end path into a queueable item', () => {
-    // The leak finding 3 was about: a `failed` chip carries a local-* id the
-    // server never reports, so `data.pendingSteers`/the abort response can
-    // never carry it: this selection is the ONLY place left that can catch
-    // it before the `final`/`abort` paths hand off to `useSteerConvert`.
-    const failed = chip({ steerId: 'local-failed', status: 'failed', text: 'redo this' });
-    expect(selectLocalSteersForQueue([failed])).toEqual([
-      expect.objectContaining({ steerId: 'local-failed', text: 'redo this', createdAt: 1 }),
-    ]);
-  });
-
-  it('does not sweep a sending chip: its own POST callback owns it', () => {
-    // Converting it here too would race that callback: a late ACK's re-add
-    // in `resolveAcknowledgedSteer` could then double-queue the same words.
-    const sending = chip({ steerId: 'in-flight', status: 'sending' });
-    expect(selectLocalSteersForQueue([sending])).toEqual([]);
-  });
-
-  it('preserves uncertain deliveries for explicit same-id recovery', () => {
-    const legacy = chip({
-      steerId: 'legacy-uncertain',
-      status: 'failed',
-      deliveryUncertain: true,
-      generationProtocolVersion: 1,
-    });
-    const modern = chip({
-      steerId: 'modern-uncertain',
-      status: 'failed',
-      deliveryUncertain: true,
-      generationProtocolVersion: 2,
-    });
-
-    expect(selectLocalSteersForQueue([legacy, modern])).toEqual([]);
-    expect(selectLocalSteersForQueue([legacy], ABORT_SWEEP_STATUSES)).toEqual([]);
-  });
-
-  it('carries files only when present', () => {
-    const withFiles = chip({
-      steerId: 'p2',
-      files: [{ file_id: 'f1', filename: 'a.png' }],
-    });
-    const withoutFiles = chip({ steerId: 'p3' });
-    const [withResult, withoutResult] = selectLocalSteersForQueue([withFiles, withoutFiles]);
-    expect(withResult.files).toEqual(withFiles.files);
-    expect(withoutResult.files).toBeUndefined();
-  });
-
-  describe('the abort sweep', () => {
-    /* The abort path is the one terminal where the run may still be live on the
-       server, so a chip it has already ACK'd must be left for it to inject. */
-    it('sweeps only what never reached the server', () => {
-      expect([...ABORT_SWEEP_STATUSES]).toEqual(['failed']);
-    });
-
-    it("leaves an ACK'd chip alone where the default sweep would take it", () => {
-      const chips = [
-        chip({ steerId: 'acked', status: 'pending' }),
-        chip({ steerId: 'never-sent', status: 'failed' }),
-      ];
-      expect(selectLocalSteersForQueue(chips, ABORT_SWEEP_STATUSES).map((s) => s.steerId)).toEqual([
-        'never-sent',
-      ]);
-      /* Where the run has genuinely ended, both are swept. */
-      expect(selectLocalSteersForQueue(chips).map((s) => s.steerId)).toEqual([
-        'acked',
-        'never-sent',
-      ]);
-    });
-  });
-});

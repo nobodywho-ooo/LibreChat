@@ -3,7 +3,6 @@ import type {
   Agents,
   TMessage,
   EventSubmission,
-  TSteerAppliedEvent,
   TActivityLabelEvent,
   TReasoningLabelEvent,
 } from 'librechat-data-provider';
@@ -30,8 +29,8 @@ type PhaseLabelPart = TActivityLabelEvent['part'] & {
 };
 
 /**
- * Places what the stream reports beside its deltas (pending actions, injected steers, activity
- * and reasoning labels, OAuth prompts) onto the in-flight response, retrying on later frames
+ * Places what the stream reports beside its deltas (pending actions, activity and reasoning
+ * labels, OAuth prompts) onto the in-flight response, retrying on later frames
  * while the response placeholder has not rendered yet.
  */
 export class ResponsePatcher {
@@ -192,7 +191,7 @@ export class ResponsePatcher {
 
   /**
    * Edit-and-resubmit keeps the retained prefix on the client while the server indexes only
-   * the NEW content, so every server-claimed index (run steps, labels and steers) shifts past
+   * the NEW content, so every server-claimed index (run steps and labels) shifts past
    * it or lands inside the prefix and overwrites kept content. The captured length is used
    * over the live array because a resume sync replaces `initialResponse.content` with the
    * server's completion-local snapshot.
@@ -213,82 +212,11 @@ export class ResponsePatcher {
   }
 
   /**
-   * Places an injected steer part on the in-flight response message and resolves its pending
-   * chip. Same bounded next-frame retry as pending actions for the inject-before-render race
-   * (the assistant placeholder can land a few frames after the created event under load).
-   */
-  applySteer(event: TSteerAppliedEvent, attempt = 0, liveSteerIds: string[] = []): void {
-    const { sub, host } = this;
-    const { run } = sub;
-    if (!sub.isCurrent()) {
-      return;
-    }
-    const chipConvoId = event.conversationId ?? sub.conversationId();
-    /** The server's applied event settles ownership immediately. Rendering
-     *  the inline part can wait for the target to mount, but leaving
-     *  the chip pending during that wait lets an intervening error/final
-     *  convert already-applied words into a duplicate queued message. */
-    const firstApplicationIds =
-      attempt === 0
-        ? (host.steers.resolve(
-            chipConvoId,
-            event.steerId,
-            event.clientSteerId,
-            event.part?.quotes,
-          ) ?? [])
-        : liveSteerIds;
-    const retryNextFrame = () => {
-      if (attempt < PENDING_ACTION_MAX_RETRY_FRAMES) {
-        const frameId = run.scheduler.requestFrame(() => {
-          run.steerRetryFrames.delete(frameId);
-          if (sub.isCurrent()) {
-            this.applySteer(event, attempt + 1, firstApplicationIds);
-          }
-        });
-        run.steerRetryFrames.add(frameId);
-      }
-    };
-    /** Same boundary as pending actions: land queued deltas before the
-     * steer part is placed and synced. */
-    host.events.flushPendingDeltas();
-    const messages = host.messages.get() ?? [];
-    const index = host.parts.findSteerTarget(messages, event, this.livePlaceholderIds());
-    if (index < 0) {
-      retryNextFrame();
-      return;
-    }
-    const prefixLength = this.editPrefixLength();
-    const updated = host.parts.applySteer(
-      messages[index],
-      typeof event.index === 'number' && prefixLength > 0
-        ? { ...event, index: event.index + prefixLength }
-        : event,
-    );
-    if (updated !== messages[index]) {
-      /** Stamped only when the inline part is actually committed, in the
-       *  same batch, so its first render sees the flag and plays the
-       *  one-shot draw-in (`SteerPart` consumes the id on mount). A
-       *  replayed event is referentially stable here and an abandoned
-       *  placement never reaches this branch, so neither can strand a
-       *  stale id that would animate a historical part on a later visit.
-       *  Only the id the part RENDERS with (`part.steerId`) is stamped:
-       *  the part consumes exactly that id, so a client alias would sit
-       *  in the set forever as dead weight. */
-      const renderedSteerId = event.part?.steerId ?? event.steerId;
-      if (firstApplicationIds.includes(renderedSteerId)) {
-        host.steers.markLiveApplied(renderedSteerId);
-      }
-      this.commit(messages, index, updated);
-      this.syncSubmissionPlaceholder(updated);
-    }
-  }
-
-  /**
    * Places an activity-label part at its claimed content index on the in-flight response
    * message. Fires twice per block (the empty reservation at batch end, the generated label on
    * resolve); the applier is referentially stable on duplicate replays and refuses to
-   * overwrite filled text with a stale placeholder. Same bounded next-frame retry as steers
-   * for the inject-before-render race.
+   * overwrite filled text with a stale placeholder. Same bounded next-frame retry as pending
+   * actions for the inject-before-render race.
    */
   applyActivityLabel(event: TActivityLabelEvent, attempt = 0): void {
     const { sub, host } = this;
@@ -307,7 +235,7 @@ export class ResponsePatcher {
         run.activityLabelRetryFrames.add(frameId);
       }
     };
-    /** Same boundary as pending actions and steers: land queued deltas
+    /** Same boundary as pending actions: land queued deltas
      * before the label part is placed and synced, or the later flush
      * would clobber it (and `syncStepMessage` would sync a pre-delta
      * copy back into the step handler's authoritative map). */

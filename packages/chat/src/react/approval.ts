@@ -2,7 +2,7 @@ import { atomFamily } from 'jotai/utils';
 import { atom, useAtomValue } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
-import type { Family } from './steer/family';
+import type { Family } from './family';
 
 /**
  * The server-owned pending action for one conversation.

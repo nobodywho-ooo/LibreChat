@@ -176,9 +176,7 @@ const host: MessagePartsHost = {
   useToast: () => () => undefined,
   useSandboxStarting: () => false,
   useToolArtifactClaim: () => [null, () => undefined],
-  useSteerEscalating: () => false,
   usePaneConversationId: () => null,
-  useLiveAppliedSteer: () => [false, () => undefined],
 };
 
 const messagesHost: MessagesHost = {

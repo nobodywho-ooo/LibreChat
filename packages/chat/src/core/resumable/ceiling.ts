@@ -1,4 +1,3 @@
-import type { TMessage } from 'librechat-data-provider';
 import type { StreamStatusResponse } from './host';
 import type { TerminalContext } from './terminal';
 import {
@@ -8,8 +7,6 @@ import {
   clearAttachedGenerationCreatedAt,
 } from './terminal';
 import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
-import { completedResponseMessageId } from './messages';
-import { getRecoverySteerId } from './start';
 
 /**
  * The connection failed past the last retry. The transport gave up, not necessarily the
@@ -68,10 +65,10 @@ export async function settleAfterRetryCeiling(ctx: TerminalContext): Promise<voi
 
   if (status?.active === true) {
     // The transport gave up, not the generation. Keep the active-job
-    // marker and accepted chips intact, then release this stale
+    // marker intact, then release this stale
     // submission so useResumeOnLoad can establish a fresh attachment.
     host.cache.setStreamStatus(recoveryConvoId, status);
-    restoreLiveStatus(ctx, recoveryConvoId, status, status.createdAt, generationProtocolVersion);
+    restoreLiveStatus(ctx, status);
     host.pane.setIsSubmitting(true);
     host.pane.setShowStopButton(generationCreatedAt != null);
     run.reconnectAttempt = 0;
@@ -91,21 +88,15 @@ export async function settleAfterRetryCeiling(ctx: TerminalContext): Promise<voi
     return;
   }
 
-  // The status endpoint proved the job terminal. Reconcile persisted
-  // content before recovering leftovers, just like the 404 path.
-  run.cancelSteerRetryFrames();
-  let persistedMessages: TMessage[] | undefined;
+  // The status endpoint proved the job terminal: reconcile persisted content.
   try {
     await host.cache.invalidateMessages(recoveryConvoId, 'none');
     if (!sub.isCurrent()) {
       return;
     }
-    const fetched = await host.cache.fetchMessages(recoveryConvoId);
+    await host.cache.fetchMessages(recoveryConvoId);
     if (!sub.isCurrent()) {
       return;
-    }
-    if (Array.isArray(fetched)) {
-      persistedMessages = fetched;
     }
   } catch (error) {
     if (!sub.isCurrent()) {
@@ -114,39 +105,6 @@ export async function settleAfterRetryCeiling(ctx: TerminalContext): Promise<voi
     host.logger.warn('ResumableSSE', 'Could not reconcile terminal messages after disconnect', {
       conversationId: recoveryConvoId,
       error,
-    });
-  }
-
-  const authoritativeValues = [
-    ...(persistedMessages ?? []),
-    ...(status.resumeState?.aggregatedContent ?? status.aggregatedContent ?? []),
-  ];
-  const confirmedV2Terminal =
-    generationProtocolVersion === GENERATION_PROTOCOL_VERSION &&
-    supportsGenerationProtocolV2(status);
-  const reconciledIds = new Set(host.steers.appliedIds(authoritativeValues));
-  host.steers.settleApplied(recoveryConvoId, authoritativeValues);
-  const canRecoverTerminalSteers = generationProtocolVersion === 1 || confirmedV2Terminal;
-  const unrecovered = canRecoverTerminalSteers ? (status.unrecoveredSteers ?? []) : [];
-  if (unrecovered.length > 0) {
-    const recoverySteerId = getRecoverySteerId(sub.submission);
-    host.steers.convertToQueued(recoveryConvoId, unrecovered, {
-      generationProtocolVersion,
-      ...(recoverySteerId != null && {
-        allowPreviouslyConvertedIds: [recoverySteerId],
-      }),
-    });
-    for (const steer of unrecovered) {
-      reconciledIds.add(steer.steerId);
-      if (steer.clientSteerId) {
-        reconciledIds.add(steer.clientSteerId);
-      }
-    }
-  }
-  if (persistedMessages && (generationProtocolVersion === 1 || confirmedV2Terminal)) {
-    host.steers.convertLocalToQueued(recoveryConvoId, {
-      excludeSteerIds: reconciledIds,
-      generationProtocolVersion,
     });
   }
 
@@ -160,29 +118,6 @@ export async function settleAfterRetryCeiling(ctx: TerminalContext): Promise<voi
   sub.retired = true;
   host.pane.setIsSubmitting(false);
   host.pane.setShowStopButton(false);
-  let recoveryOutcome: 'completed' | 'aborted' | 'error' = 'error';
-  if (status.status === 'complete' && persistedMessages != null) {
-    recoveryOutcome = 'completed';
-  } else if (status.status === 'aborted') {
-    recoveryOutcome = 'aborted';
-  }
-  const recoveredResponseMessageId =
-    recoveryOutcome === 'completed'
-      ? completedResponseMessageId(
-          persistedMessages,
-          sub.userMessage?.messageId,
-          status?.resumeState?.responseMessageId ?? sub.submission.initialResponse?.messageId,
-        )
-      : undefined;
-  host.pane.publishRunEnd({
-    conversationId: recoveryConvoId,
-    outcome: recoveryOutcome,
-    endedAt: run.scheduler.now(),
-    generationCreatedAt: status.createdAt ?? generationCreatedAt,
-    ...(recoveredResponseMessageId != null && {
-      responseMessageId: recoveredResponseMessageId,
-    }),
-  });
   host.pane.setSubmission(null);
   host.pane.setStreamId(null);
   run.releaseStream(currentStreamId);

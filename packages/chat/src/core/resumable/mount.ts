@@ -4,7 +4,7 @@ import type { ResumableHost, MountContext } from './host';
 import type { StartGenerationResult } from './start';
 import type { ResumeSubmission } from './resume';
 import type { ResumableRun } from './run';
-import { resolvePredecessorMismatch, handoffStartToReplacement } from './outcomes';
+import { handoffStartToReplacement } from './outcomes';
 import { isInitialNewConversation } from './messages';
 import { attachResumableStream } from './attach';
 import { startGeneration } from './launch';
@@ -73,23 +73,8 @@ async function settleStartResult(
   mount: MountContext,
   startResult: StartGenerationResult,
 ): Promise<void> {
-  let replacementStart = startResult.status === 'replaced' ? startResult : null;
-  let knownReplacementStatus = null;
-
-  if (startResult.status === 'predecessor_mismatch') {
-    const resolved = await resolvePredecessorMismatch(mount, startResult);
-    if (resolved == null) {
-      return;
-    }
-    ({ replacementStart, knownReplacementStatus } = resolved);
-  }
-
-  if (replacementStart != null) {
-    await handoffStartToReplacement(mount, replacementStart, knownReplacementStatus);
-    return;
-  }
-  if (startResult.status === 'predecessor_mismatch') {
-    // Every mismatch path above either hands off or reconciles.
+  if (startResult.status === 'replaced') {
+    await handoffStartToReplacement(mount, startResult);
     return;
   }
   if (startResult.status === 'settled') {
@@ -118,7 +103,7 @@ async function initStream(
   host.pane.setIsSubmitting(true);
   /** Starting a new generation is the one interval where `isSubmitting`
    *  is true but no generation epoch exists yet. Clear any prior epoch and
-   *  withhold live Stop/steer controls; the composer can still queue input.
+   *  withhold the live Stop control.
    *  The attach exposes controls once the POST/resume installs the
    *  server-provided epoch. */
   const submissionConversationId = submission.conversation?.conversationId ?? Constants.NEW_CONVO;
@@ -160,38 +145,6 @@ async function initStream(
 }
 
 /**
- * The pane is moving off a run that is still generating (another chat, a new chat, or an
- * unmount): the server keeps going with no subscriber and deletes the job when done, so no
- * terminal event will reach the queue drain. Remember the run; on return its end is read from
- * history. Only a run whose identity the server confirmed (its epoch, and the user message
- * `created` or a resume's sync named) is remembered, and not a regeneration, a run that
- * already published its end, or one the user stopped.
- */
-function rememberDetachedRun(run: ResumableRun, host: ResumableHost): void {
-  const closing = run.submission;
-  const closingConvoId = closing?.conversation?.conversationId;
-  const closingUserMessageId = closing?.userMessage?.messageId;
-  const generationCreatedAt = run.subscribedEpoch;
-  if (
-    run.stream != null &&
-    run.identityConfirmed &&
-    !run.runEndPublished &&
-    closing?.isRegenerate !== true &&
-    closingConvoId != null &&
-    closingConvoId !== Constants.NEW_CONVO &&
-    closingUserMessageId != null &&
-    generationCreatedAt != null &&
-    !host.queue.isStopped(closingConvoId, generationCreatedAt)
-  ) {
-    host.queue.rememberDetachedRun(closingConvoId, {
-      userMessageId: closingUserMessageId,
-      responseMessageId: closing?.initialResponse?.messageId,
-      generationCreatedAt,
-    });
-  }
-}
-
-/**
  * Serves `submission` in the pane: starts its generation (or resumes the one it names) and
  * attaches to the stream. Returns the cleanup that closes the connection without aborting the
  * generation server-side and resets the pane's controls.
@@ -211,21 +164,6 @@ export function mountSubmission(
   });
 
   run.submission = submission;
-  run.runEndPublished = false;
-  run.identityConfirmed = false;
-  run.subscribedEpoch = null;
-  if (submission.conversation?.conversationId != null) {
-    /** A different run starting here owns the conversation's end from now on: an earlier run
-     *  this pane left is superseded, and a Stop belonged to that earlier run. Reattaching to
-     *  the same generation keeps both, since that run's end is still owed and it was stopped. */
-    host.queue.clearSupersededMarkers(
-      submission.conversation.conversationId,
-      (generationCreatedAt) =>
-        resumeStreamId != null &&
-        resumeGenerationCreatedAt != null &&
-        generationCreatedAt === resumeGenerationCreatedAt,
-    );
-  }
   const startController = new AbortController();
   const { signal } = startController;
   const mount: MountContext = {
@@ -262,7 +200,6 @@ export function mountSubmission(
     run.stopForegroundReattach = null;
     // Reset reconnect counter before closing (so abort handler doesn't think we're reconnecting)
     run.reconnectAttempt = 0;
-    rememberDetachedRun(run, host);
     run.stream?.abort();
     run.stream = null;
     // Clear handler maps to prevent memory leaks and stale state

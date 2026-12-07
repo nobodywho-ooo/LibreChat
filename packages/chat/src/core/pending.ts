@@ -251,3 +251,47 @@ export function findPendingActionMessageIndex(
   }
   return -1;
 }
+
+/**
+ * Resolves the assistant row a server event addresses by `responseMessageId`.
+ *
+ * The server stamps events with the response id it pre-allocated at job creation, but the pane
+ * renders under `${userMessageId}_` until the first run step renames the row, so an event that
+ * lands before any step names a row that does not exist locally yet. `fallbackMessageIds` are the
+ * pane's own placeholder identities, in priority order; they are an explicit identity, never a
+ * guess by position, so a miss returns -1 and the caller retries next frame. Without an id the
+ * last assistant row is used.
+ */
+export function findResponseMessageIndex(
+  messages: TMessage[],
+  responseMessageId: string | null | undefined,
+  fallbackMessageIds: readonly (string | null | undefined)[] = [],
+): number {
+  const isAssistant = (message: TMessage | undefined) => message?.isCreatedByUser === false;
+  if (!responseMessageId) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (isAssistant(messages[i])) {
+        return i;
+      }
+    }
+    return -1;
+  }
+  const placeholderIds = fallbackMessageIds.filter((id): id is string => Boolean(id));
+  let placeholder = -1;
+  let placeholderRank = placeholderIds.length;
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (!isAssistant(message)) {
+      continue;
+    }
+    if (message.messageId === responseMessageId) {
+      return i;
+    }
+    const rank = placeholderIds.indexOf(message.messageId);
+    if (rank >= 0 && rank < placeholderRank) {
+      placeholder = i;
+      placeholderRank = rank;
+    }
+  }
+  return placeholder;
+}

@@ -4,14 +4,10 @@ export { StreamHostProvider, useStreamHost } from './host';
 export { useStepHandler } from './step';
 export { useUsageHandler } from './usage';
 export { useContentHandler } from './content';
-export { settleFinishedRun } from './resume/finished';
 export { useResumeAnnouncements } from './resume/announcements';
-export { useOwedSuccessor, ACTIVE_JOBS_SUCCESSOR_GRACE_MS } from './resume/successor';
+export { useActiveJob, ACTIVE_JOBS_SUCCESSOR_GRACE_MS } from './resume/activeJob';
 export { useResumeOnLoad } from './resume/load';
-export { useSteerState } from './steer';
-export type { SteerState } from './steer';
-export type { FinishedRunSteers } from './resume/finished';
-export type { OwedSuccessorState } from './resume/successor';
+export type { ActiveJobState } from './resume/activeJob';
 export { useAttachmentHandler } from './attachments';
 export {
   activeRunFamily,

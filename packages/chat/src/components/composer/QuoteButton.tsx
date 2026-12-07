@@ -5,11 +5,13 @@ import { TextQuote } from 'lucide-react';
 import { cn, useLocalize } from '@librechat/client';
 import type { NamedExoticComponent } from 'react';
 import { pendingQuotesByConvoId } from '../../react/composer';
-import { MAX_QUOTE_COUNT } from '../../core/steer/steer';
 import { mainTextareaId } from '../../core/composer';
 
 /** Only selections fully inside a rendered chat message get the popup. */
 const MESSAGE_SELECTOR = '.message-render';
+/** Max excerpts staged at once; mirrors the backend `QUOTE_MAX_COUNT` cap so every displayed
+ *  chip actually reaches the model on the next send. */
+const MAX_QUOTE_COUNT = 10;
 /** Max characters captured per excerpt (backend re-caps as defense-in-depth). */
 const MAX_QUOTE_LENGTH = 1500;
 /** Vertical gap (px) between the selection and the popup. */

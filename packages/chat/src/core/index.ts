@@ -4,7 +4,6 @@ export * from './decision';
 export * from './resumable';
 export * from './chat';
 export * from './steps';
-export * from './steer';
 export * from './types';
 export * from './files';
 export * from './composer';

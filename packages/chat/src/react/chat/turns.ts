@@ -17,7 +17,6 @@ import {
   hasPendingAssistantParent,
 } from '../../core';
 import { submissionStartFamily, showStopButtonByIndex } from '../generation';
-import { revealedQueuedTurnFamily } from '../steer/atoms';
 import { isSubmittingFamily } from '../submission';
 
 /**
@@ -116,10 +115,6 @@ export function useTurns(
       overrideQuotes,
       overrideReasoning,
       addedConvo,
-      overrideClientRequestId,
-      overrideRecoverySteerId,
-      overrideExpectedPredecessorCreatedAt,
-      overrideQueuedMessageOrigin,
     } = {},
   ) => {
     text = text.trim();
@@ -136,7 +131,6 @@ export function useTurns(
     if (
       askInFlightRef.current ||
       !!isSubmitting ||
-      store.get(revealedQueuedTurnFamily(immutableConversation?.conversationId ?? '')) != null ||
       (!regenerateShaped && !isSubmittableMessage(text, availableFileCount))
     ) {
       return false;
@@ -253,10 +247,6 @@ export function useTurns(
         overrideFiles,
         targetResponseMessageId,
         addedConvo,
-        overrideClientRequestId,
-        overrideRecoverySteerId,
-        overrideExpectedPredecessorCreatedAt,
-        overrideQueuedMessageOrigin,
       },
       conversationId,
       conversation,

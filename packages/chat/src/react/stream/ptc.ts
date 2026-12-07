@@ -1,7 +1,7 @@
 import { atom } from 'jotai';
 import { atomFamily } from 'jotai/utils';
-import type { Family } from '../steer/family';
 import type { PtcTrace } from '../../core';
+import type { Family } from '../family';
 
 /**
  * Stable identity for one PTC invocation in its parent message. Providers

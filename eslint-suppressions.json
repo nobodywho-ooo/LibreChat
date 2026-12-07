@@ -970,11 +970,6 @@
       "count": 1
     }
   },
-  "packages/chat/src/components/composer/EscalateNowButton.tsx": {
-    "design/disabled-recipe": {
-      "count": 1
-    }
-  },
   "packages/chat/src/components/composer/QuoteButton.tsx": {
     "shadcn/no-inline-styles": {
       "count": 1

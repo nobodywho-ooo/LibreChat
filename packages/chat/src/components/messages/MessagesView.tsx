@@ -49,18 +49,6 @@ export type MessagesViewProps = {
   maximizeChatSpace: boolean;
   /** Renders the conversation's rows. */
   renderThread: (props: MessagesThreadProps) => ReactNode;
-  /** Renders the turn the reader just sent, ahead of its reply, at the thread's tail. */
-  renderPendingTurn?: (props: {
-    scrollableRef: RefObject<HTMLDivElement>;
-    messages?: TMessage[] | null;
-    maximizeChatSpace: boolean;
-  }) => ReactNode;
-  /** Renders the steers waiting on the conversation's run, after the last row. */
-  renderPendingSteers?: (props: {
-    conversationId: string;
-    index: number;
-    fullWidth: boolean;
-  }) => ReactNode;
   /** Renders the scroll-to-bottom control. */
   renderScrollButton?: (props: MessagesScrollButtonProps) => ReactNode;
   /** Renders the in-thread navigation rail. */
@@ -81,8 +69,6 @@ export default function MessagesView({
   showScrollButton,
   maximizeChatSpace,
   renderThread,
-  renderPendingTurn,
-  renderPendingSteers,
   renderScrollButton,
   renderNav,
 }: MessagesViewProps): ReactElement {
@@ -104,8 +90,7 @@ export default function MessagesView({
 
   useScrollbarGutter(scrollableRef);
 
-  const { index, isSubmitting, latestMessageId, latestMessageDepth, messagesKey } =
-    useChatContext();
+  const { isSubmitting, latestMessageId, latestMessageDepth, messagesKey } = useChatContext();
   /** Re-arm from the conversation that owns the RENDERED tree: the app's conversation id lags
    *  the route during warm-cache navigation, and keying off it would first mount the new tree
    *  unwindowed, then narrow it after the fact, visibly unmounting rows the user is already
@@ -174,9 +159,7 @@ export default function MessagesView({
     }
   }, [latestMessageId, measureNearBottom, mountWindow, reportNearBottom, messagesTree]);
 
-  /* Pending steers render inside the streaming reply rather than as a stack floating over the
-     bottom of the thread, so there is no band to reserve here and nothing publishes an overlay
-     height. Composer panels that do float (an answer popover, a tool-approval review) are
+  /* Composer panels that float over the thread (an answer popover, a tool-approval review) are
      handled by the scroll control through `composerOverlayCountFamily`. */
   const overlayConversationId = conversationId ?? Constants.NEW_CONVO;
   return (
@@ -220,23 +203,8 @@ export default function MessagesView({
                     })}
                   </RowMountProvider>
                 </div>
-                {renderPendingTurn?.({ scrollableRef, messages, maximizeChatSpace })}
               </>
             )}
-            {/** The pending surface is renderer-independent: every thread renderer ends at
-             * this shared tail. Keeping its mount here also preserves recovery controls when
-             * the tree is temporarily empty during navigation or delivery.
-             *
-             * It keys off the RENDERED tree for the same reason the mount window does: during
-             * warm-cache navigation the app's conversation id still names the source chat, and
-             * its Cancel and Escalate actions would mutate that run while sitting at the
-             * destination thread's tail. */}
-            {treeConversationId != null &&
-              renderPendingSteers?.({
-                conversationId: treeConversationId,
-                index,
-                fullWidth: maximizeChatSpace,
-              })}
             <div id="messages-end" className="group h-0 w-full shrink-0" ref={messagesEndRef} />
           </div>
         </div>

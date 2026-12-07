@@ -12,20 +12,14 @@ import { useChatContext } from '../context';
 import { ChatHostProvider } from '../host';
 
 const mockUseChatHelpers = jest.fn();
-const mockUseQueueDrain = jest.fn();
 const mockUseAdaptiveSSE = jest.fn();
 const mockUseResumeOnLoad = jest.fn();
-const mockRevealQueuedTurn = jest.fn();
 
-/** The contract and the queue have specs of their own; here they only witness the order and
+/** The contract and the stream have specs of their own; here they only witness the order and
  *  arguments the session hands them. */
 jest.mock('../helpers', () => ({
   __esModule: true,
   default: (index?: number, conversationId?: string) => mockUseChatHelpers(index, conversationId),
-}));
-jest.mock('../../steering/useQueuedTurnReveal', () => ({
-  __esModule: true,
-  default: () => mockRevealQueuedTurn,
 }));
 jest.mock('../../stream/adaptive', () => ({
   __esModule: true,
@@ -33,10 +27,6 @@ jest.mock('../../stream/adaptive', () => ({
 }));
 jest.mock('../../stream/resume/load', () => ({
   useResumeOnLoad: (...args: unknown[]) => mockUseResumeOnLoad(...args),
-}));
-jest.mock('../../steering/useQueueDrain', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => mockUseQueueDrain(...args),
 }));
 
 const contract = {
@@ -99,7 +89,7 @@ describe('ChatSessionProvider', () => {
     getDefaultStore().set(isSubmittingFamily(1), false);
   });
 
-  it('serves the contract and runs the stream, resume and queue drain against it', () => {
+  it('serves the contract and runs the stream and resume against it', () => {
     const submission = { conversation: {} } as TSubmission;
     getDefaultStore().set(submissionByIndex(1), submission);
     const { host } = createHost({ messages, isLoading: false, isFetching: false });
@@ -109,12 +99,6 @@ describe('ChatSessionProvider', () => {
     expect(served).toBe(contract);
     expect(mockUseAdaptiveSSE).toHaveBeenLastCalledWith(submission, contract, false, 1);
     expect(mockUseResumeOnLoad).toHaveBeenLastCalledWith('convo-1', contract.getMessages, 1, true);
-    expect(mockUseQueueDrain).toHaveBeenCalledWith(
-      1,
-      'convo-1',
-      contract.ask,
-      mockRevealQueuedTurn,
-    );
   });
 
   it.each([
@@ -127,13 +111,12 @@ describe('ChatSessionProvider', () => {
     expect(mockUseResumeOnLoad).toHaveBeenLastCalledWith('convo-1', contract.getMessages, 1, false);
   });
 
-  it('runs the stream and resume after the contract and before the drain', () => {
+  it('runs the stream and resume after the contract', () => {
     const order: string[] = [];
     mockUseChatHelpers.mockImplementation(() => {
       order.push('contract');
       return contract;
     });
-    mockUseQueueDrain.mockImplementation(() => order.push('drain'));
     mockUseAdaptiveSSE.mockImplementation(() => order.push('stream'));
     const { host, useMessages } = createHost({
       messages,
@@ -147,6 +130,6 @@ describe('ChatSessionProvider', () => {
     mockUseResumeOnLoad.mockImplementation(() => order.push('resume'));
     renderSession(host);
 
-    expect(order.slice(0, 5)).toEqual(['messages', 'contract', 'stream', 'resume', 'drain']);
+    expect(order.slice(0, 4)).toEqual(['messages', 'contract', 'stream', 'resume']);
   });
 });

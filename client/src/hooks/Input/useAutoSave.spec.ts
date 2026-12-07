@@ -43,7 +43,6 @@ import { beginFileSearchUpload, captureFileSearchUpload } from '~/hooks/Files/se
 import {
   encodeBase64,
   clearDraft,
-  clearAllDrafts,
   getAskAnswerDraftId,
   getDraft,
   getFilesDraft,
@@ -580,9 +579,9 @@ describe('useAutoSave — debounced autosave', () => {
       getInputListener(textAreaRef)({ target: { value: 'queued follow up' } });
     });
 
-    // A during-run steer/queue took the text and cleared the composer inside
-    // the 25ms debounce window. The in-flight write must not resurrect it:
-    // run end migrates a surviving pending draft back into the textarea.
+    // The composer was cleared programmatically inside the 25ms debounce
+    // window. The in-flight write must not resurrect it: run end migrates a
+    // surviving pending draft back into the textarea.
     textAreaRef.current!.value = '';
     act(() => {
       jest.advanceTimersByTime(50);
@@ -755,39 +754,6 @@ describe('useAutoSave — typing as a run finishes', () => {
 
     expect(actualUtils.getDraft('convo-1')).toBe('');
     expect(actualUtils.getDraft(Constants.PENDING_CONVO)).toBe('');
-  });
-
-  /** The other side of the same key change, and the reason the in-flight write was dropped rather
-   * than flushed: a steer consumes the composer and clears it programmatically, and run end must
-   * not put the just-sent text back. An empty composer has nothing to defend, so the record wins. */
-  it('does not resurrect text a steer consumed as the run ended', () => {
-    const textAreaRef = makeTextAreaRef();
-    const { rerender } = renderHook(
-      ({ isSubmitting }: { isSubmitting: boolean }) =>
-        useAutoSave({
-          isSubmitting,
-          conversationId: 'convo-1',
-          textAreaRef,
-          files: new Map(),
-          setFiles: jest.fn(),
-        }),
-      { initialProps: { isSubmitting: true } },
-    );
-
-    act(() => {
-      type(textAreaRef, 'steered message');
-      jest.advanceTimersByTime(50);
-    });
-
-    /** The steer took the text and emptied the composer, and dropped the pending draft with it. */
-    act(() => {
-      actualUtils.clearAllDrafts(Constants.PENDING_CONVO);
-      type(textAreaRef, '');
-      rerender({ isSubmitting: false });
-    });
-
-    expect(mockSetValue).toHaveBeenLastCalledWith('text', '');
-    expect(actualUtils.getDraft('convo-1')).toBe('');
   });
 });
 
@@ -1228,41 +1194,6 @@ describe('useAutoSave — file cache updates', () => {
     expect(mockSetValue).not.toHaveBeenCalledWith('text', 'other tab text');
     expect(getFilesDraft('convo-2').tabId).toBe('other-tab');
   });
-  it('consumes the retained pending draft without clearing a foreign conversation draft', () => {
-    markTabLive('other-tab');
-    (clearAllDrafts as jest.Mock).mockImplementation(jest.requireActual('~/utils').clearAllDrafts);
-    const { result, rerender, unmount } = renderHook(
-      ({ isSubmitting }: { isSubmitting: boolean }) =>
-        useAutoSave({
-          isSubmitting,
-          conversationId: 'convo-2',
-          textAreaRef: makeTextAreaRef(),
-          files: new Map(),
-          setFiles: jest.fn(),
-        }),
-      { initialProps: { isSubmitting: true } },
-    );
-    setFilesDraft(Constants.PENDING_CONVO, { fileIds: ['ours'], pendingPastes: {} });
-    setFilesDraft('convo-2', {
-      fileIds: ['theirs'],
-      pendingPastes: {},
-      tabId: 'other-tab',
-    });
-    const pendingTextKey = `${LocalStorageKeys.TEXT_DRAFT}${Constants.PENDING_CONVO}`;
-    const foreignTextKey = `${LocalStorageKeys.TEXT_DRAFT}convo-2`;
-    localStorage.setItem(pendingTextKey, encodeBase64('submitted text'));
-    localStorage.setItem(foreignTextKey, encodeBase64('their text'));
-    act(() => rerender({ isSubmitting: false }));
-    act(() => result.current.consumeDraft());
-    expect(clearAllDrafts).toHaveBeenLastCalledWith(Constants.PENDING_CONVO);
-    expect(localStorage.getItem(pendingTextKey)).toBeNull();
-    expect(getFilesDraft(Constants.PENDING_CONVO).fileIds).toEqual([]);
-    expect(localStorage.getItem(foreignTextKey)).toBe(encodeBase64('their text'));
-    expect(getFilesDraft('convo-2').fileIds).toEqual(['theirs']);
-    unmount();
-    (clearAllDrafts as jest.Mock).mockReset();
-  });
-
   it.each([false, true])(
     'bounds blocked destination renders and recovers after ownership release (unstable setter: %s)',
     (unstable) => {

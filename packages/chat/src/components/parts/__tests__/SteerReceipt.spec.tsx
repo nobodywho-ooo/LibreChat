@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import SteerReceipt from '../Receipt';
+import SteerReceipt from '../SteerReceipt';
 
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),

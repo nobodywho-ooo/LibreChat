@@ -1,17 +1,13 @@
 import type {
   StepEvents,
   UsageEvents,
-  SteerEvents,
   ApprovalEvents,
   ActivityLabelEvents,
   ReasoningLabelEvents,
-  TPendingSteer,
   SubagentUpdateEvent,
   TTokenUsageEvent,
   PtcToolCallEvent,
   TContextUsageEvent,
-  TSteerAppliedEvent,
-  TSteerUpdatedEvent,
   TActivityLabelEvent,
   TReasoningLabelEvent,
   SandboxStartingEvent,
@@ -73,8 +69,6 @@ export type ChatFinalFrame = {
   title?: string | null;
   aborted?: boolean;
   earlyAbort?: boolean;
-  /** Steers that never reached an injection boundary, handed back as queued turns. */
-  pendingSteers?: TPendingSteer[];
   error?: { message: string };
 };
 
@@ -123,8 +117,6 @@ export type ChatEventFrame =
   | { event: UsageEvents.ON_CONTEXT_USAGE; data: TContextUsageEvent }
   | { event: UsageEvents.ON_TOKEN_USAGE; data: TTokenUsageEvent }
   | { event: ApprovalEvents.ON_PENDING_ACTION; data: Agents.PendingAction }
-  | { event: SteerEvents.ON_STEER_APPLIED; data: TSteerAppliedEvent }
-  | { event: SteerEvents.ON_STEER_UPDATED; data: TSteerUpdatedEvent }
   | { event: ActivityLabelEvents.ON_ACTIVITY_LABEL; data: TActivityLabelEvent }
   | { event: ReasoningLabelEvents.ON_REASONING_LABEL; data: TReasoningLabelEvent }
   | { event: ReasoningLabelEvents.ON_REASONING_LABEL_ATTEMPT; data: TReasoningLabelAttemptEvent };
@@ -208,10 +200,6 @@ export type ChatEvent =
    * `approval-responded` and `output-denied` have no frame of their own.
    */
   | { type: 'pending_action'; data: Agents.PendingAction }
-  /** No AI SDK equivalent: steering. */
-  | { type: 'steer_applied'; data: TSteerAppliedEvent }
-  /** No AI SDK equivalent: steering. */
-  | { type: 'steer_updated'; data: TSteerUpdatedEvent }
   /** AI SDK: a transient `data-*` part. */
   | { type: 'activity_label'; data: TActivityLabelEvent }
   /** AI SDK: a transient `data-*` part. */

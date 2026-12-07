@@ -1,10 +1,6 @@
 import { useMemo } from 'react';
 import { useLocalize } from '@librechat/client';
-import {
-  isMacPlatform,
-  bindingDisplayString,
-  resolveComposerKeyDown,
-} from '../../../core/shortcuts';
+import { isMacPlatform, bindingDisplayString } from '../../../core/shortcuts';
 import { useComposerHost } from '../../../react/input';
 
 type LocalizeFunction = ReturnType<typeof useLocalize>;
@@ -22,19 +18,6 @@ const DEFAULT_SEND_BINDING: SendBinding = { customized: false, display: '' };
 export interface ComposerHintState {
   hasText: boolean;
   isSubmitting: boolean;
-  /** Enter steers or queues instead of starting a turn. */
-  duringRunActive: boolean;
-  /** Whether the run can be reached yet. `isSubmitting` flips as soon as the
-   *  user sends, but the start POST installs the generation epoch a moment
-   *  later, and until it lands every chord that touches the live run refuses.
-   *  Queueing is local, so it works throughout. */
-  canControlGeneration: boolean;
-  /** Which action Enter takes during a run, per the effective setting. */
-  duringRunAction: 'steer' | 'interrupt' | 'queue';
-  /** Whether the steer route can accept input right now. A paused tool
-   *  approval forces the effective action to queue and refuses steers, so the
-   *  live-send alternate must not be advertised through it. */
-  canSteer: boolean;
   /** The composer is the answer box for a paused `ask_user_question`. */
   answerModeActive: boolean;
   uploadingCount: number;
@@ -64,8 +47,7 @@ const SEPARATOR = ' · ';
 /**
  * Resolves the one line shown under the composer. Ordered most-specific first:
  * a paused question owns the composer outright, an in-flight upload is the most
- * urgent transient state, and the during-run modifiers only matter once there
- * is text for them to act on.
+ * urgent transient state.
  *
  * Exported separately from the hook so the state matrix is testable without
  * rendering.
@@ -77,10 +59,6 @@ export function composeHint(
   /** The live `submitMessage` binding, for the same reason: the send chords
    *  named below follow the customization instead of asserting the stock one. */
   sendBinding: SendBinding = DEFAULT_SEND_BINDING,
-  /** Whether the keydown resolver still returns the interrupt action for the
-   *  Alt+Enter chord; when a rebound submit or disabled shortcuts claim it,
-   *  the hint must not name a key that does something else. */
-  altEnterInterrupt: boolean = true,
 ): ComposerHint {
   if (state.answerModeActive) {
     return { text: localize('com_ui_composer_hint_answer'), kind: 'state' };
@@ -94,72 +72,6 @@ export function composeHint(
           : 'com_ui_composer_hint_uploading',
         { count: state.uploadingCount },
       ),
-      kind: 'state',
-    };
-  }
-
-  if (state.duringRunActive && state.hasText) {
-    const mod = isMac ? '⌘⏎' : 'Ctrl+⏎';
-    const alt = isMac ? '⌥⏎' : 'Alt+⏎';
-    /* A customized binding replaces the stock chord as what triggers the
-       default action; it also makes the modifier's alternate route unreachable
-       (`resolveComposerKeyDown` only maps it with the stock binding), so the
-       alternate is named only while the stock chord still works. */
-    const sendChord = sendBinding.customized ? sendBinding.display : mod;
-    const isSteer = state.duringRunAction === 'steer';
-    const interruptByDefault = state.duringRunAction === 'interrupt';
-    /* The default action and the live submit route share this preference:
-       naming plain Enter as Steer while it preempts is materially misleading. */
-    let defaultAction: string;
-    if (interruptByDefault) {
-      defaultAction = localize('com_ui_interrupt_steer');
-    } else if (isSteer) {
-      defaultAction = localize('com_ui_composer_hint_steer');
-    } else {
-      defaultAction = localize('com_ui_composer_hint_queue_default');
-    }
-    const alternateAction =
-      state.duringRunAction !== 'queue'
-        ? `${mod} ${localize('com_ui_composer_hint_queue')}`
-        : `${mod} ${localize('com_ui_composer_hint_send_now')}`;
-    let chordVerb: Parameters<typeof localize>[0];
-    if (interruptByDefault) {
-      chordVerb = 'com_ui_interrupt_steer';
-    } else if (isSteer) {
-      chordVerb = 'com_ui_composer_hint_steer_verb';
-    } else {
-      chordVerb = 'com_ui_composer_hint_queue_verb';
-    }
-    const parts: string[] = [];
-    if (state.enterToSend) {
-      parts.push(defaultAction);
-      /* The queue alternate is local and always lands; the send-now alternate
-         rides the steer route, which a paused approval refuses. */
-      if (!sendBinding.customized && (state.duringRunAction !== 'queue' || state.canSteer)) {
-        parts.push(alternateAction);
-      }
-    } else if (sendChord) {
-      parts.push(`${sendChord} ${localize(chordVerb)}`);
-    }
-    /* Until the start POST installs the generation epoch, every chord that
-       reaches the live run refuses; only the default action survives, because
-       queueing is local. Naming the others through that window advertises keys
-       that do nothing, the same failure as pointing at an unbound shortcut. */
-    if (!state.canControlGeneration) {
-      return {
-        text: parts[0] ?? localize('com_ui_composer_hint_running'),
-        kind: 'state',
-      };
-    }
-    /* The interrupt chord is named only while the keydown resolver still hands
-       it back and the run accepts steering. Approval pauses and staged reasoning
-       refuse Interrupt just like the disabled menu row. */
-    const text =
-      altEnterInterrupt && state.canSteer
-        ? [...parts, `${alt} ${localize('com_ui_composer_hint_interrupt')}`].join(SEPARATOR)
-        : parts.join(SEPARATOR);
-    return {
-      text: text || localize('com_ui_composer_hint_running'),
       kind: 'state',
     };
   }
@@ -200,7 +112,7 @@ export function composeHint(
 export default function useComposerHint(state: ComposerHintState): ComposerHint {
   const localize = useLocalize();
   const { useComposerBindings } = useComposerHost();
-  const { shortcutsEnabled, submitOverride, yieldedChords } = useComposerBindings();
+  const { submitOverride } = useComposerBindings();
   const sendBinding = useMemo<SendBinding>(
     () => ({
       customized: submitOverride !== undefined,
@@ -208,30 +120,5 @@ export default function useComposerHint(state: ComposerHintState): ComposerHint 
     }),
     [submitOverride],
   );
-  /* The same verdict the during-run send button reads, so the hint and the
-     button can never disagree about whether Alt+Enter still interrupts. */
-  const altEnterInterrupt = useMemo(
-    () =>
-      resolveComposerKeyDown(
-        {
-          key: 'Enter',
-          altKey: true,
-          ctrlKey: false,
-          metaKey: false,
-          shiftKey: false,
-        },
-        {
-          isComposing: false,
-          isSubmitting: true,
-          allowSubmitWhileGenerating: true,
-          hasDuringRunModifier: true,
-          shortcutsEnabled,
-          enterToSend: state.enterToSend,
-          submitOverride,
-          yieldedChords,
-        },
-      ) === 'interrupt',
-    [shortcutsEnabled, state.enterToSend, submitOverride, yieldedChords],
-  );
-  return composeHint(state, localize, isMacPlatform, sendBinding, altEnterInterrupt);
+  return composeHint(state, localize, isMacPlatform, sendBinding);
 }

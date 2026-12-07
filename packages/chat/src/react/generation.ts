@@ -1,7 +1,10 @@
-import { atom } from 'jotai';
+import { useCallback } from 'react';
+import { atom, useStore } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import type { PrimitiveAtom, WritableAtom } from 'jotai';
 import type { SetStateAction } from 'react';
+import type { GenerationProtocolVersion } from '../core/protocol';
+import type { Family } from './family';
 
 /** A pane flag a binding reads and sets like React state. */
 type FlagAtom = WritableAtom<boolean, [SetStateAction<boolean>], void>;
@@ -39,3 +42,51 @@ export const abortScrollFamily: (index: string | number) => FlagAtom = atomFamil
     );
   },
 );
+
+/** Server generation epoch currently attached for each conversation. Stream
+ * ids are conversation-scoped and reused by later turns; every mutation that
+ * can affect a live run carries this value as an optimistic concurrency fence. */
+export const activeGenerationCreatedAtByConvoId: Family<number | null> = atomFamily(
+  (_conversationId: string) => atom<number | null>(null),
+);
+
+/** Negotiated behavior contract for the active generation. Missing echoes are
+ * legacy by definition, so the safe default is always v1. */
+export const activeGenerationProtocolVersionByConvoId: Family<GenerationProtocolVersion> =
+  atomFamily((_conversationId: string) => atom<GenerationProtocolVersion>(1));
+
+/**
+ * Records the generation epoch a conversation's controls fence against. Conversation ids are
+ * reused by successive turns, so with `expected` it only writes while the conversation still
+ * holds that epoch. Returns whether it wrote.
+ */
+export type SetGenerationEpoch = (
+  conversationId: string,
+  next: number | null,
+  expected?: number,
+  generationProtocolVersion?: GenerationProtocolVersion,
+) => boolean;
+
+export function useSetGenerationEpoch(): SetGenerationEpoch {
+  const jotaiStore = useStore();
+  return useCallback(
+    (
+      conversationId: string,
+      next: number | null,
+      expected?: number,
+      generationProtocolVersion: GenerationProtocolVersion = 1,
+    ): boolean => {
+      const state = activeGenerationCreatedAtByConvoId(conversationId);
+      if (expected != null && jotaiStore.get(state) !== expected) {
+        return false;
+      }
+      jotaiStore.set(state, next);
+      jotaiStore.set(
+        activeGenerationProtocolVersionByConvoId(conversationId),
+        next == null ? 1 : generationProtocolVersion,
+      );
+      return true;
+    },
+    [jotaiStore],
+  );
+}

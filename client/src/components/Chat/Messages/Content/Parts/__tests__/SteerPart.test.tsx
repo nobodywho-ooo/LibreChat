@@ -1,9 +1,6 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { QueryKeys } from 'librechat-data-provider';
-import { STEER_ICON } from '@librechat/chat/components';
-import { Provider, createStore, useAtomValue } from 'jotai';
-import { liveAppliedSteerIdsAtom } from '@librechat/chat/react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TMessage } from 'librechat-data-provider';
@@ -244,78 +241,8 @@ describe('SteerPart presentation', () => {
   });
 });
 
-describe('SteerPart live receipt draw-in', () => {
-  function LiveIdsProbe() {
-    const ids = useAtomValue(liveAppliedSteerIdsAtom);
-    return <div data-testid="live-ids">{ids.join(',')}</div>;
-  }
-
-  function seededStore(liveIds: string[]) {
-    const jotaiStore = createStore();
-    jotaiStore.set(liveAppliedSteerIdsAtom, liveIds);
-    return jotaiStore;
-  }
-
-  function renderLive(liveIds: string[]) {
-    return render(
-      <Provider store={seededStore(liveIds)}>
-        <RecoilRoot initializeState={({ set }) => set(store.user, SEEDED_USER as never)}>
-          <SteerPart steer="steered words" steerId="s1" createdAt={1} />
-          <LiveIdsProbe />
-        </RecoilRoot>
-      </Provider>,
-    );
-  }
-
-  const appliedChecks = () =>
-    screen.getByLabelText('com_ui_steer_applied_info').querySelector('svg');
-
-  it('animates the checks once when its applied event landed this session, then consumes the id', () => {
-    renderLive(['s1', 'other']);
-    expect(appliedChecks()).toHaveClass('animate-in');
-    // Consumed on mount so a remount (revisit, reload) renders without motion;
-    // unrelated ids survive for their own parts.
-    expect(screen.getByTestId('live-ids')).toHaveTextContent('other');
-  });
-
-  it('renders the settled checks without the draw-in when not applied live', () => {
-    renderLive([]);
-    expect(appliedChecks()).not.toHaveClass('animate-in');
-  });
-
-  it('re-derives and consumes per identity when a slot is overwritten with another steer', () => {
-    // ContentParts keys by content index, and applySteerPart permits a
-    // different steer to overwrite that index — React reuses this component.
-    const partFor = (steerId: string) => (
-      <>
-        <SteerPart steer="steered words" steerId={steerId} createdAt={1} />
-        <LiveIdsProbe />
-      </>
-    );
-    const jotaiStore = seededStore(['s2']);
-    const { rerender } = render(
-      <Provider store={jotaiStore}>
-        <RecoilRoot initializeState={({ set }) => set(store.user, SEEDED_USER as never)}>
-          {partFor('s1')}
-        </RecoilRoot>
-      </Provider>,
-    );
-    expect(appliedChecks()).not.toHaveClass('animate-in');
-    expect(screen.getByTestId('live-ids')).toHaveTextContent('s2');
-
-    rerender(
-      <Provider store={jotaiStore}>
-        <RecoilRoot initializeState={({ set }) => set(store.user, SEEDED_USER as never)}>
-          {partFor('s2')}
-        </RecoilRoot>
-      </Provider>,
-    );
-    expect(appliedChecks()).toHaveClass('animate-in');
-    expect(screen.getByTestId('live-ids').textContent).toBe('');
-  });
-});
-
 describe('SteerPart receipt settling', () => {
+  const STEER_ICON = 'text-status-warning';
   const checks = () => screen.getByLabelText('com_ui_steer_applied_info').querySelector('svg');
 
   it('keeps the steer identity while the owning response is still generating', () => {

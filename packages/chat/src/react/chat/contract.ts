@@ -152,8 +152,6 @@ export type ChatViewContract = {
 /**
  * Public surface of `useChatHelpers`, served through `ChatContext`.
  *
- * Queue and steering are not part of it: they live in `useQueueDrain`, `useSteering` and
- * the SSE handlers, and reach the composer directly rather than through this context.
  * AI SDK `error` has no member here either; errors arrive as message content.
  * Setters are typed as React dispatchers, so the contract names no state library.
  */

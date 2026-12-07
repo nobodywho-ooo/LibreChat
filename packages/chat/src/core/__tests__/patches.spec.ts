@@ -3,7 +3,6 @@ import type {
   Agents,
   TMessage,
   TSubmission,
-  TSteerAppliedEvent,
   TActivityLabelEvent,
   TReasoningLabelEvent,
 } from 'librechat-data-provider';
@@ -79,26 +78,6 @@ describe('ResponsePatcher', () => {
     run.stream = new AbortController();
     clock.flushFrames();
     expect(clock.frames()).toBe(0);
-  });
-
-  it('places a steer, settles its chip and marks the draw-in once', () => {
-    const { host, patcher, run } = setup();
-    host.messages.set([submission.userMessage, response]);
-    const placed = { ...response, content: [] } as TMessage;
-    (host.steers.resolve as jest.Mock).mockReturnValue(['steer-1']);
-    (host.parts.findSteerTarget as jest.Mock).mockReturnValue(1);
-    (host.parts.applySteer as jest.Mock).mockReturnValue(placed);
-    const event = {
-      conversationId: 'c-1',
-      steerId: 'steer-1',
-      index: 1,
-      part: { steerId: 'steer-1' },
-    } as unknown as TSteerAppliedEvent;
-    patcher.applySteer(event);
-    expect(host.steers.resolve).toHaveBeenCalledWith('c-1', 'steer-1', undefined, undefined);
-    expect(host.steers.markLiveApplied).toHaveBeenCalledWith('steer-1');
-    expect(host.messages.get()?.[1]).toBe(placed);
-    expect(run.submission?.initialResponse).toBe(placed);
   });
 
   it('shifts an activity label past an edited response prefix', () => {

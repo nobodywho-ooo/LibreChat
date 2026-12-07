@@ -53,10 +53,7 @@ function createHost(overrides: Partial<MessagePartsHost> = {}): MessagePartsHost
     useSandboxStarting: () => false,
     usePtcTrace: () => ({ entries: [], dropped: 0 }),
     useToolArtifactClaim: () => [null, jest.fn()],
-    usePendingSteers: () => [],
-    useSteerEscalating: () => false,
     usePaneConversationId: () => null,
-    useLiveAppliedSteer: () => [false, jest.fn()],
     useMessagesEditing: () => ({
       conversation: null,
       ask: jest.fn(),

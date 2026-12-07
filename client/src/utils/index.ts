@@ -52,25 +52,6 @@ export * from './groupToolCalls';
 export * from './toolLabels';
 export * from './favoritesError';
 export * from './approval';
-export {
-  getSteerPart,
-  applySteerPart,
-  MAX_QUOTE_COUNT,
-  dedupeSteersById,
-  insertQueuedOrigin,
-  resolveRunEndTarget,
-  mergeRestagedQuotes,
-  carriedSteerContext,
-  appendAppliedSteerIds,
-  findSteerMessageIndex,
-  collectAppliedSteerIds,
-  resolveAbortSteerTarget,
-  findResponseMessageIndex,
-  collectDroppedSteerQuotes,
-  isLegacyDeliveryUncertain,
-  collectQuotelessAppliedSteerIds,
-} from '@librechat/chat';
-export type { SteerCarriedContext } from '@librechat/chat';
 export { getChatPane, getFocusedChatPane, isFocusedChatPane } from '@librechat/chat';
 export * from './activityLabels';
 export * from './agentModelSelection';

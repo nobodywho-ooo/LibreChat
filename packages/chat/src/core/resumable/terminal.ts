@@ -1,7 +1,6 @@
 import { Constants } from 'librechat-data-provider';
-import type { Agents, TPendingSteer } from 'librechat-data-provider';
+import type { Agents } from 'librechat-data-provider';
 import type { ResumableHost, StreamStatusResponse } from './host';
-import type { GenerationProtocolVersion } from '../protocol';
 import type { ResumableSubscription } from './subscription';
 import type { ResponsePatcher } from './patches';
 import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
@@ -49,24 +48,11 @@ export function clearAttachedGenerationCreatedAt({ sub, host }: TerminalContext)
   }
 }
 
-/** Seeds the steer chips, settled parts and pending action a live status reports. */
+/** Restores the pending action a live status reports. */
 export function restoreLiveStatus(
-  { host, applyPendingAction }: TerminalContext,
-  conversationId: string,
+  { applyPendingAction }: TerminalContext,
   status: StreamStatusResponse,
-  generationCreatedAt: number | undefined,
-  generationProtocolVersion: GenerationProtocolVersion,
 ): void {
-  host.steers.seed(
-    conversationId,
-    (status.resumeState?.pendingSteers ?? []) as TPendingSteer[],
-    generationCreatedAt,
-    generationProtocolVersion,
-  );
-  host.steers.settleApplied(
-    conversationId,
-    status.resumeState?.aggregatedContent ?? status.aggregatedContent,
-  );
   if (status.pendingAction ?? status.resumeState?.pendingAction) {
     applyPendingAction(
       (status.pendingAction ?? status.resumeState?.pendingAction) as Agents.PendingAction,
@@ -128,7 +114,6 @@ export async function handoffToReplacement(
   });
   const { run } = sub;
   run.replacementHandoff = true;
-  run.cancelSteerRetryFrames();
   sub.close();
   run.clearReconnectTimeout();
   host.cache.setStreamStatus(conversationId, {
@@ -150,13 +135,7 @@ export async function handoffToReplacement(
     );
   }
   host.cache.addActiveJob(replacementStatus.streamId);
-  restoreLiveStatus(
-    ctx,
-    conversationId,
-    replacementStatus,
-    replacementStatus.createdAt,
-    GENERATION_PROTOCOL_VERSION,
-  );
+  restoreLiveStatus(ctx, replacementStatus);
   host.events.resetLive(sub.liveSubmission());
   host.events.clearStepMaps();
   run.reconnectAttempt = 0;

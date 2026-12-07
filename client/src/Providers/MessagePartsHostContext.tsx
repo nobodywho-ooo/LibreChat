@@ -1,12 +1,7 @@
 import { useCallback, useMemo } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtomValue } from 'jotai';
 import { useToastContext } from '@librechat/client';
-import { setDefaultMessagePartsHost, pendingSteersByConvoId } from '@librechat/chat/react';
-import {
-  liveAppliedSteerFamily,
-  liveAppliedSteerIdsAtom,
-  escalatingSteerFamily,
-} from '@librechat/chat/react';
+import { setDefaultMessagePartsHost } from '@librechat/chat/react';
 import {
   useRecoilCallback,
   useRecoilState,
@@ -108,17 +103,6 @@ function useAppArtifactPanel(artifactId: string): MessagePartArtifactPanel {
   return { currentArtifactId, registered, register, open, close, consumeJustResolved };
 }
 
-function useAppLiveAppliedSteer(steerId: string): [boolean, (steerId: string) => void] {
-  const isLiveApplied = useAtomValue(liveAppliedSteerFamily(steerId));
-  const setLiveAppliedIds = useSetAtom(liveAppliedSteerIdsAtom);
-  const consume = useCallback(
-    (id: string) =>
-      setLiveAppliedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : prev)),
-    [setLiveAppliedIds],
-  );
-  return [isLiveApplied, consume];
-}
-
 /**
  * The host the app's own views supply: the Recoil and Jotai stores and the app providers. It is
  * registered as the default, so parts rendered outside a provider read the app's stores.
@@ -147,10 +131,7 @@ export const appMessagePartsHost: MessagePartsHost = {
     ),
   useToolArtifactClaim: (artifactId) => useRecoilState(store.toolArtifactClaim(artifactId)),
   useArtifactPanel: useAppArtifactPanel,
-  usePendingSteers: (conversationId) => useAtomValue(pendingSteersByConvoId(conversationId)),
-  useSteerEscalating: (conversationId) => useAtomValue(escalatingSteerFamily(conversationId)),
   usePaneConversationId: (index) => useRecoilValue(store.conversationIdByIndex(index)),
-  useLiveAppliedSteer: useAppLiveAppliedSteer,
   useMessagesEditing: useAppMessagesEditing,
   useMessagesAsk: () => useOptionalMessagesOperations().ask,
 };

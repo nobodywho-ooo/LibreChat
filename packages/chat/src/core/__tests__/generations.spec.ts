@@ -2357,14 +2357,6 @@ describe('Chat identity every frame carries', () => {
       { response: true, conversation: true },
     ],
     [
-      'steer_applied',
-      {
-        type: 'steer_applied',
-        data: { steerId: 's', index: 0, part: {}, ...ids },
-      } as unknown as ChatEvent,
-      { response: true, conversation: true },
-    ],
-    [
       'content',
       {
         type: 'content',
@@ -2389,11 +2381,6 @@ describe('Chat identity every frame carries', () => {
         type: 'title',
         data: { event: 'title', data: { conversationId: createdUnder, title: 'T' } },
       } as ChatEvent,
-      { conversation: true },
-    ],
-    [
-      'steer_updated',
-      { type: 'steer_updated', data: { conversationId: createdUnder } } as unknown as ChatEvent,
       { conversation: true },
     ],
   ];
@@ -3839,14 +3826,6 @@ describe('Chat identity every frame carries on a live turn', () => {
       { response: true, conversation: true },
     ],
     [
-      'steer_applied',
-      {
-        type: 'steer_applied',
-        data: { steerId: 's', index: 0, part: {}, ...ids },
-      } as unknown as ChatEvent,
-      { response: true, conversation: true },
-    ],
-    [
       'content',
       {
         type: 'content',
@@ -3871,11 +3850,6 @@ describe('Chat identity every frame carries on a live turn', () => {
         type: 'title',
         data: { event: 'title', data: { conversationId: createdUnder, title: 'T' } },
       } as ChatEvent,
-      { conversation: true },
-    ],
-    [
-      'steer_updated',
-      { type: 'steer_updated', data: { conversationId: createdUnder } } as unknown as ChatEvent,
       { conversation: true },
     ],
   ];

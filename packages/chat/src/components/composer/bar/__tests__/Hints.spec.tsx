@@ -25,10 +25,6 @@ jest.mock('@librechat/client', () => {
 const baseState: ComposerHintState = {
   hasText: true,
   isSubmitting: false,
-  duringRunActive: false,
-  canControlGeneration: true,
-  duringRunAction: 'queue',
-  canSteer: true,
   answerModeActive: false,
   uploadingCount: 0,
   enterToSend: true,
@@ -42,18 +38,16 @@ function hints(state: Partial<ComposerHintState> = {}, index = 0) {
 const description = (index = 0) => document.getElementById(composerHintId(index));
 
 describe('composer hints', () => {
-  it.each([
-    {},
-    { hasText: false },
-    { isSubmitting: true, duringRunActive: true },
-    { answerModeActive: true },
-  ])('never renders a visible hint row (%j)', (state) => {
-    render(hints(state));
-    expect(screen.queryByTestId('composer-hints')).not.toBeInTheDocument();
-    expect(description()).toHaveClass('sr-only');
-  });
+  it.each([{}, { hasText: false }, { isSubmitting: true }, { answerModeActive: true }])(
+    'never renders a visible hint row (%j)',
+    (state) => {
+      render(hints(state));
+      expect(screen.queryByTestId('composer-hints')).not.toBeInTheDocument();
+      expect(description()).toHaveClass('sr-only');
+    },
+  );
 
-  it.each([{ hasText: false }, { hasText: true }, { hasText: false, duringRunActive: true }])(
+  it.each([{ hasText: false }, { hasText: true }, { hasText: false, isSubmitting: true }])(
     'keeps upload progress in the accessible description (%j)',
     (state) => {
       const { rerender } = render(hints(state));

@@ -57,21 +57,6 @@ jest.mock('../MultiMessage', () => ({
   ),
 }));
 
-jest.mock('../Content/Parts/PendingSteers', () => ({
-  __esModule: true,
-  default: ({ conversationId, fullWidth }: { conversationId: string; fullWidth: boolean }) => (
-    <div
-      data-testid="pending-steers"
-      data-conversation-id={conversationId}
-      data-full-width={String(fullWidth)}
-    />
-  ),
-}));
-
-jest.mock('../PendingTurn', () => ({
-  __esModule: true,
-  default: () => null,
-}));
 jest.mock('../ScrollButton', () => ({
   __esModule: true,
   default: () => null,
@@ -115,7 +100,7 @@ const messageTree = [
   },
 ] as unknown as TMessage[];
 
-describe('MessagesView pending steers', () => {
+describe('MessagesView', () => {
   beforeEach(() => {
     mockMessagesKey = 'convo-1';
     mockMaximizeChatSpace = false;
@@ -123,48 +108,32 @@ describe('MessagesView pending steers', () => {
     jest.mocked(useThreadRows).mockReset().mockReturnValue([]);
   });
 
-  it('keeps the failed-steer surface mounted in the recursive renderer', () => {
+  it('renders the recursive thread when the flat thread is off', () => {
     render(withChat(<MessagesView messagesTree={messageTree} messages={messageTree} />));
 
     expect(screen.getByTestId('multi-message')).toBeInTheDocument();
-    expect(screen.getByTestId('pending-steers')).toHaveAttribute('data-conversation-id', 'convo-1');
+    expect(screen.getByTestId('message-nav')).toHaveAttribute('data-conversation-id', 'convo-1');
     expect(screen.queryByTestId('flat-thread')).not.toBeInTheDocument();
   });
 
-  it.each([false, true])(
-    'passes the host chat width preference (%s) to pending steers',
-    (fullWidth) => {
-      mockMaximizeChatSpace = fullWidth;
-      render(withChat(<MessagesView messagesTree={messageTree} messages={messageTree} />));
-
-      expect(screen.getByTestId('pending-steers')).toHaveAttribute(
-        'data-full-width',
-        String(fullWidth),
-      );
-    },
-  );
-
-  it('passes the full-width preference in the flat renderer too', () => {
-    mockMaximizeChatSpace = true;
+  it('renders the flat thread when the flag is on', () => {
     mockFlatThread = true;
     render(withChat(<MessagesView messagesTree={messageTree} messages={messageTree} />));
 
     expect(screen.getByTestId('flat-thread')).toBeInTheDocument();
-    expect(screen.getByTestId('pending-steers')).toHaveAttribute('data-full-width', 'true');
     expect(screen.queryByTestId('multi-message')).not.toBeInTheDocument();
   });
 
-  it('keys the pending surface to the rendered tree, not the lagging context', () => {
+  it('keys the nav to the rendered tree, not the lagging context', () => {
     /** Warm-cache navigation renders the destination tree while the Recoil
-     *  conversation still names the source chat. Cancel and Escalate must act
-     *  on the run the reader is looking at. */
+     *  conversation still names the source chat. */
     const destinationTree = [
       { messageId: 'assistant-2', conversationId: 'convo-2' },
     ] as unknown as TMessage[];
 
     render(withChat(<MessagesView messagesTree={destinationTree} messages={destinationTree} />));
 
-    expect(screen.getByTestId('pending-steers')).toHaveAttribute('data-conversation-id', 'convo-2');
+    expect(screen.getByTestId('message-nav')).toHaveAttribute('data-conversation-id', 'convo-2');
   });
 
   it('does not reuse outgoing rows while the conversation context still names the source', () => {
@@ -258,20 +227,5 @@ describe('MessagesView pending steers', () => {
 
     expect(mockNavUnmount).toHaveBeenCalledTimes(1);
     expect(mockNavMount).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps recovery visible while the message tree is temporarily empty', () => {
-    render(withChat(<MessagesView messagesTree={[]} messages={[]} />));
-
-    expect(screen.getByTestId('pending-steers')).toHaveAttribute('data-conversation-id', 'convo-1');
-  });
-
-  it('keys an empty destination to the route, not the lagging context', () => {
-    /** Warm navigation to a chat whose tree is still empty: no message names the
-     *  destination, and the context still names the source run. */
-    mockMessagesKey = 'convo-2';
-    render(withChat(<MessagesView messagesTree={[]} messages={[]} />));
-
-    expect(screen.getByTestId('pending-steers')).toHaveAttribute('data-conversation-id', 'convo-2');
   });
 });

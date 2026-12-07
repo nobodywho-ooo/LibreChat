@@ -1,4 +1,4 @@
-use chat_application::{ConversationService, TurnService};
+use chat_application::{ConversationService, FeedbackService, TurnService};
 use shared_application::Db;
 
 use crate::{
@@ -8,12 +8,15 @@ use crate::{
 
 pub type Conversations =
     ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
+pub type Feedbacks =
+    FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, VllmClient>;
 pub type Runner = TurnRunner<PgConversationRepository, PgMessageRepository, VllmClient>;
 
 #[derive(Clone)]
 pub struct Chat {
     pub(crate) conversations: Conversations,
+    pub(crate) feedback: Feedbacks,
     pub(crate) turns: Turns,
     pub(crate) runner: Runner,
     pub(crate) generations: Generations,
@@ -27,6 +30,11 @@ impl Chat {
         let events = UserEvents::default();
         Self {
             conversations: ConversationService::new(
+                PgConversationRepository,
+                PgMessageRepository,
+                PgMessageFeedbackRepository,
+            ),
+            feedback: FeedbackService::new(
                 PgConversationRepository,
                 PgMessageRepository,
                 PgMessageFeedbackRepository,

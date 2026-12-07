@@ -31,7 +31,8 @@ async fn set_feedback(
     let mut tx = db.write(actor).await.unwrap();
     let result = build_feedback_service()
         .set_feedback(&mut tx, message_id, feedback)
-        .await;
+        .await
+        .map(|rated| rated.feedback);
     tx.commit(()).await.unwrap().into_inner();
     result
 }

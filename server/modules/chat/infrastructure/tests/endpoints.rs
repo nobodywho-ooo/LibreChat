@@ -432,3 +432,85 @@ async fn pages_follow_the_cursor(pool: sqlx::PgPool) {
     assert_eq!(ids, started);
     assert_eq!(second["nextCursor"], Value::Null);
 }
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_reply_is_rated_and_the_rating_comes_back_with_the_conversation(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+    let (_, started) = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi!" })),
+        )
+        .await;
+    let id = started["conversationId"].as_str().unwrap().to_owned();
+    let stream = app
+        .send(
+            Method::GET,
+            &format!("/api/conversations/{id}/generation"),
+            "alice",
+            None,
+        )
+        .await;
+    read_sse_events(stream, usize::MAX).await;
+    let (_, detail) = app
+        .call(Method::GET, &format!("/api/conversations/{id}"), "alice", None)
+        .await;
+    let user_message_id = detail["messages"][0]["messageId"].as_str().unwrap().to_owned();
+    let reply_id = detail["messages"][1]["messageId"].as_str().unwrap().to_owned();
+    let feedback_uri = |message_id: &str| format!("/api/conversations/{id}/messages/{message_id}/feedback");
+    let rating = json!({ "rating": "thumbsDown", "tag": "inaccurate", "text": "wrong year" });
+
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &feedback_uri(&reply_id),
+            "alice",
+            Some(json!({ "feedback": rating })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({ "conversationId": id, "messageId": reply_id, "feedback": rating })
+    );
+    let (_, detail) = app
+        .call(Method::GET, &format!("/api/conversations/{id}"), "alice", None)
+        .await;
+    assert_eq!(detail["messages"][1]["feedback"], rating);
+    assert_eq!(detail["messages"][0].get("feedback"), None);
+
+    let (status, body) = app
+        .call(Method::PUT, &feedback_uri(&reply_id), "alice", Some(json!({})))
+        .await;
+    assert_eq!((status, &body["feedback"]), (StatusCode::OK, &Value::Null));
+    let (_, detail) = app
+        .call(Method::GET, &format!("/api/conversations/{id}"), "alice", None)
+        .await;
+    assert_eq!(detail["messages"][1].get("feedback"), None);
+
+    let mismatched = json!({ "feedback": { "rating": "thumbsUp", "tag": "inaccurate" } });
+    let (status, body) = app
+        .call(Method::PUT, &feedback_uri(&reply_id), "alice", Some(mismatched))
+        .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_feedback" }))
+    );
+
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &feedback_uri(&user_message_id),
+            "alice",
+            Some(json!({ "feedback": rating })),
+        )
+        .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::BAD_REQUEST, json!({ "code": "message_not_rateable" }))
+    );
+}

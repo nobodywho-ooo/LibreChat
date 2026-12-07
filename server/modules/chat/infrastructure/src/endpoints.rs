@@ -3,13 +3,13 @@ use std::convert::Infallible;
 use axum::extract::{FromRef, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chat_application::{
     ConversationCursor, DeleteConversationError, GetConversationError, ListConversationsError,
-    RenameConversationError, StartTurn, StartTurnError,
+    RenameConversationError, SetFeedbackError, StartTurn, StartTurnError,
 };
-use chat_domain::{ConversationId, MessageId, MessageText, Title};
+use chat_domain::{ConversationId, Feedback, MessageId, MessageText, Title};
 use chrono::DateTime;
 use futures::StreamExt;
 use futures::stream::BoxStream;
@@ -20,6 +20,7 @@ use shared_domain::UserId;
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use uuid::Uuid;
 
+use crate::feedback_json::FeedbackJson;
 use crate::frames::ClientJson;
 use crate::{Chat, UserEvent};
 
@@ -37,6 +38,12 @@ struct ListQuery {
 #[derive(Deserialize)]
 struct RenameBody {
     title: String,
+}
+
+#[derive(Deserialize)]
+struct FeedbackBody {
+    #[serde(default)]
+    feedback: Option<FeedbackJson>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +75,10 @@ impl ChatEndpoints {
             .route(
                 "/conversations/{id}/generation",
                 get(Self::stream_generation).delete(Self::abort_generation),
+            )
+            .route(
+                "/conversations/{conversation_id}/messages/{message_id}/feedback",
+                put(Self::set_feedback),
             )
             .route("/turns", post(Self::start_turn))
             .route("/events", get(Self::stream_events))
@@ -125,7 +136,7 @@ impl ChatEndpoints {
         let messages: Vec<Value> = detail
             .messages
             .iter()
-            .map(|m| ClientJson::serialize_message(&m.message))
+            .map(|m| ClientJson::serialize_message(&m.message, detail.feedback.get(&m.message.id())))
             .collect();
         let body = json!({
             "conversation": ClientJson::serialize_conversation(
@@ -167,6 +178,40 @@ impl ChatEndpoints {
             },
         );
         Ok(committed)
+    }
+
+    async fn set_feedback(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path((_conversation_id, message_id)): Path<(Uuid, Uuid)>,
+        Json(body): Json<FeedbackBody>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let feedback =
+            body.feedback
+                .map(Feedback::try_from)
+                .transpose()
+                .map_err(|_| ApiError::BadRequest {
+                    code: "invalid_feedback",
+                })?;
+        let mut tx = db.write(actor).await?;
+        let rated = chat
+            .feedback
+            .set_feedback(&mut tx, MessageId(message_id), feedback)
+            .await
+            .map_err(|err| match err {
+                SetFeedbackError::NotFound => ApiError::NotFound,
+                SetFeedbackError::NotRateable => ApiError::BadRequest {
+                    code: "message_not_rateable",
+                },
+                SetFeedbackError::Database(err) => err.into(),
+            })?;
+        let body = json!({
+            "conversationId": rated.conversation_id.to_string(),
+            "messageId": rated.message_id.to_string(),
+            "feedback": rated.feedback.as_ref().map(FeedbackJson::from),
+        });
+        Ok(tx.commit(Json(body)).await?)
     }
 
     async fn delete_conversation(

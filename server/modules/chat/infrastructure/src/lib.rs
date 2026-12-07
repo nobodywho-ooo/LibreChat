@@ -4,6 +4,7 @@
 
 mod chat;
 mod endpoints;
+mod feedback_json;
 pub mod frames;
 mod generation;
 mod generations;
@@ -12,7 +13,7 @@ mod repositories;
 mod user_events;
 mod vllm;
 
-pub use chat::{Chat, Conversations, Runner, Turns};
+pub use chat::{Chat, Conversations, Feedbacks, Runner, Turns};
 pub use endpoints::ChatEndpoints;
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};

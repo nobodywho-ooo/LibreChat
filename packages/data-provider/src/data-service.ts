@@ -11,6 +11,7 @@ import type { ScheduleMCPConsentView, ConfirmScheduleMCPConsent } from './types/
 import type { IdentityFlow, IdentityLoginRequest, IdentityLogoutFlow } from './types/identity';
 import type { TAdminUsersParams, TAdminUsersResponse } from './types/adminUsers';
 import type { CodeSetupAttempt, CodeSetupApprovalRequest } from './codeSetup';
+import type { TMinimalFeedback } from './feedback';
 import type { TFileConfig } from './file-config';
 import type * as tl from './types/tools';
 import type * as t from './types';
@@ -20,6 +21,7 @@ import * as permissions from './accessPermissions';
 import * as endpoints from './api-endpoints';
 import { uploadEventStream } from './upload';
 import * as mcp from './types/mcpServers';
+import { getTagByKey } from './feedback';
 import * as sch from './types/schedules';
 import * as a from './types/assistants';
 import * as m from './types/mutations';
@@ -1079,6 +1081,17 @@ export function clearAllConversations(): Promise<unknown> {
 
 type ChatConversation = s.TConversation & { generating?: boolean };
 type ChatConversationDetail = { conversation: ChatConversation; messages: s.TMessage[] };
+type ChatWireMessage = Omit<s.TMessage, 'feedback'> & { feedback?: TMinimalFeedback };
+
+/** The backend sends a rating's tag as its key; the message views read the full tag.
+ *  `TMessage['feedback']` intersects both shapes, so the hydrated value is cast to it. */
+const hydrateFeedback = ({ feedback, ...message }: ChatWireMessage): s.TMessage =>
+  feedback == null
+    ? message
+    : {
+        ...message,
+        feedback: { ...feedback, tag: getTagByKey(feedback.tag) } as s.TMessage['feedback'],
+      };
 
 /** Conversations with a reply being generated, kept current by the `/api/events` stream. */
 export const activeGenerations = new Set<string>();
@@ -1098,12 +1111,12 @@ const getConversationDetail = async (
   conversationId: string,
   signal?: AbortSignal,
 ): Promise<ChatConversationDetail> => {
-  const detail = await request.get<ChatConversationDetail>(
+  const detail = await request.get<{ conversation: ChatConversation; messages: ChatWireMessage[] }>(
     endpoints.chatConversation(conversationId),
     signal ? { signal } : undefined,
   );
   trackGeneration(detail.conversation);
-  return detail;
+  return { ...detail, messages: detail.messages.map(hydrateFeedback) };
 };
 
 /** Pinned, archived, searched, tagged, project and file views do not exist on the backend;

@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use chat_application::{CompletedTurn, ConversationView, Delta};
-use chat_domain::{Author, ConversationId, Message, MessageId, MessageStatus, PartIndex, Title};
+use chat_domain::{Author, ConversationId, Feedback, Message, MessageId, MessageStatus, PartIndex, Title};
 use serde_json::{Value, json};
 
+use crate::feedback_json::FeedbackJson;
 use crate::repositories::ContentPartJson;
 
 pub const ENDPOINT: &str = "vllm";
@@ -43,7 +44,7 @@ impl Frame {
         Frame::encode(&json!({
             "created": true,
             "streamId": user_message.conversation_id().to_string(),
-            "message": ClientJson::serialize_message(user_message),
+            "message": ClientJson::serialize_message(user_message, None),
         }))
     }
 
@@ -86,8 +87,8 @@ impl Frame {
             "final": true,
             "conversation": ClientJson::serialize_conversation(&turn.conversation, false),
             "title": turn.conversation.title,
-            "requestMessage": ClientJson::serialize_message(user_message),
-            "responseMessage": ClientJson::serialize_message(&turn.reply),
+            "requestMessage": ClientJson::serialize_message(user_message, None),
+            "responseMessage": ClientJson::serialize_message(&turn.reply, None),
         });
         if turn.reply.status() == MessageStatus::Unfinished {
             frame["aborted"] = json!(true);
@@ -110,13 +111,13 @@ impl Frame {
 pub(crate) struct ClientJson;
 
 impl ClientJson {
-    pub(crate) fn serialize_message(message: &Message) -> Value {
+    pub(crate) fn serialize_message(message: &Message, feedback: Option<&Feedback>) -> Value {
         let (sender, from_user) = match message.author() {
             Author::User(_) => ("User", true),
             Author::Model => ("Assistant", false),
         };
         let content: Vec<ContentPartJson> = message.content().iter().map(Into::into).collect();
-        json!({
+        let mut json = json!({
             "messageId": message.id().to_string(),
             "conversationId": message.conversation_id().to_string(),
             "parentMessageId": message.parent_id().map_or_else(|| NO_PARENT.to_owned(), |p| p.to_string()),
@@ -127,7 +128,11 @@ impl ClientJson {
             "endpoint": ENDPOINT,
             "error": message.status() == MessageStatus::Error,
             "unfinished": message.status() == MessageStatus::Unfinished,
-        })
+        });
+        if let Some(feedback) = feedback {
+            json["feedback"] = json!(FeedbackJson::from(feedback));
+        }
+        json
     }
 
     pub(crate) fn serialize_conversation(conversation: &ConversationView, generating: bool) -> Value {

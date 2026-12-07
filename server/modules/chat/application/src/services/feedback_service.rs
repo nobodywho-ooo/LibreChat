@@ -1,4 +1,4 @@
-use chat_domain::{ConversationPolicy, Feedback, MessageId};
+use chat_domain::{ConversationId, ConversationPolicy, Feedback, MessageId};
 use shared_application::{DbError, Tx};
 
 use crate::{ConversationRepository, MessageFeedbackRepository, MessageRepository};
@@ -13,6 +13,13 @@ where
     conversations: C,
     messages: M,
     feedback: F,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RatedMessage {
+    pub conversation_id: ConversationId,
+    pub message_id: MessageId,
+    pub feedback: Option<Feedback>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,7 +51,7 @@ where
         tx: &mut Tx,
         message_id: MessageId,
         feedback: Option<Feedback>,
-    ) -> Result<Option<Feedback>, SetFeedbackError> {
+    ) -> Result<RatedMessage, SetFeedbackError> {
         let user = tx.actor().user_id().ok_or(SetFeedbackError::NotFound)?;
         let message = self
             .messages
@@ -66,6 +73,10 @@ where
             Some(feedback) => self.feedback.upsert(tx, message_id, user, feedback).await?,
             None => self.feedback.delete(tx, message_id, user).await?,
         }
-        Ok(feedback)
+        Ok(RatedMessage {
+            conversation_id: conversation.id(),
+            message_id,
+            feedback,
+        })
     }
 }

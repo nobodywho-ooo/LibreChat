@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chat_domain::ConversationId;
@@ -10,6 +10,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use crate::frames::Frame;
+use crate::lock::LockIgnoringPoison;
 
 #[derive(Clone, Default)]
 pub struct Generations {
@@ -33,16 +34,6 @@ pub struct Generation {
 struct Log {
     frames: Vec<Frame>,
     finished: bool,
-}
-
-trait LockIgnoringPoison<T> {
-    fn lock_ignoring_poison(&self) -> MutexGuard<'_, T>;
-}
-
-impl<T> LockIgnoringPoison<T> for Mutex<T> {
-    fn lock_ignoring_poison(&self) -> MutexGuard<'_, T> {
-        self.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 impl Generations {
@@ -74,13 +65,8 @@ impl Generations {
             .cloned()
     }
 
-    pub fn list_running_for(&self, user: UserId) -> Vec<ConversationId> {
-        self.by_conversation
-            .lock_ignoring_poison()
-            .values()
-            .filter(|g| !g.is_finished() && g.is_visible_to(user))
-            .map(|g| g.conversation_id)
-            .collect()
+    pub fn is_running(&self, conversation_id: ConversationId) -> bool {
+        self.get(conversation_id).is_some_and(|g| !g.is_finished())
     }
 
     pub fn forget_after(&self, generation: &Arc<Generation>, delay: Duration) {

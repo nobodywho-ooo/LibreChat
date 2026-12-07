@@ -78,7 +78,7 @@ describe('ResumableSubscription', () => {
   it('builds the stream route with the resume cursor and generation fence', () => {
     const { sub } = setup({ streamId: 'c 1', isResume: true });
     const url = new URL(sub.url(), 'http://localhost');
-    expect(url.pathname).toBe('/api/agents/chat/stream/c%201');
+    expect(url.pathname).toBe('/api/conversations/c%201/generation');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       resume: 'true',
       generationCreatedAt: '2000',

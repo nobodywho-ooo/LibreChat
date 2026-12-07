@@ -21,6 +21,7 @@ pub struct AppState {
     pub db: Db,
     pub kratos: KratosClient,
     pub user_management: user_management_infrastructure::Service,
+    pub chat: chat_infrastructure::Chat,
 }
 
 impl FromRef<AppState> for Db {
@@ -38,6 +39,12 @@ impl FromRef<AppState> for KratosClient {
 impl FromRef<AppState> for user_management_infrastructure::Service {
     fn from_ref(state: &AppState) -> Self {
         state.user_management.clone()
+    }
+}
+
+impl FromRef<AppState> for chat_infrastructure::Chat {
+    fn from_ref(state: &AppState) -> Self {
+        state.chat.clone()
     }
 }
 
@@ -62,6 +69,7 @@ impl AppState {
         // not ported yet and answers 501 so the frontend shows what is missing.
         let api = Router::new()
             .merge(user_management_infrastructure::UserEndpoints::build_router())
+            .merge(chat_infrastructure::ChatEndpoints::build_router())
             .nest("/identity", KratosProxy::build_router())
             .fallback(Self::respond_not_implemented);
 

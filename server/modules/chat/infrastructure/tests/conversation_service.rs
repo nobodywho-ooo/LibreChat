@@ -54,7 +54,7 @@ async fn strangers_see_nothing_and_only_the_creator_deletes(pool: sqlx::PgPool) 
 
     let mut tx = db.write(bob).await.unwrap();
     assert!(matches!(
-        build_conversation_service().get(&mut tx, id).await,
+        build_conversation_service().get_detail(&mut tx, id).await,
         Err(GetConversationError::NotFound)
     ));
     assert!(matches!(
@@ -77,7 +77,7 @@ async fn strangers_see_nothing_and_only_the_creator_deletes(pool: sqlx::PgPool) 
         .rename(&mut tx, id, Title::parse("Shared").unwrap())
         .await
         .unwrap();
-    assert_eq!(renamed.title.as_deref(), Some("Shared"));
+    assert_eq!(renamed.title().map(Title::as_str), Some("Shared"));
     assert!(matches!(
         build_conversation_service().delete(&mut tx, id).await,
         Err(DeleteConversationError::Forbidden)
@@ -87,15 +87,16 @@ async fn strangers_see_nothing_and_only_the_creator_deletes(pool: sqlx::PgPool) 
     let mut tx = db.write(alice).await.unwrap();
     assert_eq!(
         build_conversation_service()
-            .list_messages(&mut tx, id)
+            .get_detail(&mut tx, id)
             .await
             .unwrap()
+            .messages
             .len(),
         1
     );
     build_conversation_service().delete(&mut tx, id).await.unwrap();
     assert!(matches!(
-        build_conversation_service().get(&mut tx, id).await,
+        build_conversation_service().get_detail(&mut tx, id).await,
         Err(GetConversationError::NotFound)
     ));
 }

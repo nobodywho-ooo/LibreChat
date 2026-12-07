@@ -9,6 +9,12 @@ pub struct ConversationService<C: ConversationRepository, M: MessageRepository> 
     messages: M,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationDetail {
+    pub conversation: ConversationView,
+    pub messages: Vec<MessageView>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ListConversationsError {
     #[error("forbidden")]
@@ -19,14 +25,6 @@ pub enum ListConversationsError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum GetConversationError {
-    #[error("not found")]
-    NotFound,
-    #[error(transparent)]
-    Database(#[from] DbError),
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ListMessagesError {
     #[error("not found")]
     NotFound,
     #[error(transparent)]
@@ -74,29 +72,24 @@ impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> 
             .await?)
     }
 
-    pub async fn get(
+    pub async fn get_detail(
         &self,
         tx: &mut Tx,
         id: ConversationId,
-    ) -> Result<ConversationView, GetConversationError> {
+    ) -> Result<ConversationDetail, GetConversationError> {
         if self.find_readable(tx, id).await?.is_none() {
             return Err(GetConversationError::NotFound);
         }
-        self.conversations
+        let conversation = self
+            .conversations
             .find_view(tx, id)
             .await?
-            .ok_or(GetConversationError::NotFound)
-    }
-
-    pub async fn list_messages(
-        &self,
-        tx: &mut Tx,
-        id: ConversationId,
-    ) -> Result<Vec<MessageView>, ListMessagesError> {
-        if self.find_readable(tx, id).await?.is_none() {
-            return Err(ListMessagesError::NotFound);
-        }
-        Ok(self.messages.list_by_conversation(tx, id).await?)
+            .ok_or(GetConversationError::NotFound)?;
+        let messages = self.messages.list_by_conversation(tx, id).await?;
+        Ok(ConversationDetail {
+            conversation,
+            messages,
+        })
     }
 
     pub async fn rename(
@@ -104,7 +97,7 @@ impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> 
         tx: &mut Tx,
         id: ConversationId,
         title: Title,
-    ) -> Result<ConversationView, RenameConversationError> {
+    ) -> Result<Conversation, RenameConversationError> {
         let mut conversation = self
             .conversations
             .find_for_update(tx, id)
@@ -113,13 +106,14 @@ impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> 
             .ok_or(RenameConversationError::NotFound)?;
         conversation.rename(title);
         self.conversations.save_title(tx, &conversation).await?;
-        self.conversations
-            .find_view(tx, id)
-            .await?
-            .ok_or(RenameConversationError::NotFound)
+        Ok(conversation)
     }
 
-    pub async fn delete(&self, tx: &mut Tx, id: ConversationId) -> Result<(), DeleteConversationError> {
+    pub async fn delete(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> Result<Conversation, DeleteConversationError> {
         let conversation = self
             .conversations
             .find_for_update(tx, id)
@@ -129,7 +123,8 @@ impl<C: ConversationRepository, M: MessageRepository> ConversationService<C, M> 
         if !ConversationPolicy::can_delete(tx.actor(), &conversation) {
             return Err(DeleteConversationError::Forbidden);
         }
-        Ok(self.conversations.delete(tx, id).await?)
+        self.conversations.delete(tx, id).await?;
+        Ok(conversation)
     }
 
     async fn find_readable(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<Conversation>, DbError> {

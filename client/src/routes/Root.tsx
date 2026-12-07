@@ -5,6 +5,7 @@ import { useMediaQuery } from '@librechat/client';
 import {
   useFileMap,
   useAgentsMap,
+  useChatEvents,
   useAuthContext,
   useReplyAlerts,
   useUnseenBadge,
@@ -150,6 +151,7 @@ function RootLayout() {
   );
 
   useSearchEnabled(isAuthenticated);
+  useChatEvents(isAuthenticated);
 
   useEffect(() => {
     if (termsData) {

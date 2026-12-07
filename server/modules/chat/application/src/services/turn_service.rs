@@ -41,6 +41,7 @@ pub struct StartTurn {
 #[derive(Debug, Clone)]
 pub struct StartedTurn {
     pub conversation_id: ConversationId,
+    pub is_new_conversation: bool,
     pub participants: Vec<UserId>,
     pub user_message: Message,
     pub reply_id: MessageId,
@@ -162,6 +163,7 @@ where
 
         Ok(StartedTurn {
             conversation_id: conversation.id(),
+            is_new_conversation: input.conversation_id.is_none(),
             participants: conversation.participants().collect(),
             user_message,
             reply_id: MessageId::new(),

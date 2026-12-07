@@ -152,6 +152,16 @@ export const apiKeyById = (id: string) => `${apiKeysEndpoint}/${id}`;
 
 export const conversationsRoot = `${BASE_URL}/api/convos`;
 
+const chatConversationsRoot = `${BASE_URL}/api/conversations`;
+export const chatConversations = (params: { cursor?: string; limit?: number }) =>
+  `${chatConversationsRoot}${buildQuery(params)}`;
+export const chatConversation = (conversationId: string) =>
+  `${chatConversationsRoot}/${encodeURIComponent(conversationId)}`;
+export const chatGeneration = (conversationId: string) =>
+  `${chatConversation(conversationId)}/generation`;
+export const chatTurns = () => `${BASE_URL}/api/turns`;
+export const chatEvents = () => `${BASE_URL}/api/events`;
+
 export const conversations = (params: q.ConversationListParams) => {
   return `${conversationsRoot}${buildQuery(params)}`;
 };

@@ -1,0 +1,434 @@
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::{FromRef, State};
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chat_infrastructure::{Chat, ChatEndpoints, VllmClient};
+use futures::stream;
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use shared_application::{Committed, Db};
+use shared_domain::Actor;
+use shared_infrastructure::kratos::Identity;
+use shared_infrastructure::{ApiError, Authenticator, KratosClient};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use common::create_user;
+
+const REPLY: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Easy.\"}}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{\"content\":\"there!\"}}]}\n\n",
+    "data: [DONE]\n\n",
+);
+
+async fn serve_completions(Json(body): Json<Value>) -> Response {
+    if body["stream"] == json!(true) {
+        let chunks: Vec<Result<&'static str, std::io::Error>> = vec![Ok(REPLY)];
+        return Response::builder()
+            .header("content-type", "text/event-stream")
+            .body(Body::from_stream(stream::iter(chunks)))
+            .unwrap();
+    }
+    Json(json!({ "choices": [{ "message": { "content": "Greeting" } }] })).into_response()
+}
+
+async fn serve_whoami(State(sessions): State<Arc<HashMap<String, Uuid>>>, headers: HeaderMap) -> Response {
+    let token = headers
+        .get("x-session-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    match sessions.get(token) {
+        Some(id) => {
+            Json(json!({ "identity": { "id": id, "traits": { "email": "x@example.com" } } })).into_response()
+        }
+        None => StatusCode::UNAUTHORIZED.into_response(),
+    }
+}
+
+async fn start_server(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[derive(Clone)]
+struct TestState {
+    db: Db,
+    kratos: KratosClient,
+    chat: Chat,
+    actors: Arc<HashMap<Uuid, Actor>>,
+}
+
+impl FromRef<TestState> for Db {
+    fn from_ref(state: &TestState) -> Self {
+        state.db.clone()
+    }
+}
+
+impl FromRef<TestState> for Chat {
+    fn from_ref(state: &TestState) -> Self {
+        state.chat.clone()
+    }
+}
+
+impl Authenticator for TestState {
+    fn kratos(&self) -> &KratosClient {
+        &self.kratos
+    }
+
+    async fn resolve_actor(&self, identity: &Identity) -> Result<Committed<Actor>, ApiError> {
+        let actor = *self.actors.get(&identity.id).ok_or(ApiError::Unauthorized)?;
+        Ok(self.db.read(Actor::System).await?.commit(actor).await?)
+    }
+}
+
+struct TestApp {
+    router: Router,
+}
+
+impl TestApp {
+    async fn start(db: Db, users: &[(&str, Actor)]) -> Self {
+        let identities: Vec<(String, Uuid, Actor)> = users
+            .iter()
+            .map(|(token, actor)| ((*token).to_owned(), Uuid::now_v7(), *actor))
+            .collect();
+        let sessions: HashMap<String, Uuid> = identities.iter().map(|(t, id, _)| (t.clone(), *id)).collect();
+        let actors: HashMap<Uuid, Actor> = identities.iter().map(|(_, id, a)| (*id, *a)).collect();
+
+        let kratos_url = start_server(
+            Router::new()
+                .route("/sessions/whoami", get(serve_whoami))
+                .with_state(Arc::new(sessions)),
+        )
+        .await;
+        let vllm_url =
+            start_server(Router::new().route("/v1/chat/completions", post(serve_completions))).await;
+
+        let state = TestState {
+            chat: Chat::new(
+                db.clone(),
+                VllmClient::new(&vllm_url, None, "test-model").unwrap(),
+            ),
+            db,
+            kratos: KratosClient::new(&kratos_url).unwrap(),
+            actors: Arc::new(actors),
+        };
+        Self {
+            router: Router::new()
+                .nest("/api", ChatEndpoints::build_router())
+                .with_state(state),
+        }
+    }
+
+    async fn send(&self, method: Method, uri: &str, token: &str, body: Option<Value>) -> Response {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-session-token", token)
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        self.router.clone().oneshot(request).await.unwrap()
+    }
+
+    async fn call(&self, method: Method, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let response = self.send(method, uri, token, body).await;
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+}
+
+async fn read_sse_events(response: Response, wanted: usize) -> Vec<(String, Value)> {
+    let mut body = response.into_body();
+    let mut buffer = String::new();
+    let mut events = Vec::new();
+    while events.len() < wanted {
+        let Some(frame) = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .unwrap()
+        else {
+            break;
+        };
+        if let Ok(data) = frame.unwrap().into_data() {
+            buffer.push_str(std::str::from_utf8(&data).unwrap());
+        }
+        while let Some(end) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..end + 2).collect();
+            let mut name = String::from("message");
+            let mut data = None;
+            for line in block.lines() {
+                if let Some(value) = line.strip_prefix("event: ") {
+                    name = value.to_owned();
+                } else if let Some(value) = line.strip_prefix("data: ") {
+                    data = Some(serde_json::from_str(value).unwrap());
+                }
+            }
+            if let Some(data) = data {
+                events.push((name, data));
+            }
+        }
+    }
+    events
+}
+
+fn describe_frame(frame: &Value) -> String {
+    ["created", "final"]
+        .into_iter()
+        .find(|key| frame.get(key).is_some())
+        .map_or_else(|| frame["event"].as_str().unwrap().to_owned(), str::to_owned)
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_turn_streams_its_reply_and_lands_in_the_conversation(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+    let events = app.send(Method::GET, "/api/events", "alice", None).await;
+    let events = tokio::spawn(read_sse_events(events, 4));
+
+    let (status, started) = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi!" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = started["conversationId"].as_str().unwrap().to_owned();
+
+    let stream = app
+        .send(
+            Method::GET,
+            &format!("/api/conversations/{id}/generation"),
+            "alice",
+            None,
+        )
+        .await;
+    assert_eq!(stream.status(), StatusCode::OK);
+    let frames: Vec<String> = read_sse_events(stream, usize::MAX)
+        .await
+        .iter()
+        .map(|(_, frame)| describe_frame(frame))
+        .collect();
+    assert_eq!(
+        frames,
+        [
+            "created",
+            "on_run_step",
+            "on_reasoning_delta",
+            "on_run_step",
+            "on_message_delta",
+            "on_message_delta",
+            "title",
+            "final"
+        ]
+    );
+
+    let pushed: Vec<Value> = events.await.unwrap().into_iter().map(|(_, e)| e).collect();
+    assert_eq!(
+        pushed
+            .iter()
+            .map(|e| e["type"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "conversation_created",
+            "generation_started",
+            "title_set",
+            "generation_finished"
+        ]
+    );
+    assert!(pushed.iter().all(|e| e["conversationId"] == id));
+
+    let (_, list) = app.call(Method::GET, "/api/conversations", "alice", None).await;
+    assert_eq!(list["conversations"][0]["conversationId"], id);
+    assert_eq!(list["conversations"][0]["title"], "Greeting");
+    assert_eq!(list["conversations"][0]["generating"], false);
+    assert_eq!(list["nextCursor"], Value::Null);
+
+    let (status, detail) = app
+        .call(Method::GET, &format!("/api/conversations/{id}"), "alice", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let messages = detail["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1]["text"], "Hello there!");
+    assert_eq!(messages[1]["parentMessageId"], messages[0]["messageId"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn strangers_cannot_see_stream_rename_or_delete(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let bob = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice), ("bob", bob)]).await;
+    let (_, started) = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi!" })),
+        )
+        .await;
+    let conversation = format!(
+        "/api/conversations/{}",
+        started["conversationId"].as_str().unwrap()
+    );
+
+    assert_eq!(
+        app.call(Method::GET, &conversation, "bob", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let generation = format!("{conversation}/generation");
+    assert_eq!(
+        app.send(Method::GET, &generation, "bob", None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let rename = Some(json!({ "title": "Mine now" }));
+    assert_eq!(
+        app.call(Method::PATCH, &conversation, "bob", rename).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.call(Method::DELETE, &conversation, "bob", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, list) = app.call(Method::GET, "/api/conversations", "bob", None).await;
+    assert_eq!(list["conversations"], json!([]));
+    assert_eq!(
+        app.call(Method::GET, "/api/conversations", "nobody", None)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn the_owner_renames_and_deletes(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+    let (_, started) = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi!" })),
+        )
+        .await;
+    let id = started["conversationId"].as_str().unwrap();
+    let conversation = format!("/api/conversations/{id}");
+    read_sse_events(
+        app.send(Method::GET, &format!("{conversation}/generation"), "alice", None)
+            .await,
+        usize::MAX,
+    )
+    .await;
+
+    let (status, renamed) = app
+        .call(
+            Method::PATCH,
+            &conversation,
+            "alice",
+            Some(json!({ "title": "  Plans  " })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["title"], "Plans");
+    let (_, detail) = app.call(Method::GET, &conversation, "alice", None).await;
+    assert_eq!(detail["conversation"]["title"], "Plans");
+
+    assert_eq!(
+        app.call(Method::DELETE, &conversation, "alice", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.call(Method::GET, &conversation, "alice", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn bad_input_is_rejected_with_a_code(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+
+    let empty = json!({ "messageId": Uuid::now_v7(), "text": "   " });
+    let (status, body) = app.call(Method::POST, "/api/turns", "alice", Some(empty)).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_message" }))
+    );
+
+    let orphan = json!({ "messageId": Uuid::now_v7(), "parentMessageId": Uuid::now_v7(), "text": "Hi" });
+    let (status, body) = app.call(Method::POST, "/api/turns", "alice", Some(orphan)).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::BAD_REQUEST, json!({ "code": "parent_not_found" }))
+    );
+
+    let (status, body) = app
+        .call(Method::GET, "/api/conversations?cursor=nonsense", "alice", None)
+        .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_cursor" }))
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn pages_follow_the_cursor(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+    let mut started = Vec::new();
+    for _ in 0..3 {
+        let (_, body) = app
+            .call(
+                Method::POST,
+                "/api/turns",
+                "alice",
+                Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi" })),
+            )
+            .await;
+        started.push(body["conversationId"].as_str().unwrap().to_owned());
+    }
+    started.reverse();
+
+    let (_, first) = app
+        .call(Method::GET, "/api/conversations?limit=2", "alice", None)
+        .await;
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let (_, second) = app
+        .call(
+            Method::GET,
+            &format!("/api/conversations?limit=2&cursor={cursor}"),
+            "alice",
+            None,
+        )
+        .await;
+
+    let ids: Vec<&str> = first["conversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(second["conversations"].as_array().unwrap())
+        .map(|c| c["conversationId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, started);
+    assert_eq!(second["nextCursor"], Value::Null);
+}

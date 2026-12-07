@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { QueryKeys, dataService } from 'librechat-data-provider';
 import { ACTIVE_JOBS_SUCCESSOR_GRACE_MS } from '@librechat/chat/react';
 import { useQuery, useQueries, useQueryClient } from '@tanstack/react-query';
-import { apiBaseUrl, QueryKeys, request, dataService } from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
 import type { StreamStatusResponse } from '@librechat/chat';
 import {
@@ -10,7 +10,6 @@ import {
   setDocumentTitle,
   findManualConvoTitleInAllQueries,
 } from '~/utils';
-import { generationProtocolHeaders, withGenerationProtocolQuery } from './protocol';
 import { useGetStartupConfig } from '../Endpoints';
 
 export type { StreamStatusResponse } from '@librechat/chat';
@@ -18,10 +17,13 @@ export type { StreamStatusResponse } from '@librechat/chat';
 export const streamStatusQueryKey = (conversationId: string) => ['streamStatus', conversationId];
 
 export const fetchStreamStatus = async (conversationId: string): Promise<StreamStatusResponse> => {
-  return request.get<StreamStatusResponse>(
-    withGenerationProtocolQuery(`${apiBaseUrl()}/api/agents/chat/status/${conversationId}`),
-    { headers: generationProtocolHeaders() },
-  );
+  const conversation = await dataService.getConversationById(conversationId).catch(() => null);
+  const generating = (conversation as { generating?: boolean } | null)?.generating === true;
+  return (
+    generating
+      ? { active: true, streamId: conversationId, status: 'running', createdAt: Date.now() }
+      : { active: false }
+  ) as StreamStatusResponse;
 };
 
 export function useStreamStatus(conversationId: string | undefined, enabled = true) {

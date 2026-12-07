@@ -141,7 +141,7 @@ export class ResumableSubscription {
 
   /** The stream route, with the resume cursor and generation fence in its query. */
   url(): string {
-    const baseUrl = `${apiBaseUrl()}/api/agents/chat/stream/${encodeURIComponent(this.streamId)}`;
+    const baseUrl = `${apiBaseUrl()}/api/conversations/${encodeURIComponent(this.streamId)}/generation`;
     const query = new URLSearchParams();
     if (this.isResume) {
       query.set('resume', 'true');

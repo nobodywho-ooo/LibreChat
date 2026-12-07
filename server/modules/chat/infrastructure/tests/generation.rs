@@ -4,7 +4,7 @@ mod common;
 
 use chat_application::Delta;
 use chat_infrastructure::frames::{Frame, FrameEvent};
-use chat_infrastructure::{Generations, TurnRunner};
+use chat_infrastructure::{Generations, TurnRunner, UserEvents};
 use futures::StreamExt;
 use serde_json::Value;
 use shared_application::Db;
@@ -30,13 +30,15 @@ async fn a_late_subscriber_replays_the_whole_turn_and_the_reply_is_stored(pool: 
     let generation = generations
         .begin(turn.conversation_id, turn.participants.clone())
         .unwrap();
-    assert_eq!(
-        generations.list_running_for(alice.user_id().unwrap()),
-        [turn.conversation_id]
-    );
+    assert!(generations.is_running(turn.conversation_id));
 
     tokio::spawn({
-        let runner = TurnRunner::new(db.clone(), turns.clone(), generations.clone());
+        let runner = TurnRunner::new(
+            db.clone(),
+            turns.clone(),
+            generations.clone(),
+            UserEvents::default(),
+        );
         let (generation, turn) = (generation.clone(), turn.clone());
         async move { runner.run(alice, generation, turn).await }
     })
@@ -78,11 +80,11 @@ async fn a_late_subscriber_replays_the_whole_turn_and_the_reply_is_stored(pool: 
 
     let mut tx = db.read(alice).await.unwrap();
     let stored = build_conversation_service()
-        .list_messages(&mut tx, turn.conversation_id)
+        .get_detail(&mut tx, turn.conversation_id)
         .await
         .unwrap();
-    assert_eq!(stored.len(), 2);
-    assert!(generations.list_running_for(alice.user_id().unwrap()).is_empty());
+    assert_eq!(stored.messages.len(), 2);
+    assert!(!generations.is_running(turn.conversation_id));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -98,7 +100,12 @@ async fn a_subscriber_follows_live_frames_and_a_second_turn_waits(pool: sqlx::Pg
     let mut frames = generation.subscribe();
 
     let running = tokio::spawn({
-        let runner = TurnRunner::new(db.clone(), turns.clone(), generations.clone());
+        let runner = TurnRunner::new(
+            db.clone(),
+            turns.clone(),
+            generations.clone(),
+            UserEvents::default(),
+        );
         let (generation, turn) = (generation.clone(), turn.clone());
         async move { runner.run(alice, generation, turn).await }
     });

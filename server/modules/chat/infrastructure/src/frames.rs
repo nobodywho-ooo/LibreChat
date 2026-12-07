@@ -84,7 +84,7 @@ impl Frame {
     pub fn encode_final(user_message: &Message, turn: &CompletedTurn) -> Frame {
         let mut frame = json!({
             "final": true,
-            "conversation": ClientJson::serialize_conversation(&turn.conversation),
+            "conversation": ClientJson::serialize_conversation(&turn.conversation, false),
             "title": turn.conversation.title,
             "requestMessage": ClientJson::serialize_message(user_message),
             "responseMessage": ClientJson::serialize_message(&turn.reply),
@@ -130,13 +130,15 @@ impl ClientJson {
         })
     }
 
-    pub(crate) fn serialize_conversation(conversation: &ConversationView) -> Value {
+    pub(crate) fn serialize_conversation(conversation: &ConversationView, generating: bool) -> Value {
         json!({
             "conversationId": conversation.id.to_string(),
             "title": conversation.title,
             "endpoint": ENDPOINT,
             "createdAt": conversation.created_at,
             "updatedAt": conversation.updated_at,
+            "lastMessageAt": conversation.last_message_at,
+            "generating": generating,
         })
     }
 }

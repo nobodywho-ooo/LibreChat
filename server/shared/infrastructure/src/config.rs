@@ -16,6 +16,9 @@ pub struct Config {
     /// Kratos public API as this server reaches it (whoami, proxied flows).
     pub kratos_public_url: String,
     pub db_max_connections: u32,
+    pub vllm_base_url: String,
+    pub vllm_api_key: Option<String>,
+    pub vllm_model: String,
 }
 
 impl Config {
@@ -28,6 +31,9 @@ impl Config {
             bind_addr: Self::read_parsed("BIND_ADDR", "127.0.0.1:3180")?,
             kratos_public_url: Self::read_optional("KRATOS_PUBLIC_URL", "http://localhost:4433"),
             db_max_connections: Self::read_parsed("DB_MAX_CONNECTIONS", "10")?,
+            vllm_base_url: Self::read_optional("VLLM_BASE_URL", "http://localhost:8000"),
+            vllm_api_key: std::env::var("VLLM_API_KEY").ok().filter(|key| !key.is_empty()),
+            vllm_model: Self::read_optional("VLLM_MODEL", "default"),
         })
     }
 

@@ -19,7 +19,7 @@ jest.mock('librechat-data-provider', () => ({
   apiBaseUrl: () => '',
   QueryKeys: { conversation: 'conversation', activeJobs: 'activeJobs' },
   request: { get: jest.fn() },
-  dataService: { genTitle: jest.fn(), getActiveJobs: jest.fn() },
+  dataService: { genTitle: jest.fn(), getActiveJobs: jest.fn(), getConversationById: jest.fn() },
 }));
 
 jest.mock('@tanstack/react-query', () => ({
@@ -36,7 +36,7 @@ jest.mock('../../Endpoints', () => ({
 }));
 
 import { useQuery } from '@tanstack/react-query';
-import { request } from 'librechat-data-provider';
+import { dataService } from 'librechat-data-provider';
 import {
   fetchStreamStatus,
   genTitleQueryKey,
@@ -52,15 +52,24 @@ import {
   ACTIVE_JOBS_SUCCESSOR_GRACE_MS,
 } from '../queries';
 
-describe('fetchStreamStatus generation protocol advertisement', () => {
-  it('sends v2 in both the query and header', async () => {
-    (request.get as jest.Mock).mockResolvedValueOnce({ active: false });
+describe('fetchStreamStatus', () => {
+  it('reports a running generation from the conversation detail', async () => {
+    (dataService.getConversationById as jest.Mock).mockResolvedValueOnce({ generating: true });
+
+    await expect(fetchStreamStatus('conversation-1')).resolves.toMatchObject({
+      active: true,
+      streamId: 'conversation-1',
+      status: 'running',
+    });
+  });
+
+  it('reports nothing running when the conversation is idle or missing', async () => {
+    (dataService.getConversationById as jest.Mock)
+      .mockResolvedValueOnce({ generating: false })
+      .mockRejectedValueOnce(new Error('not found'));
 
     await expect(fetchStreamStatus('conversation-1')).resolves.toEqual({ active: false });
-    expect(request.get).toHaveBeenCalledWith(
-      '/api/agents/chat/status/conversation-1?generationProtocolVersion=2',
-      { headers: { 'X-LibreChat-Generation-Protocol': '2' } },
-    );
+    await expect(fetchStreamStatus('conversation-1')).resolves.toEqual({ active: false });
   });
 });
 

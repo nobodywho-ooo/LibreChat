@@ -245,7 +245,7 @@ describe('chat transport boundary', () => {
       expect(request.payload).toEqual(expect.objectContaining({ text: 'Hello' }));
       expect(options.signal).toBeInstanceOf(AbortSignal);
       expect(fake.transport.stream).toHaveBeenCalledWith();
-      expect(fake.streams[0].url).toContain('/api/agents/chat/stream/convo-1');
+      expect(fake.streams[0].url).toContain('/api/conversations/convo-1/generation');
       expect(fake.streams[0].url).toContain('generationCreatedAt=1000');
     });
 
@@ -586,11 +586,14 @@ describe('chat transport boundary', () => {
       status = { active: false };
       /** The status read is the server's answer to "is anything running"; the stream itself
        *  comes from the fake transport. */
-      jest
-        .spyOn(request, 'get')
-        .mockImplementation(async (url: string) =>
-          url.includes('/api/agents/chat/status/') ? status : [],
-        );
+      jest.spyOn(request, 'get').mockImplementation(async (url: string) =>
+        url.includes('/api/conversations/')
+          ? {
+              conversation: { conversationId: 'convo-1', generating: status.active },
+              messages: [],
+            }
+          : [],
+      );
     });
 
     afterEach(() => {
@@ -631,7 +634,7 @@ describe('chat transport boundary', () => {
 
       await waitFor(() => expect(fake.streams).toHaveLength(1));
       expect(fake.transport.stream).toHaveBeenCalledWith();
-      expect(fake.streams[0].url).toContain('/api/agents/chat/stream/convo-1');
+      expect(fake.streams[0].url).toContain('/api/conversations/convo-1/generation');
       expect(fake.streams[0].url).toContain('resume=true');
       expect(fake.streams[0].url).toContain('generationCreatedAt=2000');
       expect(fake.transport.start).not.toHaveBeenCalled();
@@ -837,8 +840,8 @@ describe('chat transport boundary', () => {
       jest
         .spyOn(request, 'get')
         .mockImplementation(async (url: string) =>
-          url.includes('/api/agents/chat/status/')
-            ? { active: false, createdAt: 1000, generationProtocolVersion: 2 }
+          url.includes('/api/conversations/')
+            ? { conversation: { conversationId: 'convo-1', generating: false }, messages: [] }
             : [],
         );
     });

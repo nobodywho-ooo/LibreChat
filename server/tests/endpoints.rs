@@ -2,6 +2,7 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use chat_infrastructure::{Chat, VllmClient};
 use http_body_util::BodyExt;
 use shared_application::Db;
 use shared_infrastructure::{Config, KratosClient};
@@ -10,10 +11,13 @@ use tower::ServiceExt;
 fn build_app(pool: sqlx::PgPool) -> axum::Router {
     let config = Config::from_env().unwrap();
     let kratos = KratosClient::new(&config.kratos_public_url).unwrap();
+    let model = VllmClient::new(&config.vllm_base_url, None, &config.vllm_model).unwrap();
+    let db = Db::from_pool(pool);
     server::AppState {
-        db: Db::from_pool(pool),
+        db: db.clone(),
         kratos,
         user_management: user_management_infrastructure::Service::default(),
+        chat: Chat::new(db, model),
     }
     .build_router()
 }

@@ -218,7 +218,7 @@ export function updateCodeEnvironmentSettings({
 }
 
 export function getFavorites(): Promise<q.TUserFavorite[]> {
-  return request.get(`${endpoints.apiBaseUrl()}/api/user/settings/favorites`);
+  return Promise.resolve([]);
 }
 
 export function updateFavorites(favorites: q.TUserFavorite[]): Promise<q.TUserFavorite[]> {
@@ -229,7 +229,7 @@ export function updateFavorites(favorites: q.TUserFavorite[]): Promise<q.TUserFa
 
 /** Combined Pinned-section display order: favorite and pinned-chat entry keys interleaved. */
 export function getPinnedOrder(): Promise<string[]> {
-  return request.get(endpoints.pinnedOrder());
+  return Promise.resolve([]);
 }
 
 export function updatePinnedOrder(pinnedOrder: string[]): Promise<string[]> {
@@ -349,7 +349,7 @@ export function deletePreset(arg: s.TPreset | undefined): Promise<m.PresetDelete
 }
 
 export function getSearchEnabled(): Promise<boolean> {
-  return request.get(endpoints.searchEnabled());
+  return Promise.resolve(false);
 }
 
 export function getUser(): Promise<t.TUser> {
@@ -470,9 +470,18 @@ export const getStartupConfig = (
     samlImageUrl: '',
   });
 
-export const getAIEndpoints = (): Promise<t.TEndpointsConfig> => {
-  return request.get(endpoints.aiEndpoints());
-};
+/** The one model deployment the backend serves; there is no endpoint or model choice. */
+export const CHAT_ENDPOINT = 'vllm';
+
+export const getAIEndpoints = (): Promise<t.TEndpointsConfig> =>
+  Promise.resolve({
+    [CHAT_ENDPOINT]: {
+      type: s.EModelEndpoint.custom,
+      order: 0,
+      userProvide: false,
+      modelDisplayLabel: 'Assistant',
+    },
+  } as unknown as t.TEndpointsConfig);
 
 export const getTokenConfig = (): Promise<t.TTokenConfigMap> => {
   return request.get(endpoints.tokenConfig());
@@ -484,9 +493,7 @@ export const getReasoningCapabilities = (
   return request.get(endpoints.reasoningCapabilities(endpoint));
 };
 
-export const getModels = async (): Promise<t.TModelsConfig> => {
-  return request.get(endpoints.models());
-};
+export const getModels = async (): Promise<t.TModelsConfig> => ({ [CHAT_ENDPOINT]: ['default'] });
 
 /* Assistants */
 
@@ -650,11 +657,8 @@ export const getToolCalls = (params: q.GetToolCallParams): Promise<q.ToolCallRes
 
 /* Files */
 
-export const getFiles = (params?: { limit?: number }): Promise<f.TFile[]> => {
-  return request.get(
-    endpoints.files(),
-    params?.limit != null ? { params: { limit: params.limit } } : undefined,
-  );
+export const getFiles = (_params?: { limit?: number }): Promise<f.TFile[]> => {
+  return Promise.resolve([]);
 };
 
 /**
@@ -1063,30 +1067,82 @@ export function forkSharedConversation(
   });
 }
 
-export function deleteConversation(payload: t.TDeleteConversationRequest) {
-  return request.deleteWithOptions(endpoints.deleteConversation(), {
-    data: { arg: payload },
-  });
+export async function deleteConversation(
+  payload: t.TDeleteConversationRequest,
+): Promise<t.TDeleteConversationResponse> {
+  await request.delete(endpoints.chatConversation(payload.conversationId ?? ''));
+  return { acknowledged: true, deletedCount: 1, messages: { acknowledged: true, deletedCount: 0 } };
 }
 
 export function clearAllConversations(): Promise<unknown> {
   return request.delete(endpoints.deleteAllConversation());
 }
 
-export const listConversations = (
-  params?: q.ConversationListParams,
-): Promise<q.ConversationListResponse> => {
-  return request.get(endpoints.conversations(params ?? {}));
+type ChatConversation = s.TConversation & { generating?: boolean };
+type ChatConversationDetail = { conversation: ChatConversation; messages: s.TMessage[] };
+
+/** Conversations with a reply being generated, kept current by the `/api/events` stream. */
+export const activeGenerations = new Set<string>();
+
+const trackGeneration = (conversation: ChatConversation) => {
+  if (conversation.conversationId == null) {
+    return;
+  }
+  if (conversation.generating === true) {
+    activeGenerations.add(conversation.conversationId);
+  } else {
+    activeGenerations.delete(conversation.conversationId);
+  }
 };
 
-export function getConversationById(id: string, signal?: AbortSignal): Promise<s.TConversation> {
-  return request.get(endpoints.conversationById(id), signal ? { signal } : undefined);
+const getConversationDetail = async (
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<ChatConversationDetail> => {
+  const detail = await request.get<ChatConversationDetail>(
+    endpoints.chatConversation(conversationId),
+    signal ? { signal } : undefined,
+  );
+  trackGeneration(detail.conversation);
+  return detail;
+};
+
+/** Pinned, archived, searched, tagged, project and file views do not exist on the backend;
+ *  without projects, every conversation is "unassigned". */
+export const listConversations = async (
+  params?: q.ConversationListParams,
+): Promise<q.ConversationListResponse> => {
+  const unsupportedView =
+    params?.pinned === true ||
+    params?.isArchived === true ||
+    (params?.search ?? '') !== '' ||
+    (params?.tags?.length ?? 0) > 0 ||
+    (params?.projectId != null && params.projectId !== 'unassigned') ||
+    params?.hasFiles === true ||
+    params?.sharedOnly === true;
+  if (unsupportedView) {
+    return { conversations: [], nextCursor: null };
+  }
+  const page = await request.get<q.ConversationListResponse>(
+    endpoints.chatConversations({ cursor: params?.cursor, limit: params?.limit }),
+  );
+  page.conversations.forEach((conversation) => trackGeneration(conversation as ChatConversation));
+  return page;
+};
+
+export async function getConversationById(
+  id: string,
+  signal?: AbortSignal,
+): Promise<s.TConversation> {
+  return (await getConversationDetail(id, signal)).conversation;
 }
 
 export function updateConversation(
   payload: t.TUpdateConversationRequest,
 ): Promise<t.TUpdateConversationResponse> {
-  return request.post(endpoints.updateConversation(), { arg: payload });
+  return request.patch(endpoints.chatConversation(payload.conversationId), {
+    title: payload.title,
+  });
 }
 
 export function archiveConversation(
@@ -1099,8 +1155,8 @@ export function archiveAllConversations(): Promise<t.TArchiveAllConversationsRes
   return request.post(endpoints.archiveAllConversations(), {});
 }
 
-export function listProjects(params?: q.ProjectListParams): Promise<q.ProjectListResponse> {
-  return request.get(endpoints.projects(params ?? {}));
+export function listProjects(_params?: q.ProjectListParams): Promise<q.ProjectListResponse> {
+  return Promise.resolve({ projects: [], nextCursor: null });
 }
 
 export function createProject(payload: t.TCreateChatProjectRequest): Promise<t.TChatProject> {
@@ -1172,8 +1228,12 @@ export function markConversationUnread(
   return request.post(endpoints.markConversationUnread(), { arg: payload });
 }
 
-export function genTitle(payload: m.TGenTitleRequest): Promise<m.TGenTitleResponse> {
-  return request.get(endpoints.genTitle(payload.conversationId));
+export async function genTitle(payload: m.TGenTitleRequest): Promise<m.TGenTitleResponse> {
+  const { conversation } = await getConversationDetail(payload.conversationId);
+  if (conversation.title == null || conversation.title === '') {
+    throw Object.assign(new Error('Title not generated yet'), { status: 404 });
+  }
+  return { title: conversation.title } as m.TGenTitleResponse;
 }
 
 export const listMessages = (params?: q.MessagesListParams): Promise<q.MessagesListResponse> => {
@@ -1245,8 +1305,8 @@ export function getMessagesByConvoId(
   ) {
     return Promise.resolve([]);
   }
-  const url = endpoints.messages({ conversationId });
-  return request.get(options?.toolPreviews === true ? withToolCallPreviews(url) : url);
+  void options;
+  return getConversationDetail(conversationId).then((detail) => detail.messages);
 }
 
 export function getToolCallPart(params: q.ToolCallPartParams): Promise<q.ToolCallPartResponse> {
@@ -1463,10 +1523,10 @@ export async function enqueueAgentQueuedTurn(
 }
 
 export function listAgentQueuedTurns(
-  conversationId: string,
-  clientRequestIds?: string[],
+  _conversationId: string,
+  _clientRequestIds?: string[],
 ): Promise<qt.TListAgentQueuedTurnsResponse> {
-  return request.get(endpoints.agentQueuedTurnsByConversation(conversationId, clientRequestIds));
+  return Promise.resolve({ queuedTurns: [] } as unknown as qt.TListAgentQueuedTurnsResponse);
 }
 
 export function cancelAgentQueuedTurn(
@@ -1661,7 +1721,8 @@ export function listRoles(): Promise<q.ListRolesResponse> {
 }
 
 export function getRole(roleName: string): Promise<r.TRole> {
-  return request.get(endpoints.getRole(roleName));
+  const defaults = r.roleDefaults as Record<string, r.TRole>;
+  return Promise.resolve(defaults[roleName] ?? defaults[r.SystemRoles.USER]);
 }
 
 export function updatePromptPermissions(
@@ -1758,7 +1819,7 @@ export function acceptTerms(): Promise<t.TAcceptTermsResponse> {
 }
 
 export function getBanner(): Promise<t.TBannerResponse> {
-  return request.get(endpoints.banner());
+  return Promise.resolve(null);
 }
 
 export function updateFeedback(
@@ -1870,9 +1931,8 @@ export interface ActiveJobsResponse {
   activeJobIds: string[];
 }
 
-export const getActiveJobs = (): Promise<ActiveJobsResponse> => {
-  return request.get(endpoints.activeJobs());
-};
+export const getActiveJobs = (): Promise<ActiveJobsResponse> =>
+  Promise.resolve({ activeJobIds: [...activeGenerations] });
 
 export function getScheduleMCPConsent(id: string): Promise<ScheduleMCPConsentView> {
   return request.get(endpoints.scheduleMCPConsent(id));

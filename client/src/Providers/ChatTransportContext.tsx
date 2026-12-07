@@ -11,8 +11,7 @@ import * as requests from '~/data-provider';
  */
 export const defaultChatTransport: Transport = {
   stream: () => createSSETransport(),
-  start: ({ server, payload }, options) =>
-    requests.postGenerationRequest<unknown>(server, payload, options),
+  start: ({ payload }, options) => requests.startTurn(payload, options),
   abort: (params) => requests.abortStream(params),
   abortRun: ({ endpoint, abortKey }) =>
     fetch(`${EndpointURLs[endpoint]}/abort`, {

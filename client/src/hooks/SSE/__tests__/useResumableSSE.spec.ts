@@ -223,6 +223,8 @@ jest.mock('~/data-provider', () => ({
     typeof value === 'object' &&
     (value as { generationProtocolVersion?: unknown }).generationProtocolVersion === 2,
   postGenerationRequest: (...args: unknown[]) => mockPostGenerationRequest(...args),
+  startTurn: (payload: unknown, options: unknown) =>
+    mockPostGenerationRequest('/api/agents/chat', payload, options),
 }));
 
 jest.mock('@librechat/chat/react', () => ({
@@ -1029,7 +1031,7 @@ describe('useResumableSSE', () => {
     await advanceRetryTimer(1_000);
     expect(mockSSEInstances).toHaveLength(2);
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-123?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-123/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     unmount();
   });
@@ -2065,7 +2067,7 @@ describe('useResumableSSE', () => {
 
     const initialSSE = getLastSSE();
     expect(initialSSE._url).toBe(
-      '/api/agents/chat/stream/stream-epoch?generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-epoch/generation?generationCreatedAt=1000&generationProtocolVersion=2',
     );
     expect(initialSSE.headers).toEqual({ 'X-LibreChat-Generation-Protocol': '2' });
     expect(request.post).toHaveBeenCalledWith(
@@ -2079,7 +2081,7 @@ describe('useResumableSSE', () => {
     await advanceRetryTimer(1000);
 
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-epoch?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-epoch/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     unmount();
   });
@@ -2106,7 +2108,7 @@ describe('useResumableSSE', () => {
 
     expect(mockSSEInstances).toHaveLength(2);
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-123?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-123/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     expect(mockErrorHandler).not.toHaveBeenCalled();
     unmount();
@@ -5322,7 +5324,7 @@ describe('useResumableSSE', () => {
 
     expect(mockSSEInstances).toHaveLength(sseCount + 1);
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-epoch?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-epoch/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     unmount();
   });
@@ -5360,7 +5362,7 @@ describe('useResumableSSE', () => {
 
     expect(mockSSEInstances).toHaveLength(sseCount + 2);
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-epoch?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-epoch/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     unmount();
   });
@@ -5436,7 +5438,7 @@ describe('useResumableSSE', () => {
 
     expect(mockSSEInstances).toHaveLength(sseCount + 1);
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-epoch?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-epoch/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     unmount();
   });
@@ -5483,7 +5485,7 @@ describe('useResumableSSE', () => {
     expect(mockFetchStreamStatus).toHaveBeenCalledWith(CONV_ID);
     expect(mockSSEInstances).toHaveLength(sseCount + 1);
     expect(getLastSSE()._url).toBe(
-      '/api/agents/chat/stream/stream-epoch?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
+      '/api/conversations/stream-epoch/generation?resume=true&generationCreatedAt=1000&generationProtocolVersion=2',
     );
     expect(initialSSE.close).toHaveBeenCalledTimes(1);
 

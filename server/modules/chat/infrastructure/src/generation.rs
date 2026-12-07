@@ -10,6 +10,7 @@ use shared_domain::Actor;
 
 use crate::frames::Frame;
 use crate::generations::{Generation, Generations};
+use crate::user_events::{UserEvent, UserEvents};
 
 const KEEP_FINISHED: Duration = Duration::from_secs(60);
 
@@ -31,6 +32,7 @@ where
     db: Db,
     turns: TurnService<C, M, L>,
     generations: Generations,
+    events: UserEvents,
 }
 
 impl<C, M, L> TurnRunner<C, M, L>
@@ -39,11 +41,12 @@ where
     M: MessageRepository,
     L: LanguageModel,
 {
-    pub fn new(db: Db, turns: TurnService<C, M, L>, generations: Generations) -> Self {
+    pub fn new(db: Db, turns: TurnService<C, M, L>, generations: Generations, events: UserEvents) -> Self {
         Self {
             db,
             turns,
             generations,
+            events,
         }
     }
 
@@ -76,6 +79,13 @@ where
             Ok(completed) => {
                 if let Some(title) = &completed.new_title {
                     generation.push(Frame::encode_title(turn.conversation_id, title));
+                    self.events.publish(
+                        turn.participants.iter().copied(),
+                        &UserEvent::TitleSet {
+                            conversation_id: turn.conversation_id.0,
+                            title: title.as_str().to_owned(),
+                        },
+                    );
                 }
                 generation.push(Frame::encode_final(&turn.user_message, &completed));
             }
@@ -85,6 +95,12 @@ where
             }
         }
         generation.finish();
+        self.events.publish(
+            turn.participants.iter().copied(),
+            &UserEvent::GenerationFinished {
+                conversation_id: turn.conversation_id.0,
+            },
+        );
         self.generations.forget_after(&generation, KEEP_FINISHED);
     }
 }

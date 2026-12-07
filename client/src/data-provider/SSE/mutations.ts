@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { apiBaseUrl, EModelEndpoint } from 'librechat-data-provider';
+import { apiBaseUrl, Constants, EModelEndpoint, request } from 'librechat-data-provider';
 import type { AbortStreamParams, AbortStreamResponse } from '@librechat/chat/react';
 import type { Agents, TMessage, TEphemeralAgent } from 'librechat-data-provider';
 import { useChatTransport } from '~/Providers/ChatTransportContext';
@@ -15,13 +15,46 @@ export type { AbortStreamParams, AbortStreamResponse } from '@librechat/chat/rea
  * Can pass either streamId or conversationId - backend will find the job.
  */
 export const abortStream = async (params: AbortStreamParams): Promise<AbortStreamResponse> => {
-  console.log('[abortStream] Calling abort endpoint with params:', params);
-  const result = await postGenerationRequest<AbortStreamResponse>(
-    `${apiBaseUrl()}/api/agents/chat/abort`,
-    params,
+  const conversationId = params.conversationId ?? params.streamId;
+  if (conversationId == null) {
+    return { success: false } as AbortStreamResponse;
+  }
+  await request.delete(
+    `${apiBaseUrl()}/api/conversations/${encodeURIComponent(conversationId)}/generation`,
   );
-  console.log('[abortStream] Abort response:', result);
-  return result;
+  return { success: true, aborted: conversationId } as AbortStreamResponse;
+};
+
+type TurnPayload = {
+  conversationId?: string | null;
+  messageId?: string;
+  parentMessageId?: string | null;
+  text?: string;
+};
+
+/** Sends the user's message to `POST /api/turns` and answers in the shape the resumable start expects. */
+export const startTurn = async (payload: unknown, options?: { signal?: AbortSignal }) => {
+  const turn = payload as TurnPayload;
+  const conversationId =
+    turn.conversationId == null || turn.conversationId === Constants.NEW_CONVO
+      ? undefined
+      : turn.conversationId;
+  const started = await postGenerationRequest<{ conversationId: string }>(
+    `${apiBaseUrl()}/api/turns`,
+    {
+      conversationId,
+      messageId: turn.messageId,
+      parentMessageId: turn.parentMessageId ?? undefined,
+      text: turn.text,
+    },
+    options,
+  );
+  return {
+    streamId: started.conversationId,
+    conversationId: started.conversationId,
+    generationCreatedAt: Date.now(),
+    status: 'started',
+  };
 };
 
 /**

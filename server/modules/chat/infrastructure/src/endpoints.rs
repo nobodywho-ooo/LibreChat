@@ -259,6 +259,7 @@ impl ChatEndpoints {
             message_id: MessageId(body.message_id),
             parent_id: body.parent_message_id.filter(|id| !id.is_nil()).map(MessageId),
             text,
+            tools: Vec::new(),
         };
 
         let mut tx = db.write(actor).await?;

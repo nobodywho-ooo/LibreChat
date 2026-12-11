@@ -15,7 +15,7 @@ use common::{
 async fn answer_first_message(db: &Db, actor: Actor, model: FakeModel) -> (Message, Message) {
     let turns = build_turn_service(model);
     let turn = start(db, &turns, actor, build_first_message("Hi")).await;
-    let generated = turns.generate(&turn, |_, _| {}, std::future::pending()).await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
     let mut tx = db.write(actor).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
     tx.commit(()).await.unwrap().into_inner();

@@ -2,15 +2,15 @@ use std::future::Future;
 
 use chat_domain::{
     Conversation, ConversationId, ConversationPolicy, Message, MessageId, MessageText, PartIndex, Reply,
-    Thread, Title, UnknownParent,
+    Thread, Title, Tool, ToolCall, ToolOutcome, UnknownParent,
 };
 use futures::StreamExt;
 use shared_application::{DbError, Tx};
 use shared_domain::UserId;
 
 use crate::{
-    ConversationRepository, ConversationView, Delta, LanguageModel, MessageRepository, ModelEvent,
-    PromptMessage,
+    ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError, MessageRepository,
+    ModelEvent, PromptMessage, ToolService, TurnPorts,
 };
 
 const MODEL_FAILED: &str = "The model could not finish this reply.";
@@ -19,15 +19,11 @@ const TITLE_INSTRUCTION: &str = "Write a title of at most six words for a conver
      starts with the user's message below. Answer with the title only, without quotes.";
 
 #[derive(Clone)]
-pub struct TurnService<C, M, L>
-where
-    C: ConversationRepository,
-    M: MessageRepository,
-    L: LanguageModel,
-{
-    conversations: C,
-    messages: M,
-    model: L,
+pub struct TurnService<P: TurnPorts> {
+    conversations: P::Conversations,
+    messages: P::Messages,
+    model: P::Model,
+    tools: ToolService<P::Search>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +32,35 @@ pub struct StartTurn {
     pub message_id: MessageId,
     pub parent_id: Option<MessageId>,
     pub text: MessageText,
+    pub tools: Vec<Tool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnEvent<'a> {
+    Delta {
+        part: PartIndex,
+        delta: &'a Delta,
+    },
+    ToolCallStarted {
+        part: PartIndex,
+        call: &'a ToolCall,
+    },
+    ToolCallFinished {
+        part: PartIndex,
+        outcome: &'a ToolOutcome,
+    },
+}
+
+#[derive(Default)]
+struct StreamedRound {
+    text: String,
+    tool_calls: Vec<ToolCall>,
+}
+
+enum GenerationEnd {
+    Answered,
+    Cancelled,
+    Failed(LanguageModelError),
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +71,7 @@ pub struct StartedTurn {
     pub user_message: Message,
     pub reply_id: MessageId,
     prompt: Vec<PromptMessage>,
+    tools: Vec<Tool>,
     needs_title: bool,
 }
 
@@ -93,17 +119,18 @@ pub enum CompleteTurnError {
     Database(#[from] DbError),
 }
 
-impl<C, M, L> TurnService<C, M, L>
-where
-    C: ConversationRepository,
-    M: MessageRepository,
-    L: LanguageModel,
-{
-    pub fn new(conversations: C, messages: M, model: L) -> Self {
+impl<P: TurnPorts> TurnService<P> {
+    pub fn new(
+        conversations: P::Conversations,
+        messages: P::Messages,
+        model: P::Model,
+        tools: ToolService<P::Search>,
+    ) -> Self {
         Self {
             conversations,
             messages,
             model,
+            tools,
         }
     }
 
@@ -162,6 +189,7 @@ where
             user_message,
             reply_id: MessageId::new(),
             prompt,
+            tools: self.tools.select_available(&input.tools),
             needs_title: conversation.needs_title(),
         })
     }
@@ -169,39 +197,24 @@ where
     pub async fn generate(
         &self,
         turn: &StartedTurn,
-        mut on_delta: impl FnMut(PartIndex, &Delta) + Send,
+        mut on_event: impl FnMut(TurnEvent<'_>) + Send,
         cancelled: impl Future<Output = ()> + Send,
     ) -> GeneratedTurn {
         let reply = async {
             let mut reply = Reply::start(turn.reply_id, turn.conversation_id, turn.user_message.id());
-            let mut events = match self.model.stream(turn.prompt.clone(), &[]).await {
-                Ok(events) => events,
-                Err(err) => {
-                    tracing::warn!(error = %err, "reply generation failed to start");
-                    return reply.fail(MODEL_FAILED);
+            let end = {
+                let rounds = self.run_rounds(turn, &mut reply, &mut on_event);
+                tokio::select! {
+                    () = cancelled => GenerationEnd::Cancelled,
+                    result = rounds => result.map_or_else(GenerationEnd::Failed, |()| GenerationEnd::Answered),
                 }
             };
-            tokio::pin!(cancelled);
-            loop {
-                tokio::select! {
-                    () = &mut cancelled => return reply.abort(),
-                    next = events.next() => match next {
-                        Some(Ok(ModelEvent::Delta(delta))) => {
-                            let index = match &delta {
-                                Delta::Text(chunk) => reply.push_text(chunk),
-                                Delta::Think(chunk) => reply.push_think(chunk),
-                            };
-                            on_delta(index, &delta);
-                        }
-                        Some(Ok(ModelEvent::ToolCall(call))) => {
-                            tracing::warn!(call = ?call, "model called a tool it was not offered");
-                        }
-                        Some(Err(err)) => {
-                            tracing::warn!(error = %err, "reply generation failed");
-                            return reply.fail(MODEL_FAILED);
-                        }
-                        None => return reply.finish(),
-                    },
+            match end {
+                GenerationEnd::Answered => reply.finish(),
+                GenerationEnd::Cancelled => reply.abort(),
+                GenerationEnd::Failed(err) => {
+                    tracing::warn!(error = %err, "reply generation failed");
+                    reply.fail(MODEL_FAILED)
                 }
             }
         };
@@ -245,5 +258,55 @@ where
             new_title,
             conversation,
         })
+    }
+
+    async fn run_rounds(
+        &self,
+        turn: &StartedTurn,
+        reply: &mut Reply,
+        on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
+    ) -> Result<(), LanguageModelError> {
+        let mut prompt = turn.prompt.clone();
+        loop {
+            let round = self
+                .stream_round(prompt.clone(), &turn.tools, reply, on_event)
+                .await?;
+            if round.tool_calls.is_empty() {
+                return Ok(());
+            }
+            let results = self.tools.run_calls(&round.tool_calls, reply, on_event).await;
+            prompt.push(PromptMessage::Assistant {
+                text: round.text,
+                tool_calls: round.tool_calls,
+            });
+            prompt.extend(results);
+        }
+    }
+
+    async fn stream_round(
+        &self,
+        prompt: Vec<PromptMessage>,
+        tools: &[Tool],
+        reply: &mut Reply,
+        on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
+    ) -> Result<StreamedRound, LanguageModelError> {
+        let mut events = self.model.stream(prompt, tools).await?;
+        let mut round = StreamedRound::default();
+        while let Some(event) = events.next().await {
+            match event? {
+                ModelEvent::Delta(delta) => {
+                    let part = match &delta {
+                        Delta::Text(chunk) => {
+                            round.text.push_str(chunk);
+                            reply.push_text(chunk)
+                        }
+                        Delta::Think(chunk) => reply.push_think(chunk),
+                    };
+                    on_event(TurnEvent::Delta { part, delta: &delta });
+                }
+                ModelEvent::ToolCall(call) => round.tool_calls.push(call),
+            }
+        }
+        Ok(round)
     }
 }

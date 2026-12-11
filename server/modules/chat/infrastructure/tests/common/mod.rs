@@ -2,11 +2,15 @@
 
 pub mod fake_vllm;
 
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
 use chat_application::{
     ConversationService, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
-    ModelEventStream, PromptMessage, StartTurn, StartedTurn, TurnService,
+    ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolService, TurnPorts, TurnService, WebSearch,
+    WebSearchError,
 };
-use chat_domain::{MessageId, MessageText, Tool};
+use chat_domain::{MessageId, MessageText, Tool, WebSource};
 use chat_infrastructure::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 use futures::StreamExt;
 use futures::stream;
@@ -14,7 +18,17 @@ use shared_application::Db;
 use shared_domain::{Actor, Role, UserId};
 use uuid::Uuid;
 
-pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, FakeModel>;
+#[derive(Clone)]
+pub struct TestTurnPorts;
+
+impl TurnPorts for TestTurnPorts {
+    type Conversations = PgConversationRepository;
+    type Messages = PgMessageRepository;
+    type Model = FakeModel;
+    type Search = FakeWebSearch;
+}
+
+pub type Turns = TurnService<TestTurnPorts>;
 
 pub type Conversations =
     ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
@@ -38,7 +52,21 @@ pub fn build_feedback_service() -> Feedbacks {
 }
 
 pub fn build_turn_service(model: FakeModel) -> Turns {
-    TurnService::new(PgConversationRepository, PgMessageRepository, model)
+    Turns::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        model,
+        ToolService::new(None),
+    )
+}
+
+pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearch) -> Turns {
+    Turns::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        model,
+        ToolService::new(Some(web_search)),
+    )
 }
 
 pub async fn create_user(db: &Db) -> Actor {
@@ -60,6 +88,7 @@ pub fn build_first_message(text: &str) -> StartTurn {
         message_id: MessageId::new(),
         parent_id: None,
         text: MessageText::parse(text).unwrap(),
+        tools: Vec::new(),
     }
 }
 
@@ -70,52 +99,81 @@ pub async fn start(db: &Db, turns: &Turns, actor: Actor, input: StartTurn) -> St
 }
 
 #[derive(Clone)]
-pub enum Reply {
-    Deltas(Vec<Delta>),
-    DeltasThenHang(Vec<Delta>),
+enum Reply {
+    Repeating(Vec<ModelEvent>),
+    Rounds(Arc<Mutex<VecDeque<Vec<ModelEvent>>>>),
+    EventsThenHang(Vec<ModelEvent>),
     Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelRequest {
+    pub prompt: Vec<PromptMessage>,
+    pub tools: Vec<Tool>,
 }
 
 #[derive(Clone)]
 pub struct FakeModel {
     reply: Reply,
     title: Option<String>,
+    requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
 impl FakeModel {
     pub fn replying(deltas: Vec<Delta>) -> Self {
-        Self {
-            reply: Reply::Deltas(deltas),
-            title: Some("\"A fine title\"".into()),
-        }
+        Self::build(Reply::Repeating(Self::wrap_deltas(deltas)))
+    }
+
+    pub fn answering_rounds(rounds: Vec<Vec<ModelEvent>>) -> Self {
+        Self::build(Reply::Rounds(Arc::new(Mutex::new(rounds.into()))))
     }
 
     pub fn hanging_after(deltas: Vec<Delta>) -> Self {
-        Self {
-            reply: Reply::DeltasThenHang(deltas),
-            ..Self::replying(Vec::new())
-        }
+        Self::build(Reply::EventsThenHang(Self::wrap_deltas(deltas)))
     }
 
     pub fn failing() -> Self {
         Self {
-            reply: Reply::Unavailable,
             title: None,
+            ..Self::build(Reply::Unavailable)
         }
+    }
+
+    pub fn take_requests(&self) -> Vec<ModelRequest> {
+        std::mem::take(&mut self.requests.lock().unwrap())
+    }
+
+    fn build(reply: Reply) -> Self {
+        Self {
+            reply,
+            title: Some("\"A fine title\"".into()),
+            requests: Arc::default(),
+        }
+    }
+
+    fn wrap_deltas(deltas: Vec<Delta>) -> Vec<ModelEvent> {
+        deltas.into_iter().map(ModelEvent::Delta).collect()
     }
 }
 
 impl LanguageModel for FakeModel {
     async fn stream(
         &self,
-        _prompt: Vec<PromptMessage>,
-        _tools: &[Tool],
+        prompt: Vec<PromptMessage>,
+        tools: &[Tool],
     ) -> Result<ModelEventStream, LanguageModelError> {
-        let into_events =
-            |deltas: Vec<Delta>| stream::iter(deltas.into_iter().map(|d| Ok(ModelEvent::Delta(d))));
-        match self.reply.clone() {
-            Reply::Deltas(deltas) => Ok(into_events(deltas).boxed()),
-            Reply::DeltasThenHang(deltas) => Ok(into_events(deltas).chain(stream::pending()).boxed()),
+        self.requests.lock().unwrap().push(ModelRequest {
+            prompt,
+            tools: tools.to_vec(),
+        });
+        let into_stream = |events: Vec<ModelEvent>| stream::iter(events.into_iter().map(Ok));
+        match &self.reply {
+            Reply::Repeating(events) => Ok(into_stream(events.clone()).boxed()),
+            Reply::Rounds(rounds) => {
+                let events = rounds.lock().unwrap().pop_front().unwrap_or_default();
+                Ok(into_stream(events).boxed())
+            }
+            Reply::EventsThenHang(events) => Ok(into_stream(events.clone()).chain(stream::pending()).boxed()),
             Reply::Unavailable => Err(LanguageModelError("down".into())),
         }
     }
@@ -124,5 +182,54 @@ impl LanguageModel for FakeModel {
         self.title
             .clone()
             .ok_or_else(|| LanguageModelError("down".into()))
+    }
+}
+
+#[derive(Clone)]
+enum SearchResult {
+    Found(Vec<WebSource>),
+    Failing,
+    Hanging,
+}
+
+#[derive(Clone)]
+pub struct FakeWebSearch {
+    result: SearchResult,
+    queries: Arc<Mutex<Vec<String>>>,
+}
+
+impl FakeWebSearch {
+    pub fn finding(sources: Vec<WebSource>) -> Self {
+        Self::build(SearchResult::Found(sources))
+    }
+
+    pub fn failing() -> Self {
+        Self::build(SearchResult::Failing)
+    }
+
+    pub fn hanging() -> Self {
+        Self::build(SearchResult::Hanging)
+    }
+
+    pub fn take_queries(&self) -> Vec<String> {
+        std::mem::take(&mut self.queries.lock().unwrap())
+    }
+
+    fn build(result: SearchResult) -> Self {
+        Self {
+            result,
+            queries: Arc::default(),
+        }
+    }
+}
+
+impl WebSearch for FakeWebSearch {
+    async fn search(&self, query: &str) -> Result<Vec<WebSource>, WebSearchError> {
+        self.queries.lock().unwrap().push(query.to_owned());
+        match &self.result {
+            SearchResult::Found(sources) => Ok(sources.clone()),
+            SearchResult::Failing => Err(WebSearchError("down".into())),
+            SearchResult::Hanging => std::future::pending().await,
+        }
     }
 }

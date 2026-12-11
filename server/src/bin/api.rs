@@ -1,5 +1,5 @@
 use anyhow::Context;
-use chat_infrastructure::{Chat, VllmClient};
+use chat_infrastructure::{Chat, VllmClient, WebSearchClient};
 use server::{AppState, Shutdown};
 use shared_application::Db;
 use shared_infrastructure::{Config, KratosClient, Telemetry};
@@ -18,6 +18,7 @@ async fn main() -> anyhow::Result<()> {
         config.vllm_api_key.as_deref(),
         &config.vllm_model,
     )?;
+    let web_search = config.web_search.as_ref().map(WebSearchClient::new).transpose()?;
 
     let listener = tokio::net::TcpListener::bind(config.bind_addr)
         .await
@@ -30,7 +31,7 @@ async fn main() -> anyhow::Result<()> {
             db: db.clone(),
             kratos,
             user_management: user_management_infrastructure::Service::default(),
-            chat: Chat::new(db.clone(), model),
+            chat: Chat::new(db.clone(), model, web_search),
         }
         .build_router(),
     )

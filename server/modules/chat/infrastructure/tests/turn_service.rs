@@ -2,11 +2,48 @@
 
 mod common;
 
-use chat_application::{Delta, StartTurn, StartTurnError};
-use chat_domain::{Author, ContentPart, MessageId, MessageStatus, MessageText, Title};
+use chat_application::{Delta, ModelEvent, PromptMessage, StartTurn, StartTurnError, TurnEvent};
+use chat_domain::{
+    Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
+    ToolOutcome, ToolOutput, ToolRequest, WebSource,
+};
 use shared_application::Db;
 
-use common::{FakeModel, build_first_message, build_turn_service, create_user, start};
+use common::{
+    FakeModel, FakeWebSearch, build_first_message, build_turn_service, build_turn_service_with_search,
+    create_user, start,
+};
+
+fn ask_with_search(text: &str) -> StartTurn {
+    StartTurn {
+        tools: vec![Tool::WebSearch],
+        ..build_first_message(text)
+    }
+}
+
+fn search_for(id: &str, query: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        request: ToolRequest::WebSearch { query: query.into() },
+    }
+}
+
+fn build_source() -> WebSource {
+    WebSource {
+        title: "Prague".into(),
+        url: "https://example.com/prague".into(),
+        snippet: "Capital of Czechia".into(),
+        highlights: vec!["It has a castle.".into()],
+    }
+}
+
+fn label_event(event: TurnEvent<'_>) -> (&'static str, usize) {
+    match event {
+        TurnEvent::Delta { part, .. } => ("delta", part.0),
+        TurnEvent::ToolCallStarted { part, .. } => ("started", part.0),
+        TurnEvent::ToolCallFinished { part, .. } => ("finished", part.0),
+    }
+}
 
 #[sqlx::test(migrations = "../../../migrations")]
 async fn a_first_message_starts_a_conversation_and_the_reply_and_title_are_stored(pool: sqlx::PgPool) {
@@ -22,7 +59,15 @@ async fn a_first_message_starts_a_conversation_and_the_reply_and_title_are_store
     let turn = start(&db, &turns, alice, build_first_message("Hi there")).await;
     let mut streamed = Vec::new();
     let generated = turns
-        .generate(&turn, |part, _| streamed.push(part.0), std::future::pending())
+        .generate(
+            &turn,
+            |event| {
+                if let TurnEvent::Delta { part, .. } = event {
+                    streamed.push(part.0);
+                }
+            },
+            std::future::pending(),
+        )
         .await;
     let mut tx = db.write(alice).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
@@ -49,7 +94,7 @@ async fn a_rename_during_generation_is_not_overwritten_by_the_generated_title(po
     let alice = create_user(&db).await;
     let turns = build_turn_service(FakeModel::replying(vec![Delta::Text("Hi".into())]));
     let turn = start(&db, &turns, alice, build_first_message("Hi")).await;
-    let generated = turns.generate(&turn, |_, _| {}, std::future::pending()).await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
 
     let mut tx = db.write(alice).await.unwrap();
     common::build_conversation_service()
@@ -70,7 +115,7 @@ async fn a_cancelled_reply_is_stored_unfinished_with_what_arrived(pool: sqlx::Pg
     let turn = start(&db, &turns, alice, build_first_message("Hi")).await;
 
     let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
-    let generate = turns.generate(&turn, |_, _| {}, async {
+    let generate = turns.generate(&turn, |_| {}, async {
         let _ = cancelled.await;
     });
     tokio::pin!(generate);
@@ -94,7 +139,7 @@ async fn an_unavailable_model_gives_an_error_reply(pool: sqlx::PgPool) {
     let turns = build_turn_service(FakeModel::failing());
     let turn = start(&db, &turns, alice, build_first_message("Hi")).await;
 
-    let generated = turns.generate(&turn, |_, _| {}, std::future::pending()).await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
     let mut tx = db.write(alice).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
 
@@ -109,7 +154,7 @@ async fn a_follow_up_sees_the_branch_it_answers(pool: sqlx::PgPool) {
     let alice = create_user(&db).await;
     let turns = build_turn_service(FakeModel::replying(vec![Delta::Text("Hi".into())]));
     let first = start(&db, &turns, alice, build_first_message("Hi")).await;
-    let generated = turns.generate(&first, |_, _| {}, std::future::pending()).await;
+    let generated = turns.generate(&first, |_| {}, std::future::pending()).await;
     let mut tx = db.write(alice).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
     tx.commit(()).await.unwrap().into_inner();
@@ -123,6 +168,7 @@ async fn a_follow_up_sees_the_branch_it_answers(pool: sqlx::PgPool) {
             message_id: MessageId::new(),
             parent_id: Some(completed.reply.id()),
             text: MessageText::parse("And again").unwrap(),
+            tools: Vec::new(),
         },
     )
     .await;
@@ -144,6 +190,7 @@ async fn posting_needs_a_known_parent_a_fresh_id_and_membership(pool: sqlx::PgPo
         message_id: id,
         parent_id: parent,
         text: MessageText::parse("More").unwrap(),
+        tools: Vec::new(),
     };
     let mut tx = db.write(alice).await.unwrap();
 
@@ -169,4 +216,184 @@ async fn posting_needs_a_known_parent_a_fresh_id_and_membership(pool: sqlx::PgPo
         )
         .await;
     assert!(matches!(stranger, Err(StartTurnError::NotFound)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_web_search_feeds_its_sources_back_to_the_model_and_the_reply_keeps_the_call(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![
+            ModelEvent::Delta(Delta::Text("Let me look.".into())),
+            ModelEvent::ToolCall(search_for("call_1", "prague castle")),
+        ],
+        vec![ModelEvent::Delta(Delta::Text("It is in Prague [1].".into()))],
+    ]);
+    let search = FakeWebSearch::finding(vec![build_source()]);
+    let turns = build_turn_service_with_search(model.clone(), search.clone());
+    let turn = start(&db, &turns, alice, ask_with_search("Where is the castle?")).await;
+
+    let mut events = Vec::new();
+    let generated = turns
+        .generate(
+            &turn,
+            |event| events.push(label_event(event)),
+            std::future::pending(),
+        )
+        .await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(completed.reply.status(), MessageStatus::Complete);
+    assert_eq!(
+        completed.reply.content(),
+        [
+            ContentPart::Text("Let me look.".into()),
+            ContentPart::ToolCall(ToolCallPart {
+                call: search_for("call_1", "prague castle"),
+                outcome: Some(ToolOutcome::Succeeded(ToolOutput::WebSearch {
+                    sources: vec![build_source()],
+                })),
+            }),
+            ContentPart::Text("It is in Prague [1].".into()),
+        ]
+    );
+    assert_eq!(
+        events,
+        [("delta", 0), ("started", 1), ("finished", 1), ("delta", 2)]
+    );
+    assert_eq!(search.take_queries(), ["prague castle"]);
+
+    let requests = model.take_requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].tools, [Tool::WebSearch]);
+    assert_eq!(
+        requests[1].prompt[1..],
+        [
+            PromptMessage::Assistant {
+                text: "Let me look.".into(),
+                tool_calls: vec![search_for("call_1", "prague castle")],
+            },
+            PromptMessage::ToolResult {
+                call_id: "call_1".into(),
+                content: "[1] Prague\nURL: https://example.com/prague\nIt has a castle.".into(),
+            },
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn tool_calls_from_one_reply_all_run_and_all_results_go_back(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![
+            ModelEvent::ToolCall(search_for("call_1", "prague")),
+            ModelEvent::ToolCall(search_for("call_2", "brno")),
+        ],
+        vec![ModelEvent::Delta(Delta::Text("Both are cities.".into()))],
+    ]);
+    let search = FakeWebSearch::finding(vec![build_source()]);
+    let turns = build_turn_service_with_search(model.clone(), search.clone());
+    let turn = start(&db, &turns, alice, ask_with_search("Prague and Brno?")).await;
+
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(search.take_queries(), ["prague", "brno"]);
+    assert!(matches!(
+        completed.reply.content(),
+        [
+            ContentPart::ToolCall(_),
+            ContentPart::ToolCall(_),
+            ContentPart::Text(_)
+        ]
+    ));
+    let answered_calls: Vec<String> = model.take_requests()[1]
+        .prompt
+        .iter()
+        .filter_map(|message| match message {
+            PromptMessage::ToolResult { call_id, .. } => Some(call_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered_calls, ["call_1", "call_2"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_failed_search_is_told_to_the_model_and_the_turn_still_completes(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(search_for("call_1", "prague"))],
+        vec![ModelEvent::Delta(Delta::Text("I could not search.".into()))],
+    ]);
+    let turns = build_turn_service_with_search(model.clone(), FakeWebSearch::failing());
+    let turn = start(&db, &turns, alice, ask_with_search("Prague?")).await;
+
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(completed.reply.status(), MessageStatus::Complete);
+    assert_eq!(
+        completed.reply.content()[0],
+        ContentPart::ToolCall(ToolCallPart {
+            call: search_for("call_1", "prague"),
+            outcome: Some(ToolOutcome::Failed),
+        })
+    );
+    assert_eq!(
+        model.take_requests()[1].prompt.last(),
+        Some(&PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "The tool call failed.".into(),
+        })
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn web_search_is_not_offered_when_it_is_not_configured(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::replying(vec![Delta::Text("Hi".into())]);
+    let turns = build_turn_service(model.clone());
+    let turn = start(&db, &turns, alice, ask_with_search("Prague?")).await;
+
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    assert_eq!(model.take_requests()[0].tools, []);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_reply_cancelled_during_a_search_keeps_the_call_without_an_outcome(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![vec![ModelEvent::ToolCall(search_for("call_1", "prague"))]]);
+    let turns = build_turn_service_with_search(model, FakeWebSearch::hanging());
+    let turn = start(&db, &turns, alice, ask_with_search("Prague?")).await;
+
+    let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+    let generate = turns.generate(&turn, |_| {}, async {
+        let _ = cancelled.await;
+    });
+    tokio::pin!(generate);
+    tokio::select! {
+        _ = &mut generate => panic!("the fake search never finishes"),
+        () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+    }
+    cancel.send(()).unwrap();
+    let generated = generate.await;
+
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+    assert_eq!(completed.reply.status(), MessageStatus::Unfinished);
+    assert_eq!(
+        completed.reply.content(),
+        [ContentPart::ToolCall(ToolCallPart {
+            call: search_for("call_1", "prague"),
+            outcome: None,
+        })]
+    );
 }

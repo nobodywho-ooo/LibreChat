@@ -105,7 +105,7 @@ impl TestApp {
         let vllm = FakeVllm::start(None, REPLY).await;
 
         let state = TestState {
-            chat: Chat::new(db.clone(), vllm.connect(None)),
+            chat: Chat::new(db.clone(), vllm.connect(None), None),
             db,
             kratos: KratosClient::new(&kratos_url).unwrap(),
             actors: Arc::new(actors),

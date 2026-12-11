@@ -1,17 +1,27 @@
-use chat_application::{ConversationService, FeedbackService, TurnService};
+use chat_application::{ConversationService, FeedbackService, ToolService, TurnPorts, TurnService};
 use shared_application::Db;
 
 use crate::{
     Generations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, TurnRunner,
-    UserEvents, VllmClient,
+    UserEvents, VllmClient, WebSearchClient,
 };
+
+#[derive(Clone)]
+pub struct ChatTurnPorts;
+
+impl TurnPorts for ChatTurnPorts {
+    type Conversations = PgConversationRepository;
+    type Messages = PgMessageRepository;
+    type Model = VllmClient;
+    type Search = WebSearchClient;
+}
 
 pub type Conversations =
     ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Feedbacks =
     FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
-pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, VllmClient>;
-pub type Runner = TurnRunner<PgConversationRepository, PgMessageRepository, VllmClient>;
+pub type Turns = TurnService<ChatTurnPorts>;
+pub type Runner = TurnRunner<ChatTurnPorts>;
 
 #[derive(Clone)]
 pub struct Chat {
@@ -24,8 +34,13 @@ pub struct Chat {
 }
 
 impl Chat {
-    pub fn new(db: Db, model: VllmClient) -> Self {
-        let turns = TurnService::new(PgConversationRepository, PgMessageRepository, model);
+    pub fn new(db: Db, model: VllmClient, web_search: Option<WebSearchClient>) -> Self {
+        let turns = Turns::new(
+            PgConversationRepository,
+            PgMessageRepository,
+            model,
+            ToolService::new(web_search),
+        );
         let generations = Generations::default();
         let events = UserEvents::default();
         Self {

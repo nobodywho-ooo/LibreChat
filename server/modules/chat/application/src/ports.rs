@@ -2,7 +2,7 @@ use std::future::Future;
 
 use chat_domain::{
     Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title, Tool, ToolCall,
-    WebSource,
+    ToolOutcome, ToolOutput, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, Tx};
@@ -134,6 +134,41 @@ impl PromptMessage {
             },
         }
     }
+
+    pub fn from_tool_outcome(call_id: &str, outcome: &ToolOutcome) -> Self {
+        let content = match outcome {
+            ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => Self::format_sources(sources),
+            ToolOutcome::Failed => "The tool call failed.".to_owned(),
+        };
+        Self::ToolResult {
+            call_id: call_id.to_owned(),
+            content,
+        }
+    }
+
+    fn format_sources(sources: &[WebSource]) -> String {
+        if sources.is_empty() {
+            return "The search found nothing.".to_owned();
+        }
+        sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                let passages = if source.highlights.is_empty() {
+                    source.snippet.clone()
+                } else {
+                    source.highlights.join("\n\n")
+                };
+                format!(
+                    "[{}] {}\nURL: {}\n{passages}",
+                    index + 1,
+                    source.title,
+                    source.url
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,4 +208,11 @@ pub struct WebSearchError(pub String);
 
 pub trait WebSearch: Send + Sync {
     fn search(&self, query: &str) -> impl Future<Output = Result<Vec<WebSource>, WebSearchError>> + Send;
+}
+
+pub trait TurnPorts: Clone + Send + Sync + 'static {
+    type Conversations: ConversationRepository + Clone;
+    type Messages: MessageRepository + Clone;
+    type Model: LanguageModel + Clone;
+    type Search: WebSearch + Clone;
 }

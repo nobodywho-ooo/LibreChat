@@ -2,9 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chat_application::{
-    CompleteTurnError, ConversationRepository, LanguageModel, MessageRepository, StartedTurn, TurnService,
-};
+use chat_application::{CompleteTurnError, StartedTurn, TurnEvent, TurnPorts, TurnService};
 use shared_application::{Db, DbError};
 use shared_domain::Actor;
 
@@ -23,25 +21,15 @@ enum CompletionFailed {
 }
 
 #[derive(Clone)]
-pub struct TurnRunner<C, M, L>
-where
-    C: ConversationRepository,
-    M: MessageRepository,
-    L: LanguageModel,
-{
+pub struct TurnRunner<P: TurnPorts> {
     db: Db,
-    turns: TurnService<C, M, L>,
+    turns: TurnService<P>,
     generations: Generations,
     events: UserEvents,
 }
 
-impl<C, M, L> TurnRunner<C, M, L>
-where
-    C: ConversationRepository,
-    M: MessageRepository,
-    L: LanguageModel,
-{
-    pub fn new(db: Db, turns: TurnService<C, M, L>, generations: Generations, events: UserEvents) -> Self {
+impl<P: TurnPorts> TurnRunner<P> {
+    pub fn new(db: Db, turns: TurnService<P>, generations: Generations, events: UserEvents) -> Self {
         Self {
             db,
             turns,
@@ -58,11 +46,14 @@ where
             .turns
             .generate(
                 &turn,
-                |part, delta| {
-                    if opened.insert(part) {
-                        generation.push(Frame::encode_run_step(turn.reply_id, part));
+                |event| match event {
+                    TurnEvent::Delta { part, delta } => {
+                        if opened.insert(part) {
+                            generation.push(Frame::encode_run_step(turn.reply_id, part));
+                        }
+                        generation.push(Frame::encode_delta(turn.reply_id, part, delta));
                     }
-                    generation.push(Frame::encode_delta(turn.reply_id, part, delta));
+                    TurnEvent::ToolCallStarted { .. } | TurnEvent::ToolCallFinished { .. } => {}
                 },
                 generation.wait_for_cancel(),
             )

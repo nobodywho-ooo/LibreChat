@@ -14,7 +14,7 @@ mod user_events;
 mod vllm;
 mod web_search;
 
-pub use chat::{Chat, Conversations, Feedbacks, Runner, Turns};
+pub use chat::{Chat, ChatTurnPorts, Conversations, Feedbacks, Runner, Turns};
 pub use endpoints::ChatEndpoints;
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};

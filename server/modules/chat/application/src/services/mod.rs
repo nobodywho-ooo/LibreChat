@@ -1,5 +1,6 @@
 mod conversation_service;
 mod feedback_service;
+mod tool_service;
 mod turn_service;
 
 pub use conversation_service::{
@@ -7,6 +8,8 @@ pub use conversation_service::{
     ListConversationsError, RenameConversationError,
 };
 pub use feedback_service::{FeedbackService, RatedMessage, SetFeedbackError};
+pub use tool_service::ToolService;
 pub use turn_service::{
-    CompleteTurnError, CompletedTurn, GeneratedTurn, StartTurn, StartTurnError, StartedTurn, TurnService,
+    CompleteTurnError, CompletedTurn, GeneratedTurn, StartTurn, StartTurnError, StartedTurn, TurnEvent,
+    TurnService,
 };

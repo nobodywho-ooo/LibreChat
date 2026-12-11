@@ -289,13 +289,12 @@ describe('BadgeRowProvider', () => {
 
   /* The two that were rebuilding: both are carried into the context value
      whole, so an unstable reference from either defeats the memo by itself. */
-  it('keeps the search form and MCP manager referentially stable', () => {
+  it('keeps the MCP manager referentially stable', () => {
     const { getValue, retype } = renderProvider();
     const first = getValue();
     retype(1);
 
     const last = getValue();
-    expect(last?.searchApiKeyForm).toBe(first?.searchApiKeyForm);
     expect(last?.mcpServerManager).toBe(first?.mcpServerManager);
   });
 

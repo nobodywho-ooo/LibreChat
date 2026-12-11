@@ -45,9 +45,14 @@ impl Reply {
     }
 
     pub fn start_tool_call(&mut self, call: ToolCall) -> PendingToolCall {
+        let ordinal = self
+            .content
+            .iter()
+            .filter(|part| matches!(part, ContentPart::ToolCall(_)))
+            .count();
         self.content
             .push(ContentPart::ToolCall(ToolCallPart { call, outcome: None }));
-        PendingToolCall::new(self.find_last_part())
+        PendingToolCall::new(self.find_last_part(), ordinal)
     }
 
     pub fn finish_tool_call(&mut self, pending: PendingToolCall, outcome: ToolOutcome) -> PartIndex {
@@ -130,6 +135,15 @@ mod tests {
         );
         assert_eq!(message.status(), MessageStatus::Complete);
         assert_eq!(message.extract_text(), "Hello");
+    }
+
+    #[test]
+    fn tool_calls_are_numbered_in_the_order_they_start() {
+        let mut reply = start_reply();
+        let first = reply.start_tool_call(search_for("prague"));
+        reply.push_text("And also");
+        let second = reply.start_tool_call(search_for("brno"));
+        assert_eq!((first.ordinal(), second.ordinal()), (0, 1));
     }
 
     #[test]

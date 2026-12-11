@@ -10,7 +10,7 @@ use shared_domain::UserId;
 
 use crate::{
     ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError, MessageRepository,
-    ModelEvent, PromptMessage, ToolService, TurnPorts,
+    ModelEvent, PromptMessage, ToolDefinition, ToolService, TurnPorts,
 };
 
 const MODEL_FAILED: &str = "The model could not finish this reply.";
@@ -43,10 +43,13 @@ pub enum TurnEvent<'a> {
     },
     ToolCallStarted {
         part: PartIndex,
+        ordinal: usize,
         call: &'a ToolCall,
     },
     ToolCallFinished {
         part: PartIndex,
+        ordinal: usize,
+        call: &'a ToolCall,
         outcome: &'a ToolOutcome,
     },
 }
@@ -267,10 +270,9 @@ impl<P: TurnPorts> TurnService<P> {
         on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
     ) -> Result<(), LanguageModelError> {
         let mut prompt = turn.prompt.clone();
+        let tools = self.tools.define(&turn.tools);
         loop {
-            let round = self
-                .stream_round(prompt.clone(), &turn.tools, reply, on_event)
-                .await?;
+            let round = self.stream_round(prompt.clone(), &tools, reply, on_event).await?;
             if round.tool_calls.is_empty() {
                 return Ok(());
             }
@@ -286,7 +288,7 @@ impl<P: TurnPorts> TurnService<P> {
     async fn stream_round(
         &self,
         prompt: Vec<PromptMessage>,
-        tools: &[Tool],
+        tools: &[ToolDefinition],
         reply: &mut Reply,
         on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
     ) -> Result<StreamedRound, LanguageModelError> {

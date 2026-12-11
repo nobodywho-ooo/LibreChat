@@ -1,8 +1,7 @@
 use std::future::Future;
 
 use chat_domain::{
-    Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title, Tool, ToolCall,
-    ToolOutcome, ToolOutput, WebSource,
+    Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title, ToolCall, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, Tx};
@@ -134,41 +133,20 @@ impl PromptMessage {
             },
         }
     }
+}
 
-    pub fn from_tool_outcome(call_id: &str, outcome: &ToolOutcome) -> Self {
-        let content = match outcome {
-            ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => Self::format_sources(sources),
-            ToolOutcome::Failed => "The tool call failed.".to_owned(),
-        };
-        Self::ToolResult {
-            call_id: call_id.to_owned(),
-            content,
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolDefinition {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub parameters: &'static [ToolParameter],
+}
 
-    fn format_sources(sources: &[WebSource]) -> String {
-        if sources.is_empty() {
-            return "The search found nothing.".to_owned();
-        }
-        sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| {
-                let passages = if source.highlights.is_empty() {
-                    source.snippet.clone()
-                } else {
-                    source.highlights.join("\n\n")
-                };
-                format!(
-                    "[{}] {}\nURL: {}\n{passages}",
-                    index + 1,
-                    source.title,
-                    source.url
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n---\n\n")
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolParameter {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub required: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,7 +171,7 @@ pub trait LanguageModel: Send + Sync {
     fn stream(
         &self,
         prompt: Vec<PromptMessage>,
-        tools: &[Tool],
+        tools: &[ToolDefinition],
     ) -> impl Future<Output = Result<ModelEventStream, LanguageModelError>> + Send;
 
     fn complete(

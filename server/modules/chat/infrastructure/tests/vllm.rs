@@ -2,8 +2,10 @@
 
 mod common;
 
-use chat_application::{Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage};
-use chat_domain::{Tool, ToolCall, ToolRequest};
+use chat_application::{
+    Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage, ToolDefinition, WEB_SEARCH_TOOL,
+};
+use chat_domain::{ToolCall, ToolRequest};
 use chat_infrastructure::VllmClient;
 use futures::StreamExt;
 use serde_json::json;
@@ -13,7 +15,7 @@ use common::fake_vllm::{FakeVllm, TEXT_REPLY, TITLE, TOOL_CALL_REPLY, UNKNOWN_TO
 async fn collect_events(
     client: &VllmClient,
     prompt: Vec<PromptMessage>,
-    tools: &[Tool],
+    tools: &[ToolDefinition],
 ) -> Vec<Result<ModelEvent, LanguageModelError>> {
     client.stream(prompt, tools).await.unwrap().collect().await
 }
@@ -50,13 +52,13 @@ async fn a_request_without_tools_sends_no_tools() {
     let vllm = FakeVllm::start(Some("secret"), TEXT_REPLY).await;
     collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[]).await;
 
-    assert!(vllm.take_last_request().get("tools").is_none());
+    assert!(vllm.take_last_reply_request().get("tools").is_none());
 }
 
 #[tokio::test]
 async fn tool_calls_streamed_in_pieces_arrive_whole_after_the_text() {
     let vllm = FakeVllm::start(Some("secret"), TOOL_CALL_REPLY).await;
-    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[Tool::WebSearch]).await;
+    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[WEB_SEARCH_TOOL]).await;
 
     assert_eq!(
         events.into_iter().map(Result::unwrap).collect::<Vec<_>>(),
@@ -67,15 +69,28 @@ async fn tool_calls_streamed_in_pieces_arrive_whole_after_the_text() {
         ]
     );
     assert_eq!(
-        vllm.take_last_request()["tools"][0]["function"]["name"],
-        "web_search"
+        vllm.take_last_reply_request()["tools"],
+        json!([{
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": WEB_SEARCH_TOOL.description,
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "What to search for." },
+                    },
+                    "required": ["query"],
+                },
+            },
+        }])
     );
 }
 
 #[tokio::test]
 async fn a_call_to_an_unknown_tool_is_an_error() {
     let vllm = FakeVllm::start(Some("secret"), UNKNOWN_TOOL_REPLY).await;
-    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[Tool::WebSearch]).await;
+    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[WEB_SEARCH_TOOL]).await;
 
     assert!(matches!(events.as_slice(), [Err(_)]));
 }
@@ -94,9 +109,9 @@ async fn tool_calls_and_their_results_are_sent_back_to_the_model() {
             content: "Prague Castle is a castle complex.".into(),
         },
     ];
-    collect_events(&vllm.connect(Some("secret")), prompt, &[Tool::WebSearch]).await;
+    collect_events(&vllm.connect(Some("secret")), prompt, &[WEB_SEARCH_TOOL]).await;
 
-    let messages = &vllm.take_last_request()["messages"];
+    let messages = &vllm.take_last_reply_request()["messages"];
     assert_eq!(
         messages[1],
         json!({

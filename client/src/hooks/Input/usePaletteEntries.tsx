@@ -14,7 +14,6 @@ import {
   SquareChevronRight,
 } from 'lucide-react';
 import {
-  AuthType,
   Permissions,
   ArtifactModes,
   PermissionBits,
@@ -40,6 +39,7 @@ import { filterSkillsForPopover } from '~/components/Chat/Input/SkillsCommand';
 import { useAgentsMapContext, useBadgeRowContext } from '~/Providers';
 import { useSkillsInfiniteQuery } from '~/data-provider';
 import { ephemeralAgentByConvoId } from '~/store';
+import { isWebSearchDeployed } from '~/utils/flags';
 import { favoriteKey } from './useToolFavorites';
 import useLocalize from '~/hooks/useLocalize';
 
@@ -269,16 +269,8 @@ export default function usePaletteEntries({
       return entries;
     }
 
-    const {
-      webSearch,
-      codeInterpreter,
-      fileSearch,
-      skills,
-      memory,
-      artifacts,
-      mcpServerManager,
-      searchApiKeyForm,
-    } = context;
+    const { webSearch, codeInterpreter, fileSearch, skills, memory, artifacts, mcpServerManager } =
+      context;
 
     const pushTool = (
       itemId: string,
@@ -305,15 +297,7 @@ export default function usePaletteEntries({
       });
     };
 
-    if (toolsEnabled && canUseWebSearch && webSearchEnabled) {
-      /* Same rule the old tools menu used for its gear: only credentials the
-         user can actually provide are editable. Toggling opens the key dialog
-         on its own while unauthenticated, so this pill is what keeps existing
-         credentials reachable: editing, switching provider or revoking. */
-      const authTypes = webSearch.authData?.authTypes ?? [];
-      const searchConfigurable =
-        authTypes.length === 0 ||
-        !authTypes.every(([, authType]) => authType === AuthType.SYSTEM_DEFINED);
+    if (toolsEnabled && canUseWebSearch && webSearchEnabled && isWebSearchDeployed()) {
       pushTool(
         'web_search',
         localize('com_ui_web_search'),
@@ -322,17 +306,6 @@ export default function usePaletteEntries({
         webSearch.isPinned === true,
         () => webSearch.debouncedChange({ value: !webSearch.toggleState }),
         () => webSearch.setIsPinned(false),
-        searchConfigurable && searchApiKeyForm != null
-          ? [
-              {
-                id: 'configure',
-                label: localize('com_ui_configure'),
-                active: false,
-                icon: <Settings className="h-4 w-4" aria-hidden="true" />,
-                onSelect: () => searchApiKeyForm.setIsDialogOpen(true),
-              },
-            ]
-          : undefined,
       );
     }
 

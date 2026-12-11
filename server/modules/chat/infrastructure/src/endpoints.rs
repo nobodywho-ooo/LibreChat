@@ -9,7 +9,7 @@ use chat_application::{
     ConversationCursor, DeleteConversationError, GetConversationError, ListConversationsError,
     RenameConversationError, SetFeedbackError, StartTurn, StartTurnError,
 };
-use chat_domain::{ConversationId, Feedback, MessageId, MessageText, Title};
+use chat_domain::{ConversationId, MessageId, MessageText, Title};
 use chrono::DateTime;
 use futures::StreamExt;
 use futures::stream::BoxStream;
@@ -20,8 +20,7 @@ use shared_domain::UserId;
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use uuid::Uuid;
 
-use crate::feedback_json::FeedbackJson;
-use crate::frames::ClientJson;
+use crate::serializers::{ConversationSerializer, FeedbackSerializer, MessageSerializer, ToolSerializer};
 use crate::{Chat, UserEvent};
 
 const DEFAULT_PAGE_SIZE: u32 = 25;
@@ -43,7 +42,7 @@ struct RenameBody {
 #[derive(Deserialize)]
 struct FeedbackBody {
     #[serde(default)]
-    feedback: Option<FeedbackJson>,
+    feedback: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +52,8 @@ struct StartTurnBody {
     message_id: Uuid,
     parent_message_id: Option<Uuid>,
     text: String,
+    #[serde(default)]
+    tools: Vec<String>,
 }
 
 type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallible>>>>;
@@ -108,7 +109,7 @@ impl ChatEndpoints {
             .flatten();
         let conversations: Vec<Value> = page
             .iter()
-            .map(|c| ClientJson::serialize_conversation(c, chat.generations.is_running(c.id)))
+            .map(|c| ConversationSerializer::serialize(c, chat.generations.is_running(c.id)))
             .collect();
         Ok(tx
             .commit(Json(
@@ -136,10 +137,10 @@ impl ChatEndpoints {
         let messages: Vec<Value> = detail
             .messages
             .iter()
-            .map(|m| ClientJson::serialize_message(&m.message, detail.feedback.get(&m.message.id())))
+            .map(|m| MessageSerializer::serialize(&m.message, detail.feedback.get(&m.message.id())))
             .collect();
         let body = json!({
-            "conversation": ClientJson::serialize_conversation(
+            "conversation": ConversationSerializer::serialize(
                 &detail.conversation,
                 chat.generations.is_running(id),
             ),
@@ -187,13 +188,13 @@ impl ChatEndpoints {
         Path((_conversation_id, message_id)): Path<(Uuid, Uuid)>,
         Json(body): Json<FeedbackBody>,
     ) -> Result<Committed<Json<Value>>, ApiError> {
-        let feedback =
-            body.feedback
-                .map(Feedback::try_from)
-                .transpose()
-                .map_err(|_| ApiError::BadRequest {
-                    code: "invalid_feedback",
-                })?;
+        let feedback = body
+            .feedback
+            .map(FeedbackSerializer::deserialize)
+            .transpose()
+            .map_err(|_| ApiError::BadRequest {
+                code: "invalid_feedback",
+            })?;
         let mut tx = db.write(actor).await?;
         let rated = chat
             .feedback
@@ -209,7 +210,7 @@ impl ChatEndpoints {
         let body = json!({
             "conversationId": rated.conversation_id.to_string(),
             "messageId": rated.message_id.to_string(),
-            "feedback": rated.feedback.as_ref().map(FeedbackJson::from),
+            "feedback": rated.feedback.as_ref().map(FeedbackSerializer::serialize),
         });
         Ok(tx.commit(Json(body)).await?)
     }
@@ -250,6 +251,12 @@ impl ChatEndpoints {
         let text = MessageText::parse(&body.text).map_err(|_| ApiError::BadRequest {
             code: "invalid_message",
         })?;
+        let tools = body
+            .tools
+            .iter()
+            .map(|name| ToolSerializer::deserialize(name))
+            .collect::<Result<_, _>>()
+            .map_err(|_| ApiError::BadRequest { code: "unknown_tool" })?;
         let conversation_id = body.conversation_id.map(ConversationId);
         if conversation_id.is_some_and(|id| chat.generations.is_running(id)) {
             return Err(ApiError::Conflict);
@@ -259,7 +266,7 @@ impl ChatEndpoints {
             message_id: MessageId(body.message_id),
             parent_id: body.parent_message_id.filter(|id| !id.is_nil()).map(MessageId),
             text,
-            tools: Vec::new(),
+            tools,
         };
 
         let mut tx = db.write(actor).await?;

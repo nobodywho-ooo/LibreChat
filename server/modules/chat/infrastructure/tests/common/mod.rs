@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use chat_application::{
     ConversationService, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
-    ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolService, TurnPorts, TurnService, WebSearch,
-    WebSearchError,
+    ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts,
+    TurnService, WebSearch, WebSearchError,
 };
-use chat_domain::{MessageId, MessageText, Tool, WebSource};
+use chat_domain::{MessageId, MessageText, WebSource};
 use chat_infrastructure::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 use futures::StreamExt;
 use futures::stream;
@@ -109,7 +109,7 @@ enum Reply {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelRequest {
     pub prompt: Vec<PromptMessage>,
-    pub tools: Vec<Tool>,
+    pub tools: Vec<ToolDefinition>,
 }
 
 #[derive(Clone)]
@@ -160,7 +160,7 @@ impl LanguageModel for FakeModel {
     async fn stream(
         &self,
         prompt: Vec<PromptMessage>,
-        tools: &[Tool],
+        tools: &[ToolDefinition],
     ) -> Result<ModelEventStream, LanguageModelError> {
         self.requests.lock().unwrap().push(ModelRequest {
             prompt,

@@ -3,11 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chat_application::{CompleteTurnError, StartedTurn, TurnEvent, TurnPorts, TurnService};
+use chat_domain::ToolOutcome;
 use shared_application::{Db, DbError};
 use shared_domain::Actor;
 
-use crate::frames::Frame;
 use crate::generations::{Generation, Generations};
+use crate::serializers::Frame;
 use crate::user_events::{UserEvent, UserEvents};
 
 const KEEP_FINISHED: Duration = Duration::from_secs(60);
@@ -53,7 +54,31 @@ impl<P: TurnPorts> TurnRunner<P> {
                         }
                         generation.push(Frame::encode_delta(turn.reply_id, part, delta));
                     }
-                    TurnEvent::ToolCallStarted { .. } | TurnEvent::ToolCallFinished { .. } => {}
+                    TurnEvent::ToolCallStarted { part, call, .. } => {
+                        generation.push(Frame::encode_tool_call_started(turn.reply_id, part, call));
+                    }
+                    TurnEvent::ToolCallFinished {
+                        part,
+                        ordinal,
+                        call,
+                        outcome,
+                    } => {
+                        generation.push(Frame::encode_tool_call_finished(
+                            turn.reply_id,
+                            part,
+                            call,
+                            outcome,
+                        ));
+                        if let ToolOutcome::Succeeded(output) = outcome {
+                            generation.push(Frame::encode_attachment(
+                                turn.conversation_id,
+                                turn.reply_id,
+                                ordinal,
+                                call,
+                                output,
+                            ));
+                        }
+                    }
                 },
                 generation.wait_for_cancel(),
             )

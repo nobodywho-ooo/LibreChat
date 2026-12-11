@@ -2,7 +2,9 @@
 
 mod common;
 
-use chat_application::{Delta, ModelEvent, PromptMessage, StartTurn, StartTurnError, TurnEvent};
+use chat_application::{
+    Delta, ModelEvent, PromptMessage, StartTurn, StartTurnError, TurnEvent, WEB_SEARCH_TOOL,
+};
 use chat_domain::{
     Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
     ToolOutcome, ToolOutput, ToolRequest, WebSource,
@@ -266,7 +268,7 @@ async fn a_web_search_feeds_its_sources_back_to_the_model_and_the_reply_keeps_th
 
     let requests = model.take_requests();
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].tools, [Tool::WebSearch]);
+    assert_eq!(requests[0].tools, [WEB_SEARCH_TOOL]);
     assert_eq!(
         requests[1].prompt[1..],
         [
@@ -276,7 +278,14 @@ async fn a_web_search_feeds_its_sources_back_to_the_model_and_the_reply_keeps_th
             },
             PromptMessage::ToolResult {
                 call_id: "call_1".into(),
-                content: "[1] Prague\nURL: https://example.com/prague\nIt has a castle.".into(),
+                content: concat!(
+                    "# Search 0: \"Prague\"\n",
+                    "Anchor: \\ue202turn0search0\n",
+                    "URL: https://example.com/prague\n",
+                    "Summary: Capital of Czechia\n",
+                    "\n## Highlights\n\nIt has a castle.",
+                )
+                .into(),
             },
         ]
     );
@@ -310,15 +319,19 @@ async fn tool_calls_from_one_reply_all_run_and_all_results_go_back(pool: sqlx::P
             ContentPart::Text(_)
         ]
     ));
-    let answered_calls: Vec<String> = model.take_requests()[1]
+    let results: Vec<(String, String)> = model.take_requests()[1]
         .prompt
         .iter()
         .filter_map(|message| match message {
-            PromptMessage::ToolResult { call_id, .. } => Some(call_id.clone()),
+            PromptMessage::ToolResult { call_id, content } => Some((call_id.clone(), content.clone())),
             _ => None,
         })
         .collect();
-    assert_eq!(answered_calls, ["call_1", "call_2"]);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].0, "call_1");
+    assert!(results[0].1.contains("\\ue202turn0search0"));
+    assert_eq!(results[1].0, "call_2");
+    assert!(results[1].1.contains("\\ue202turn1search0"));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

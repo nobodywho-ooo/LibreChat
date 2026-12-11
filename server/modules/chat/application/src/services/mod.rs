@@ -8,7 +8,7 @@ pub use conversation_service::{
     ListConversationsError, RenameConversationError,
 };
 pub use feedback_service::{FeedbackService, RatedMessage, SetFeedbackError};
-pub use tool_service::ToolService;
+pub use tool_service::{ToolService, WEB_SEARCH_TOOL};
 pub use turn_service::{
     CompleteTurnError, CompletedTurn, GeneratedTurn, StartTurn, StartTurnError, StartedTurn, TurnEvent,
     TurnService,

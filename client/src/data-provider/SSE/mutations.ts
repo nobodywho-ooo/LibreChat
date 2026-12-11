@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { apiBaseUrl, Constants, EModelEndpoint, request } from 'librechat-data-provider';
+import { apiBaseUrl, Constants, EModelEndpoint, request, Tools } from 'librechat-data-provider';
 import type { AbortStreamParams, AbortStreamResponse } from '@librechat/chat/react';
 import type { Agents, TEphemeralAgent } from 'librechat-data-provider';
 import { useChatTransport } from '~/Providers/ChatTransportContext';
@@ -30,7 +30,11 @@ type TurnPayload = {
   messageId?: string;
   parentMessageId?: string | null;
   text?: string;
+  ephemeralAgent?: TEphemeralAgent | null;
 };
+
+const selectTools = (ephemeralAgent?: TEphemeralAgent | null): string[] =>
+  ephemeralAgent?.web_search === true ? [Tools.web_search] : [];
 
 /** Sends the user's message to `POST /api/turns` and answers in the shape the resumable start expects. */
 export const startTurn = async (payload: unknown, options?: { signal?: AbortSignal }) => {
@@ -46,6 +50,7 @@ export const startTurn = async (payload: unknown, options?: { signal?: AbortSign
       messageId: turn.messageId,
       parentMessageId: turn.parentMessageId ?? undefined,
       text: turn.text,
+      tools: selectTools(turn.ephemeralAgent),
     },
     options,
   );

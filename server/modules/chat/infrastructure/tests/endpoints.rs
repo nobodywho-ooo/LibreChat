@@ -12,13 +12,13 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use chat_infrastructure::{Chat, ChatEndpoints};
+use chat_infrastructure::{Chat, ChatEndpoints, WebSearchClient};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use shared_application::{Committed, Db};
 use shared_domain::Actor;
 use shared_infrastructure::kratos::Identity;
-use shared_infrastructure::{ApiError, Authenticator, KratosClient};
+use shared_infrastructure::{ApiError, Authenticator, KratosClient, WebSearchConfig};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -85,6 +85,7 @@ impl Authenticator for TestState {
 
 struct TestApp {
     router: Router,
+    vllm: FakeVllm,
 }
 
 impl TestApp {
@@ -105,7 +106,7 @@ impl TestApp {
         let vllm = FakeVllm::start(None, REPLY).await;
 
         let state = TestState {
-            chat: Chat::new(db.clone(), vllm.connect(None), None),
+            chat: Chat::new(db.clone(), vllm.connect(None), Some(Self::build_web_search())),
             db,
             kratos: KratosClient::new(&kratos_url).unwrap(),
             actors: Arc::new(actors),
@@ -114,7 +115,35 @@ impl TestApp {
             router: Router::new()
                 .nest("/api", ChatEndpoints::build_router())
                 .with_state(state),
+            vllm,
         }
+    }
+
+    fn build_web_search() -> WebSearchClient {
+        WebSearchClient::new(&WebSearchConfig {
+            serper_api_url: "http://127.0.0.1:9".into(),
+            serper_api_key: "unused".into(),
+            firecrawl_api_url: None,
+            firecrawl_api_key: None,
+            jina_api_url: None,
+            jina_api_key: None,
+            max_content_length: 400_000,
+            chunk_size: 1500,
+            chunk_overlap: 100,
+        })
+        .unwrap()
+    }
+
+    async fn wait_for_reply(&self, conversation_id: &str) {
+        let stream = self
+            .send(
+                Method::GET,
+                &format!("/api/conversations/{conversation_id}/generation"),
+                "alice",
+                None,
+            )
+            .await;
+        read_sse_events(stream, usize::MAX).await;
     }
 
     async fn send(&self, method: Method, uri: &str, token: &str, body: Option<Value>) -> Response {
@@ -497,5 +526,49 @@ async fn a_reply_is_rated_and_the_rating_comes_back_with_the_conversation(pool: 
     assert_eq!(
         (status, body),
         (StatusCode::BAD_REQUEST, json!({ "code": "message_not_rateable" }))
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn web_search_is_offered_to_the_model_only_when_the_turn_asks_for_it(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+
+    for (tools, offered) in [(json!(["web_search"]), true), (json!([]), false)] {
+        let (status, started) = app
+            .call(
+                Method::POST,
+                "/api/turns",
+                "alice",
+                Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi!", "tools": tools })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        app.wait_for_reply(started["conversationId"].as_str().unwrap())
+            .await;
+
+        let request = app.vllm.take_last_reply_request();
+        assert_eq!(request.get("tools").is_some(), offered);
+    }
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn an_unknown_tool_is_rejected(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Hi!", "tools": ["delete_everything"] })),
+        )
+        .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::BAD_REQUEST, json!({ "code": "unknown_tool" }))
     );
 }

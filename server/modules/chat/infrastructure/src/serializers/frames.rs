@@ -1,17 +1,12 @@
 use std::sync::Arc;
 
-use chat_application::{CompletedTurn, ConversationView, Delta};
+use chat_application::{CompletedTurn, Delta};
 use chat_domain::{
-    Author, ContentPart, ConversationId, Feedback, Message, MessageId, MessageStatus, PartIndex, Title,
+    ConversationId, Message, MessageId, MessageStatus, PartIndex, Title, ToolCall, ToolOutcome, ToolOutput,
 };
 use serde_json::{Value, json};
 
-use crate::feedback_json::FeedbackJson;
-use crate::repositories::ContentPartJson;
-
-pub const ENDPOINT: &str = "vllm";
-
-const NO_PARENT: &str = "00000000-0000-0000-0000-000000000000";
+use super::{ConversationSerializer, MessageSerializer, ToolSerializer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameEvent {
@@ -46,7 +41,7 @@ impl Frame {
         Frame::encode(&json!({
             "created": true,
             "streamId": user_message.conversation_id().to_string(),
-            "message": ClientJson::serialize_message(user_message, None),
+            "message": MessageSerializer::serialize(user_message, None),
         }))
     }
 
@@ -63,6 +58,54 @@ impl Frame {
                     "message_creation": { "message_id": reply_id.to_string() },
                 },
             },
+        }))
+    }
+
+    pub fn encode_tool_call_started(reply_id: MessageId, part: PartIndex, call: &ToolCall) -> Frame {
+        Frame::encode(&json!({
+            "event": "on_run_step",
+            "data": {
+                "id": Self::format_step_id(reply_id, part),
+                "runId": reply_id.to_string(),
+                "index": part.0,
+                "type": "tool_calls",
+                "stepDetails": {
+                    "type": "tool_calls",
+                    "tool_calls": [ToolSerializer::serialize_started(call)],
+                },
+            },
+        }))
+    }
+
+    pub fn encode_tool_call_finished(
+        reply_id: MessageId,
+        part: PartIndex,
+        call: &ToolCall,
+        outcome: &ToolOutcome,
+    ) -> Frame {
+        Frame::encode(&json!({
+            "event": "on_run_step_completed",
+            "data": {
+                "result": {
+                    "id": Self::format_step_id(reply_id, part),
+                    "index": part.0,
+                    "type": "tool_call",
+                    "tool_call": ToolSerializer::serialize_finished(call, outcome),
+                },
+            },
+        }))
+    }
+
+    pub fn encode_attachment(
+        conversation_id: ConversationId,
+        reply_id: MessageId,
+        ordinal: usize,
+        call: &ToolCall,
+        output: &ToolOutput,
+    ) -> Frame {
+        Frame::encode(&json!({
+            "event": "attachment",
+            "data": ToolSerializer::serialize_attachment(conversation_id, reply_id, ordinal, call, output),
         }))
     }
 
@@ -87,10 +130,10 @@ impl Frame {
     pub fn encode_final(user_message: &Message, turn: &CompletedTurn) -> Frame {
         let mut frame = json!({
             "final": true,
-            "conversation": ClientJson::serialize_conversation(&turn.conversation, false),
+            "conversation": ConversationSerializer::serialize(&turn.conversation, false),
             "title": turn.conversation.title,
-            "requestMessage": ClientJson::serialize_message(user_message, None),
-            "responseMessage": ClientJson::serialize_message(&turn.reply, None),
+            "requestMessage": MessageSerializer::serialize(user_message, None),
+            "responseMessage": MessageSerializer::serialize(&turn.reply, None),
         });
         if turn.reply.status() == MessageStatus::Unfinished {
             frame["aborted"] = json!(true);
@@ -107,50 +150,5 @@ impl Frame {
 
     fn format_step_id(reply_id: MessageId, part: PartIndex) -> String {
         format!("{reply_id}_{}", part.0)
-    }
-}
-
-pub(crate) struct ClientJson;
-
-impl ClientJson {
-    pub(crate) fn serialize_message(message: &Message, feedback: Option<&Feedback>) -> Value {
-        let (sender, from_user) = match message.author() {
-            Author::User(_) => ("User", true),
-            Author::Model => ("Assistant", false),
-        };
-        let content: Vec<ContentPartJson> = message
-            .content()
-            .iter()
-            .filter(|part| !matches!(part, ContentPart::ToolCall(_)))
-            .map(Into::into)
-            .collect();
-        let mut json = json!({
-            "messageId": message.id().to_string(),
-            "conversationId": message.conversation_id().to_string(),
-            "parentMessageId": message.parent_id().map_or_else(|| NO_PARENT.to_owned(), |p| p.to_string()),
-            "sender": sender,
-            "isCreatedByUser": from_user,
-            "text": message.extract_text(),
-            "content": content,
-            "endpoint": ENDPOINT,
-            "error": message.status() == MessageStatus::Error,
-            "unfinished": message.status() == MessageStatus::Unfinished,
-        });
-        if let Some(feedback) = feedback {
-            json["feedback"] = json!(FeedbackJson::from(feedback));
-        }
-        json
-    }
-
-    pub(crate) fn serialize_conversation(conversation: &ConversationView, generating: bool) -> Value {
-        json!({
-            "conversationId": conversation.id.to_string(),
-            "title": conversation.title,
-            "endpoint": ENDPOINT,
-            "createdAt": conversation.created_at,
-            "updatedAt": conversation.updated_at,
-            "lastMessageAt": conversation.last_message_at,
-            "generating": generating,
-        })
     }
 }

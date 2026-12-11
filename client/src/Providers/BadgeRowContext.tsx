@@ -2,12 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef } from 're
 import { useSetRecoilState } from 'recoil';
 import { Tools, Constants, LocalStorageKeys, AgentCapabilities } from 'librechat-data-provider';
 import type { TAgentsEndpoint, TEphemeralAgent } from 'librechat-data-provider';
-import {
-  useMCPServerManager,
-  useSearchApiKeyForm,
-  useGetAgentsConfig,
-  useToolToggle,
-} from '~/hooks';
+import { useMCPServerManager, useGetAgentsConfig, useToolToggle } from '~/hooks';
 import { getTimestampedValue } from '~/utils/timestamps';
 import { useGetStartupConfig } from '~/data-provider';
 import { ephemeralAgentByConvoId } from '~/store';
@@ -22,7 +17,6 @@ interface BadgeRowContextType {
   artifacts: ReturnType<typeof useToolToggle>;
   fileSearch: ReturnType<typeof useToolToggle>;
   codeInterpreter: ReturnType<typeof useToolToggle>;
-  searchApiKeyForm: ReturnType<typeof useSearchApiKeyForm>;
   mcpServerManager: ReturnType<typeof useMCPServerManager>;
 }
 
@@ -220,20 +214,13 @@ export default function BadgeRowProvider({
     isAuthenticated: true,
   });
 
-  /** WebSearch hooks */
-  const searchApiKeyForm = useSearchApiKeyForm({});
-  const { setIsDialogOpen: setWebSearchDialogOpen } = searchApiKeyForm;
-
+  /** WebSearch hook; the server holds the search provider's keys */
   const webSearch = useToolToggle({
     conversationId,
     storageContextKey,
     toolKey: Tools.web_search,
     localStorageKey: LocalStorageKeys.LAST_WEB_SEARCH_TOGGLE_,
-    setIsDialogOpen: setWebSearchDialogOpen,
-    authConfig: {
-      toolId: Tools.web_search,
-      queryOptions: { retry: 1 },
-    },
+    isAuthenticated: true,
   });
 
   /** FileSearch hook */
@@ -295,7 +282,6 @@ export default function BadgeRowProvider({
       conversationId,
       storageContextKey,
       codeInterpreter,
-      searchApiKeyForm,
       mcpServerManager,
     }),
     [
@@ -308,7 +294,6 @@ export default function BadgeRowProvider({
       conversationId,
       storageContextKey,
       codeInterpreter,
-      searchApiKeyForm,
       mcpServerManager,
     ],
   );

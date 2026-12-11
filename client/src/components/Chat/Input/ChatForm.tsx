@@ -85,7 +85,6 @@ import PromptsCommand from './PromptsCommand';
 import SkillsCommand from './SkillsCommand';
 import AutoPlayAudio from './AutoPlayAudio';
 import { mainTextareaId } from '~/common';
-import ToolDialogs from './ToolDialogs';
 import Tray from './Composer/Tray';
 import Bar from './Composer/Bar';
 import Mention from './Mention';
@@ -871,7 +870,6 @@ const ChatForm = memo(function ChatForm({
                   actionSlot={actionSlot}
                   hasAddedConversation={addedConvo != null}
                 />
-                <ToolDialogs />
               </BadgeRowProvider>
               {TextToSpeech && automaticPlayback && <AutoPlayAudio index={index} />}
             </div>

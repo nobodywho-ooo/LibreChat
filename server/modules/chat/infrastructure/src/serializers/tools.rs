@@ -1,0 +1,90 @@
+use chat_domain::{ConversationId, MessageId, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest};
+use serde_json::{Value, json};
+
+const WEB_SEARCH: &str = "web_search";
+
+#[derive(Debug, thiserror::Error)]
+#[error("unknown tool")]
+pub(crate) struct UnknownTool;
+
+pub(crate) struct ToolSerializer;
+
+impl ToolSerializer {
+    pub(crate) fn deserialize(name: &str) -> Result<Tool, UnknownTool> {
+        match name {
+            WEB_SEARCH => Ok(Tool::WebSearch),
+            _ => Err(UnknownTool),
+        }
+    }
+
+    pub(crate) fn serialize_started(call: &ToolCall) -> Value {
+        let (name, arguments) = Self::describe_request(&call.request);
+        json!({
+            "id": call.id,
+            "type": "tool_call",
+            "name": name,
+            "args": arguments.to_string(),
+        })
+    }
+
+    pub(crate) fn serialize_finished(call: &ToolCall, outcome: &ToolOutcome) -> Value {
+        let (name, _) = Self::describe_request(&call.request);
+        let mut tool_call = Self::serialize_started(call);
+        tool_call["output"] = json!(Self::summarize_outcome(name, outcome));
+        tool_call["progress"] = json!(1);
+        tool_call
+    }
+
+    pub(crate) fn serialize_part(call: &ToolCall, outcome: Option<&ToolOutcome>) -> Value {
+        let tool_call = match outcome {
+            Some(outcome) => Self::serialize_finished(call, outcome),
+            None => Self::serialize_started(call),
+        };
+        json!({ "type": "tool_call", "tool_call": tool_call })
+    }
+
+    pub(crate) fn serialize_attachment(
+        conversation_id: ConversationId,
+        message_id: MessageId,
+        ordinal: usize,
+        call: &ToolCall,
+        output: &ToolOutput,
+    ) -> Value {
+        let ToolOutput::WebSearch { sources } = output;
+        let organic: Vec<Value> = sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                json!({
+                    "title": source.title,
+                    "link": source.url,
+                    "snippet": source.snippet,
+                    "position": index + 1,
+                })
+            })
+            .collect();
+        json!({
+            "type": WEB_SEARCH,
+            "messageId": message_id.to_string(),
+            "conversationId": conversation_id.to_string(),
+            "toolCallId": call.id,
+            "web_search": { "turn": ordinal, "organic": organic },
+        })
+    }
+
+    fn describe_request(request: &ToolRequest) -> (&'static str, Value) {
+        match request {
+            ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
+        }
+    }
+
+    // The client marks a call failed when its output starts with "Error processing tool".
+    fn summarize_outcome(name: &str, outcome: &ToolOutcome) -> String {
+        match outcome {
+            ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => {
+                format!("Found {} sources.", sources.len())
+            }
+            ToolOutcome::Failed => format!("Error processing tool {name}"),
+        }
+    }
+}

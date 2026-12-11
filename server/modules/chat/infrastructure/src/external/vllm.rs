@@ -2,16 +2,17 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage,
+    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage, ToolDefinition,
+    WEB_SEARCH_TOOL,
 };
-use chat_domain::{Tool, ToolCall, ToolRequest};
+use chat_domain::{ToolCall, ToolRequest};
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const WEB_SEARCH: &str = "web_search";
+const WEB_SEARCH: &str = WEB_SEARCH_TOOL.name;
 
 #[derive(Clone)]
 pub struct VllmClient {
@@ -84,24 +85,29 @@ impl OpenAiJson {
         })
     }
 
-    fn serialize_tool(tool: &Tool) -> Value {
-        match tool {
-            Tool::WebSearch => json!({
-                "type": "function",
-                "function": {
-                    "name": WEB_SEARCH,
-                    "description": "Search the web. Returns the most relevant passages of the top results, \
-                        each with its title and URL.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "query": { "type": "string", "description": "What to search for." },
-                        },
-                        "required": ["query"],
-                    },
-                },
-            }),
-        }
+    fn serialize_tool(tool: &ToolDefinition) -> Value {
+        let properties: serde_json::Map<String, Value> = tool
+            .parameters
+            .iter()
+            .map(|parameter| {
+                let schema = json!({ "type": "string", "description": parameter.description });
+                (parameter.name.to_owned(), schema)
+            })
+            .collect();
+        let required: Vec<&str> = tool
+            .parameters
+            .iter()
+            .filter(|parameter| parameter.required)
+            .map(|parameter| parameter.name)
+            .collect();
+        json!({
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": { "type": "object", "properties": properties, "required": required },
+            },
+        })
     }
 }
 
@@ -310,7 +316,7 @@ impl LanguageModel for VllmClient {
     async fn stream(
         &self,
         prompt: Vec<PromptMessage>,
-        tools: &[Tool],
+        tools: &[ToolDefinition],
     ) -> Result<ModelEventStream, LanguageModelError> {
         let mut body = json!({
             "model": &*self.model,

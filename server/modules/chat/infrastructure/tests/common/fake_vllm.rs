@@ -42,21 +42,21 @@ pub const TITLE: &str = "Greeting";
 struct FakeVllmState {
     api_key: Option<&'static str>,
     reply: &'static str,
-    last_request: Arc<Mutex<Option<Value>>>,
+    last_reply_request: Arc<Mutex<Option<Value>>>,
 }
 
 pub struct FakeVllm {
     url: String,
-    last_request: Arc<Mutex<Option<Value>>>,
+    last_reply_request: Arc<Mutex<Option<Value>>>,
 }
 
 impl FakeVllm {
     pub async fn start(api_key: Option<&'static str>, reply: &'static str) -> Self {
-        let last_request = Arc::new(Mutex::new(None));
+        let last_reply_request = Arc::new(Mutex::new(None));
         let state = FakeVllmState {
             api_key,
             reply,
-            last_request: last_request.clone(),
+            last_reply_request: last_reply_request.clone(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -64,15 +64,18 @@ impl FakeVllm {
             .route("/v1/chat/completions", post(Self::serve_completions))
             .with_state(state);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Self { url, last_request }
+        Self {
+            url,
+            last_reply_request,
+        }
     }
 
     pub fn connect(&self, api_key: Option<&str>) -> VllmClient {
         VllmClient::new(&self.url, api_key, "test-model").unwrap()
     }
 
-    pub fn take_last_request(&self) -> Value {
-        self.last_request.lock().unwrap().take().unwrap()
+    pub fn take_last_reply_request(&self) -> Value {
+        self.last_reply_request.lock().unwrap().take().unwrap()
     }
 
     async fn serve_completions(
@@ -86,10 +89,10 @@ impl FakeVllm {
                 return StatusCode::UNAUTHORIZED.into_response();
             }
         }
-        *state.last_request.lock().unwrap() = Some(body.clone());
         if body["stream"] != json!(true) {
             return Json(json!({ "choices": [{ "message": { "content": TITLE } }] })).into_response();
         }
+        *state.last_reply_request.lock().unwrap() = Some(body);
         Self::respond_in_pieces(state.reply)
     }
 

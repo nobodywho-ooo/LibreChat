@@ -44,6 +44,12 @@ jest.mock('~/Providers', () => ({
   useAgentsMapContext: () => mockAgentsMap,
 }));
 
+let mockWebSearchDeployed = true;
+
+jest.mock('~/utils/flags', () => ({
+  isWebSearchDeployed: () => mockWebSearchDeployed,
+}));
+
 jest.mock('~/data-provider', () => ({
   useSkillsInfiniteQuery: (_params: unknown, options?: { enabled?: boolean }) => {
     mockSkillsQueryEnabled = options?.enabled;
@@ -143,6 +149,7 @@ const keysOf = (result: { current: Array<{ key: string }> }) =>
 
 describe('usePaletteEntries', () => {
   beforeEach(() => {
+    mockWebSearchDeployed = true;
     mockPermissions = { ...allPermissions };
     mockMemoryAccess = true;
     mockUser = { personalization: { memories: true } };
@@ -214,6 +221,11 @@ describe('usePaletteEntries', () => {
     expect(row).toEqual(expect.objectContaining({ active: false, pinned: true }));
     act(() => row?.onUnpin?.());
     expect(codeInterpreter.setIsPinned).toHaveBeenCalledWith(false);
+  });
+
+  it('offers no web search on a deployment built without it', () => {
+    mockWebSearchDeployed = false;
+    expect(keysOf(entries().result)).not.toContain('builtin:web_search');
   });
 
   it.each([false, true])(

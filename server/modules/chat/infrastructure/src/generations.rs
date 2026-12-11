@@ -9,8 +9,8 @@ use shared_domain::UserId;
 use tokio::sync::Notify;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
-use crate::frames::Frame;
 use crate::lock::LockIgnoringPoison;
+use crate::serializers::Frame;
 
 #[derive(Clone, Default)]
 pub struct Generations {

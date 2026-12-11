@@ -8,7 +8,8 @@ mod views;
 
 pub use ports::{
     ConversationRepository, Delta, LanguageModel, LanguageModelError, MessageFeedbackRepository,
-    MessageRepository, ModelEvent, ModelEventStream, PromptMessage, TurnPorts, WebSearch, WebSearchError,
+    MessageRepository, ModelEvent, ModelEventStream, PromptMessage, ToolDefinition, ToolParameter, TurnPorts,
+    WebSearch, WebSearchError,
 };
 pub use services::*;
 pub use views::{ConversationCursor, ConversationView, MessageView};

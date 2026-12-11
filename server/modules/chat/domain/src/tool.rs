@@ -36,14 +36,19 @@ pub struct ToolCallPart {
 #[derive(Debug, PartialEq, Eq)]
 pub struct PendingToolCall {
     index: PartIndex,
+    ordinal: usize,
 }
 
 impl PendingToolCall {
-    pub(crate) fn new(index: PartIndex) -> Self {
-        Self { index }
+    pub(crate) fn new(index: PartIndex, ordinal: usize) -> Self {
+        Self { index, ordinal }
     }
 
     pub fn index(&self) -> PartIndex {
         self.index
+    }
+
+    pub fn ordinal(&self) -> usize {
+        self.ordinal
     }
 }

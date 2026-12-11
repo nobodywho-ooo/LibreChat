@@ -112,30 +112,41 @@ pub trait MessageFeedbackRepository: Send + Sync {
     ) -> impl Future<Output = Result<Vec<(MessageId, Feedback)>, DbError>> + Send;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PromptRole {
-    System,
-    User,
-    Assistant,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PromptMessage {
-    pub role: PromptRole,
-    pub text: String,
+pub enum PromptMessage {
+    System(String),
+    User(String),
+    Assistant { text: String, tool_calls: Vec<ToolCall> },
+    ToolResult { call_id: String, content: String },
 }
 
 impl PromptMessage {
     pub fn from_message(message: &Message) -> Self {
-        let role = match message.author() {
-            Author::User(_) => PromptRole::User,
-            Author::Model => PromptRole::Assistant,
-        };
-        Self {
-            role,
-            text: message.extract_text(),
+        let text = message.extract_text();
+        match message.author() {
+            Author::User(_) => Self::User(text),
+            Author::Model => Self::Assistant {
+                text,
+                tool_calls: Vec::new(),
+            },
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    WebSearch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    pub id: String,
+    pub request: ToolRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolRequest {
+    WebSearch { query: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,17 +155,24 @@ pub enum Delta {
     Think(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelEvent {
+    Delta(Delta),
+    ToolCall(ToolCall),
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("language model: {0}")]
 pub struct LanguageModelError(pub String);
 
-pub type DeltaStream = BoxStream<'static, Result<Delta, LanguageModelError>>;
+pub type ModelEventStream = BoxStream<'static, Result<ModelEvent, LanguageModelError>>;
 
 pub trait LanguageModel: Send + Sync {
     fn stream(
         &self,
         prompt: Vec<PromptMessage>,
-    ) -> impl Future<Output = Result<DeltaStream, LanguageModelError>> + Send;
+        tools: &[Tool],
+    ) -> impl Future<Output = Result<ModelEventStream, LanguageModelError>> + Send;
 
     fn complete(
         &self,

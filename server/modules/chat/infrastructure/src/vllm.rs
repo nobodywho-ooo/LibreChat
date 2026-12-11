@@ -1,12 +1,17 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use chat_application::{Delta, DeltaStream, LanguageModel, LanguageModelError, PromptMessage, PromptRole};
+use chat_application::{
+    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage, Tool, ToolCall,
+    ToolRequest,
+};
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
 use reqwest::header::AUTHORIZATION;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
+
+const WEB_SEARCH: &str = "web_search";
 
 #[derive(Clone)]
 pub struct VllmClient {
@@ -43,22 +48,59 @@ impl VllmClient {
     }
 }
 
-#[derive(Serialize)]
-struct OpenAiMessage<'a> {
-    role: &'static str,
-    content: &'a str,
-}
+struct OpenAiJson;
 
-impl<'a> OpenAiMessage<'a> {
-    fn from_prompt(message: &'a PromptMessage) -> Self {
-        let role = match message.role {
-            PromptRole::System => "system",
-            PromptRole::User => "user",
-            PromptRole::Assistant => "assistant",
+impl OpenAiJson {
+    fn serialize_messages(prompt: &[PromptMessage]) -> Vec<Value> {
+        prompt.iter().map(Self::serialize_message).collect()
+    }
+
+    fn serialize_message(message: &PromptMessage) -> Value {
+        match message {
+            PromptMessage::System(text) => json!({ "role": "system", "content": text }),
+            PromptMessage::User(text) => json!({ "role": "user", "content": text }),
+            PromptMessage::Assistant { text, tool_calls } if tool_calls.is_empty() => {
+                json!({ "role": "assistant", "content": text })
+            }
+            PromptMessage::Assistant { text, tool_calls } => json!({
+                "role": "assistant",
+                "content": text,
+                "tool_calls": tool_calls.iter().map(Self::serialize_tool_call).collect::<Vec<_>>(),
+            }),
+            PromptMessage::ToolResult { call_id, content } => {
+                json!({ "role": "tool", "tool_call_id": call_id, "content": content })
+            }
+        }
+    }
+
+    fn serialize_tool_call(call: &ToolCall) -> Value {
+        let (name, arguments) = match &call.request {
+            ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
         };
-        Self {
-            role,
-            content: &message.text,
+        json!({
+            "id": call.id,
+            "type": "function",
+            "function": { "name": name, "arguments": arguments.to_string() },
+        })
+    }
+
+    fn serialize_tool(tool: &Tool) -> Value {
+        match tool {
+            Tool::WebSearch => json!({
+                "type": "function",
+                "function": {
+                    "name": WEB_SEARCH,
+                    "description": "Search the web. Returns the most relevant passages of the top results, \
+                        each with its title and URL.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": { "type": "string", "description": "What to search for." },
+                        },
+                        "required": ["query"],
+                    },
+                },
+            }),
         }
     }
 }
@@ -80,6 +122,63 @@ struct ChunkDelta {
     content: Option<String>,
     reasoning_content: Option<String>,
     reasoning: Option<String>,
+    tool_calls: Option<Vec<ChunkToolCall>>,
+}
+
+#[derive(Deserialize)]
+struct ChunkToolCall {
+    index: usize,
+    id: Option<String>,
+    function: Option<ChunkFunction>,
+}
+
+#[derive(Deserialize)]
+struct ChunkFunction {
+    name: Option<String>,
+    arguments: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WebSearchArguments {
+    query: String,
+}
+
+#[derive(Default)]
+struct PendingToolCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+impl PendingToolCall {
+    fn append(&mut self, part: ChunkToolCall) {
+        if let Some(id) = part.id {
+            self.id.push_str(&id);
+        }
+        if let Some(function) = part.function {
+            self.name.push_str(function.name.as_deref().unwrap_or_default());
+            self.arguments
+                .push_str(function.arguments.as_deref().unwrap_or_default());
+        }
+    }
+
+    fn into_tool_call(self) -> Result<ToolCall, LanguageModelError> {
+        let request = match self.name.as_str() {
+            WEB_SEARCH => {
+                let arguments: WebSearchArguments =
+                    serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)?;
+                ToolRequest::WebSearch {
+                    query: arguments.query,
+                }
+            }
+            other => {
+                return Err(LanguageModelError(format!(
+                    "model called an unknown tool {other}"
+                )));
+            }
+        };
+        Ok(ToolCall { id: self.id, request })
+    }
 }
 
 #[derive(Deserialize)]
@@ -98,7 +197,7 @@ struct CompletionMessage {
 }
 
 enum Line {
-    Deltas(Vec<Delta>),
+    Chunk(Chunk),
     Done,
     Ignored,
 }
@@ -112,88 +211,117 @@ impl Line {
         if data == b"[DONE]" {
             return Ok(Self::Done);
         }
-        let chunk: Chunk = serde_json::from_slice(data).map_err(VllmClient::to_model_error)?;
-        let mut deltas = Vec::new();
-        for choice in chunk.choices {
-            if let Some(think) = choice.delta.reasoning_content.or(choice.delta.reasoning)
-                && !think.is_empty()
-            {
-                deltas.push(Delta::Think(think));
-            }
-            if let Some(text) = choice.delta.content
-                && !text.is_empty()
-            {
-                deltas.push(Delta::Text(text));
-            }
-        }
-        Ok(Self::Deltas(deltas))
+        serde_json::from_slice(data)
+            .map(Self::Chunk)
+            .map_err(VllmClient::to_model_error)
     }
 }
 
 struct SseReader {
     bytes: BoxStream<'static, reqwest::Result<bytes::Bytes>>,
     buffer: Vec<u8>,
-    ready: VecDeque<Delta>,
+    ready: VecDeque<Result<ModelEvent, LanguageModelError>>,
+    tool_calls: BTreeMap<usize, PendingToolCall>,
     done: bool,
 }
 
 impl SseReader {
-    async fn read_next(mut self) -> Option<(Result<Delta, LanguageModelError>, Self)> {
+    fn new(bytes: BoxStream<'static, reqwest::Result<bytes::Bytes>>) -> Self {
+        Self {
+            bytes,
+            buffer: Vec::new(),
+            ready: VecDeque::new(),
+            tool_calls: BTreeMap::new(),
+            done: false,
+        }
+    }
+
+    async fn read_next(mut self) -> Option<(Result<ModelEvent, LanguageModelError>, Self)> {
         loop {
-            if let Some(delta) = self.ready.pop_front() {
-                return Some((Ok(delta), self));
+            if let Some(event) = self.ready.pop_front() {
+                return Some((event, self));
             }
             if self.done {
                 return None;
             }
             if let Some(end) = self.buffer.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = self.buffer.drain(..=end).collect();
-                match Line::parse(line.trim_ascii_end()) {
-                    Ok(Line::Deltas(deltas)) => self.ready.extend(deltas),
-                    Ok(Line::Done) => self.done = true,
-                    Ok(Line::Ignored) => {}
-                    Err(err) => {
-                        self.done = true;
-                        return Some((Err(err), self));
-                    }
-                }
+                self.read_line(line.trim_ascii_end());
                 continue;
             }
             match self.bytes.next().await {
                 Some(Ok(bytes)) => self.buffer.extend_from_slice(&bytes),
-                Some(Err(err)) => {
-                    self.done = true;
-                    return Some((Err(VllmClient::to_model_error(err)), self));
-                }
+                Some(Err(err)) => self.fail(VllmClient::to_model_error(err)),
                 None => {
-                    self.done = true;
-                    if !self.buffer.is_empty() {
-                        let line = std::mem::take(&mut self.buffer);
-                        if let Ok(Line::Deltas(deltas)) = Line::parse(line.trim_ascii_end()) {
-                            self.ready.extend(deltas);
-                        }
-                    }
+                    let line = std::mem::take(&mut self.buffer);
+                    self.read_line(line.trim_ascii_end());
+                    self.finish();
                 }
             }
         }
     }
+
+    fn read_line(&mut self, line: &[u8]) {
+        match Line::parse(line) {
+            Ok(Line::Chunk(chunk)) => self.read_chunk(chunk),
+            Ok(Line::Done) => self.finish(),
+            Ok(Line::Ignored) => {}
+            Err(err) => self.fail(err),
+        }
+    }
+
+    fn read_chunk(&mut self, chunk: Chunk) {
+        for choice in chunk.choices {
+            let delta = choice.delta;
+            if let Some(think) = delta.reasoning_content.or(delta.reasoning)
+                && !think.is_empty()
+            {
+                self.ready.push_back(Ok(ModelEvent::Delta(Delta::Think(think))));
+            }
+            if let Some(text) = delta.content
+                && !text.is_empty()
+            {
+                self.ready.push_back(Ok(ModelEvent::Delta(Delta::Text(text))));
+            }
+            for part in delta.tool_calls.unwrap_or_default() {
+                self.tool_calls.entry(part.index).or_default().append(part);
+            }
+        }
+    }
+
+    fn finish(&mut self) {
+        if self.done {
+            return;
+        }
+        for pending in std::mem::take(&mut self.tool_calls).into_values() {
+            self.ready
+                .push_back(pending.into_tool_call().map(ModelEvent::ToolCall));
+        }
+        self.done = true;
+    }
+
+    fn fail(&mut self, err: LanguageModelError) {
+        self.ready.push_back(Err(err));
+        self.done = true;
+    }
 }
 
 impl LanguageModel for VllmClient {
-    async fn stream(&self, prompt: Vec<PromptMessage>) -> Result<DeltaStream, LanguageModelError> {
-        let response = self
-            .post(json!({
-                "model": &*self.model,
-                "messages": prompt.iter().map(OpenAiMessage::from_prompt).collect::<Vec<_>>(),
-                "stream": true,
-            }))
-            .await?;
-        let reader = SseReader {
-            bytes: response.bytes_stream().boxed(),
-            buffer: Vec::new(),
-            ready: VecDeque::new(),
-            done: false,
-        };
+    async fn stream(
+        &self,
+        prompt: Vec<PromptMessage>,
+        tools: &[Tool],
+    ) -> Result<ModelEventStream, LanguageModelError> {
+        let mut body = json!({
+            "model": &*self.model,
+            "messages": OpenAiJson::serialize_messages(&prompt),
+            "stream": true,
+        });
+        if !tools.is_empty() {
+            body["tools"] = tools.iter().map(OpenAiJson::serialize_tool).collect();
+        }
+        let response = self.post(body).await?;
+        let reader = SseReader::new(response.bytes_stream().boxed());
         Ok(stream::unfold(reader, SseReader::read_next).boxed())
     }
 
@@ -201,7 +329,7 @@ impl LanguageModel for VllmClient {
         let response = self
             .post(json!({
                 "model": &*self.model,
-                "messages": prompt.iter().map(OpenAiMessage::from_prompt).collect::<Vec<_>>(),
+                "messages": OpenAiJson::serialize_messages(&prompt),
                 // Titles need no reasoning; templates without this switch ignore it.
                 "chat_template_kwargs": { "enable_thinking": false },
             }))

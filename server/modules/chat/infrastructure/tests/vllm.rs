@@ -1,87 +1,130 @@
 #![allow(clippy::unwrap_used)]
 
-use axum::body::Body;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use axum::{Json, Router};
-use chat_application::{Delta, LanguageModel, PromptMessage, PromptRole};
+mod common;
+
+use chat_application::{
+    Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage, Tool, ToolCall, ToolRequest,
+};
 use chat_infrastructure::VllmClient;
-use futures::{StreamExt, stream};
-use serde_json::{Value, json};
+use futures::StreamExt;
+use serde_json::json;
 
-const STREAM: &str = concat!(
-    "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
-    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Thinking \"}}]}\n\n",
-    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"done.\"}}]}\n\n",
-    "data: {\"choices\":[{\"delta\":{\"content\":\"Ahoj, \"}}]}\n\n",
-    "data: {\"choices\":[{\"delta\":{\"content\":\"světe!\"}}]}\n\n",
-    "data: [DONE]\n\n",
-);
+use common::fake_vllm::{FakeVllm, TEXT_REPLY, TITLE, TOOL_CALL_REPLY, UNKNOWN_TOOL_REPLY};
 
-async fn serve_completions(headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer secret") {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if body["stream"] == json!(true) {
-        let bytes = STREAM.as_bytes();
-        let chunks: Vec<Result<Vec<u8>, std::io::Error>> = bytes.chunks(7).map(|c| Ok(c.to_vec())).collect();
-        return Response::builder()
-            .header("content-type", "text/event-stream")
-            .body(Body::from_stream(stream::iter(chunks)))
-            .unwrap();
-    }
-    Json(json!({ "choices": [{ "message": { "content": "Greeting the world" } }] })).into_response()
+async fn collect_events(
+    client: &VllmClient,
+    prompt: Vec<PromptMessage>,
+    tools: &[Tool],
+) -> Vec<Result<ModelEvent, LanguageModelError>> {
+    client.stream(prompt, tools).await.unwrap().collect().await
 }
 
-async fn start_fake_vllm(api_key: Option<&str>) -> VllmClient {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let app = Router::new().route("/v1/chat/completions", post(serve_completions));
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    VllmClient::new(&url, api_key, "test-model").unwrap()
+fn ask(text: &str) -> Vec<PromptMessage> {
+    vec![PromptMessage::User(text.into())]
 }
 
-fn build_prompt() -> Vec<PromptMessage> {
-    vec![PromptMessage {
-        role: PromptRole::User,
-        text: "Hi".into(),
-    }]
+fn search_for(id: &str, query: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        request: ToolRequest::WebSearch { query: query.into() },
+    }
 }
 
 #[tokio::test]
 async fn streams_reasoning_and_text_split_across_network_chunks() {
-    let deltas: Vec<Delta> = start_fake_vllm(Some("secret"))
-        .await
-        .stream(build_prompt())
-        .await
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
-        .await;
+    let vllm = FakeVllm::start(Some("secret"), TEXT_REPLY).await;
+    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[]).await;
 
     assert_eq!(
-        deltas,
+        events.into_iter().map(Result::unwrap).collect::<Vec<_>>(),
         [
-            Delta::Think("Thinking ".into()),
-            Delta::Think("done.".into()),
-            Delta::Text("Ahoj, ".into()),
-            Delta::Text("světe!".into()),
+            ModelEvent::Delta(Delta::Think("Thinking ".into())),
+            ModelEvent::Delta(Delta::Think("done.".into())),
+            ModelEvent::Delta(Delta::Text("Ahoj, ".into())),
+            ModelEvent::Delta(Delta::Text("světe!".into())),
         ]
     );
 }
 
 #[tokio::test]
+async fn a_request_without_tools_sends_no_tools() {
+    let vllm = FakeVllm::start(Some("secret"), TEXT_REPLY).await;
+    collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[]).await;
+
+    assert!(vllm.take_last_request().get("tools").is_none());
+}
+
+#[tokio::test]
+async fn tool_calls_streamed_in_pieces_arrive_whole_after_the_text() {
+    let vllm = FakeVllm::start(Some("secret"), TOOL_CALL_REPLY).await;
+    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[Tool::WebSearch]).await;
+
+    assert_eq!(
+        events.into_iter().map(Result::unwrap).collect::<Vec<_>>(),
+        [
+            ModelEvent::Delta(Delta::Text("Let me look.".into())),
+            ModelEvent::ToolCall(search_for("call_1", "Prague castle")),
+            ModelEvent::ToolCall(search_for("call_2", "Brno")),
+        ]
+    );
+    assert_eq!(
+        vllm.take_last_request()["tools"][0]["function"]["name"],
+        "web_search"
+    );
+}
+
+#[tokio::test]
+async fn a_call_to_an_unknown_tool_is_an_error() {
+    let vllm = FakeVllm::start(Some("secret"), UNKNOWN_TOOL_REPLY).await;
+    let events = collect_events(&vllm.connect(Some("secret")), ask("Hi"), &[Tool::WebSearch]).await;
+
+    assert!(matches!(events.as_slice(), [Err(_)]));
+}
+
+#[tokio::test]
+async fn tool_calls_and_their_results_are_sent_back_to_the_model() {
+    let vllm = FakeVllm::start(Some("secret"), TEXT_REPLY).await;
+    let prompt = vec![
+        PromptMessage::User("Hi".into()),
+        PromptMessage::Assistant {
+            text: "Let me look.".into(),
+            tool_calls: vec![search_for("call_1", "Prague castle")],
+        },
+        PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "Prague Castle is a castle complex.".into(),
+        },
+    ];
+    collect_events(&vllm.connect(Some("secret")), prompt, &[Tool::WebSearch]).await;
+
+    let messages = &vllm.take_last_request()["messages"];
+    assert_eq!(
+        messages[1],
+        json!({
+            "role": "assistant",
+            "content": "Let me look.",
+            "tool_calls": [{
+                "id": "call_1",
+                "type": "function",
+                "function": { "name": "web_search", "arguments": "{\"query\":\"Prague castle\"}" },
+            }],
+        })
+    );
+    assert_eq!(
+        messages[2],
+        json!({ "role": "tool", "tool_call_id": "call_1", "content": "Prague Castle is a castle complex." })
+    );
+}
+
+#[tokio::test]
 async fn completes_without_streaming() {
-    let title = start_fake_vllm(Some("secret"))
-        .await
-        .complete(build_prompt())
-        .await
-        .unwrap();
-    assert_eq!(title, "Greeting the world");
+    let vllm = FakeVllm::start(Some("secret"), TEXT_REPLY).await;
+    let title = vllm.connect(Some("secret")).complete(ask("Hi")).await.unwrap();
+    assert_eq!(title, TITLE);
 }
 
 #[tokio::test]
 async fn a_rejected_request_is_an_error() {
-    assert!(start_fake_vllm(None).await.stream(build_prompt()).await.is_err());
+    let vllm = FakeVllm::start(Some("secret"), TEXT_REPLY).await;
+    assert!(vllm.connect(None).stream(ask("Hi"), &[]).await.is_err());
 }

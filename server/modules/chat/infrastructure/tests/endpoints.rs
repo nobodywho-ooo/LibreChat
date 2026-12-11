@@ -10,10 +10,9 @@ use axum::body::Body;
 use axum::extract::{FromRef, State};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
-use chat_infrastructure::{Chat, ChatEndpoints, VllmClient};
-use futures::stream;
+use chat_infrastructure::{Chat, ChatEndpoints};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use shared_application::{Committed, Db};
@@ -24,6 +23,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use common::create_user;
+use common::fake_vllm::FakeVllm;
 
 const REPLY: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Easy.\"}}]}\n\n",
@@ -31,17 +31,6 @@ const REPLY: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"content\":\"there!\"}}]}\n\n",
     "data: [DONE]\n\n",
 );
-
-async fn serve_completions(Json(body): Json<Value>) -> Response {
-    if body["stream"] == json!(true) {
-        let chunks: Vec<Result<&'static str, std::io::Error>> = vec![Ok(REPLY)];
-        return Response::builder()
-            .header("content-type", "text/event-stream")
-            .body(Body::from_stream(stream::iter(chunks)))
-            .unwrap();
-    }
-    Json(json!({ "choices": [{ "message": { "content": "Greeting" } }] })).into_response()
-}
 
 async fn serve_whoami(State(sessions): State<Arc<HashMap<String, Uuid>>>, headers: HeaderMap) -> Response {
     let token = headers
@@ -113,14 +102,10 @@ impl TestApp {
                 .with_state(Arc::new(sessions)),
         )
         .await;
-        let vllm_url =
-            start_server(Router::new().route("/v1/chat/completions", post(serve_completions))).await;
+        let vllm = FakeVllm::start(None, REPLY).await;
 
         let state = TestState {
-            chat: Chat::new(
-                db.clone(),
-                VllmClient::new(&vllm_url, None, "test-model").unwrap(),
-            ),
+            chat: Chat::new(db.clone(), vllm.connect(None)),
             db,
             kratos: KratosClient::new(&kratos_url).unwrap(),
             actors: Arc::new(actors),

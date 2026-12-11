@@ -1,8 +1,10 @@
 #![allow(dead_code)]
 
+pub mod fake_vllm;
+
 use chat_application::{
-    ConversationService, Delta, DeltaStream, FeedbackService, LanguageModel, LanguageModelError,
-    PromptMessage, StartTurn, StartedTurn, TurnService,
+    ConversationService, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
+    ModelEventStream, PromptMessage, StartTurn, StartedTurn, Tool, TurnService,
 };
 use chat_domain::{MessageId, MessageText};
 use chat_infrastructure::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
@@ -104,12 +106,16 @@ impl FakeModel {
 }
 
 impl LanguageModel for FakeModel {
-    async fn stream(&self, _prompt: Vec<PromptMessage>) -> Result<DeltaStream, LanguageModelError> {
+    async fn stream(
+        &self,
+        _prompt: Vec<PromptMessage>,
+        _tools: &[Tool],
+    ) -> Result<ModelEventStream, LanguageModelError> {
+        let into_events =
+            |deltas: Vec<Delta>| stream::iter(deltas.into_iter().map(|d| Ok(ModelEvent::Delta(d))));
         match self.reply.clone() {
-            Reply::Deltas(deltas) => Ok(stream::iter(deltas.into_iter().map(Ok)).boxed()),
-            Reply::DeltasThenHang(deltas) => Ok(stream::iter(deltas.into_iter().map(Ok))
-                .chain(stream::pending())
-                .boxed()),
+            Reply::Deltas(deltas) => Ok(into_events(deltas).boxed()),
+            Reply::DeltasThenHang(deltas) => Ok(into_events(deltas).chain(stream::pending()).boxed()),
             Reply::Unavailable => Err(LanguageModelError("down".into())),
         }
     }

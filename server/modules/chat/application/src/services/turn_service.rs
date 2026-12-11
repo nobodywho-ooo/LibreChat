@@ -9,8 +9,8 @@ use shared_application::{DbError, Tx};
 use shared_domain::UserId;
 
 use crate::{
-    ConversationRepository, ConversationView, Delta, LanguageModel, MessageRepository, PromptMessage,
-    PromptRole,
+    ConversationRepository, ConversationView, Delta, LanguageModel, MessageRepository, ModelEvent,
+    PromptMessage,
 };
 
 const MODEL_FAILED: &str = "The model could not finish this reply.";
@@ -52,14 +52,8 @@ pub struct StartedTurn {
 impl StartedTurn {
     fn build_title_prompt(&self) -> Vec<PromptMessage> {
         vec![
-            PromptMessage {
-                role: PromptRole::System,
-                text: TITLE_INSTRUCTION.to_owned(),
-            },
-            PromptMessage {
-                role: PromptRole::User,
-                text: self.user_message.extract_text(),
-            },
+            PromptMessage::System(TITLE_INSTRUCTION.to_owned()),
+            PromptMessage::User(self.user_message.extract_text()),
         ]
     }
 }
@@ -180,8 +174,8 @@ where
     ) -> GeneratedTurn {
         let reply = async {
             let mut reply = Reply::start(turn.reply_id, turn.conversation_id, turn.user_message.id());
-            let mut deltas = match self.model.stream(turn.prompt.clone()).await {
-                Ok(deltas) => deltas,
+            let mut events = match self.model.stream(turn.prompt.clone(), &[]).await {
+                Ok(events) => events,
                 Err(err) => {
                     tracing::warn!(error = %err, "reply generation failed to start");
                     return reply.fail(MODEL_FAILED);
@@ -191,13 +185,16 @@ where
             loop {
                 tokio::select! {
                     () = &mut cancelled => return reply.abort(),
-                    next = deltas.next() => match next {
-                        Some(Ok(delta)) => {
+                    next = events.next() => match next {
+                        Some(Ok(ModelEvent::Delta(delta))) => {
                             let index = match &delta {
                                 Delta::Text(chunk) => reply.push_text(chunk),
                                 Delta::Think(chunk) => reply.push_think(chunk),
                             };
                             on_delta(index, &delta);
+                        }
+                        Some(Ok(ModelEvent::ToolCall(call))) => {
+                            tracing::warn!(call = ?call, "model called a tool it was not offered");
                         }
                         Some(Err(err)) => {
                             tracing::warn!(error = %err, "reply generation failed");

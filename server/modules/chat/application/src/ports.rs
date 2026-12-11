@@ -161,3 +161,19 @@ pub trait LanguageModel: Send + Sync {
         prompt: Vec<PromptMessage>,
     ) -> impl Future<Output = Result<String, LanguageModelError>> + Send;
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSource {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+    pub highlights: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("web search: {0}")]
+pub struct WebSearchError(pub String);
+
+pub trait WebSearch: Send + Sync {
+    fn search(&self, query: &str) -> impl Future<Output = Result<Vec<WebSource>, WebSearchError>> + Send;
+}

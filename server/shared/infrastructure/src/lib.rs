@@ -8,7 +8,7 @@ pub mod kratos;
 pub mod telemetry;
 
 pub use auth::{Authenticator, CurrentActor};
-pub use config::Config;
+pub use config::{Config, WebSearchConfig};
 pub use error::ApiError;
 pub use kratos::KratosClient;
 pub use kratos::proxy::KratosProxy;

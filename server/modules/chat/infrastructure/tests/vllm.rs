@@ -2,9 +2,8 @@
 
 mod common;
 
-use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage, Tool, ToolCall, ToolRequest,
-};
+use chat_application::{Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage};
+use chat_domain::{Tool, ToolCall, ToolRequest};
 use chat_infrastructure::VllmClient;
 use futures::StreamExt;
 use serde_json::json;

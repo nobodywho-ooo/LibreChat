@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use chat_application::{CompletedTurn, ConversationView, Delta};
-use chat_domain::{Author, ConversationId, Feedback, Message, MessageId, MessageStatus, PartIndex, Title};
+use chat_domain::{
+    Author, ContentPart, ConversationId, Feedback, Message, MessageId, MessageStatus, PartIndex, Title,
+};
 use serde_json::{Value, json};
 
 use crate::feedback_json::FeedbackJson;
@@ -116,7 +118,12 @@ impl ClientJson {
             Author::User(_) => ("User", true),
             Author::Model => ("Assistant", false),
         };
-        let content: Vec<ContentPartJson> = message.content().iter().map(Into::into).collect();
+        let content: Vec<ContentPartJson> = message
+            .content()
+            .iter()
+            .filter(|part| !matches!(part, ContentPart::ToolCall(_)))
+            .map(Into::into)
+            .collect();
         let mut json = json!({
             "messageId": message.id().to_string(),
             "conversationId": message.conversation_id().to_string(),

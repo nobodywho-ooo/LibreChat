@@ -10,6 +10,8 @@ mod reply;
 mod text;
 mod thread;
 mod title;
+mod tool;
+mod web_search;
 
 pub use conversation::Conversation;
 pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
@@ -20,3 +22,5 @@ pub use reply::{PartIndex, Reply};
 pub use text::{MessageText, MessageTextError};
 pub use thread::{Thread, UnknownParent};
 pub use title::{Title, TitleError};
+pub use tool::{PendingToolCall, Tool, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest};
+pub use web_search::WebSource;

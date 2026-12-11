@@ -5,7 +5,8 @@ mod serper;
 
 use std::time::Duration;
 
-use chat_application::{WebSearch, WebSearchError, WebSource};
+use chat_application::{WebSearch, WebSearchError};
+use chat_domain::WebSource;
 use futures::future;
 use shared_infrastructure::WebSearchConfig;
 

@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage, Tool, ToolCall,
-    ToolRequest,
+    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage,
 };
+use chat_domain::{Tool, ToolCall, ToolRequest};
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
 use reqwest::header::AUTHORIZATION;

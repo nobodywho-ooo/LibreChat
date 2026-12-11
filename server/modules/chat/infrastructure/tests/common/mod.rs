@@ -4,9 +4,9 @@ pub mod fake_vllm;
 
 use chat_application::{
     ConversationService, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
-    ModelEventStream, PromptMessage, StartTurn, StartedTurn, Tool, TurnService,
+    ModelEventStream, PromptMessage, StartTurn, StartedTurn, TurnService,
 };
-use chat_domain::{MessageId, MessageText};
+use chat_domain::{MessageId, MessageText, Tool};
 use chat_infrastructure::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 use futures::StreamExt;
 use futures::stream;

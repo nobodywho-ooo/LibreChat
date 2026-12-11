@@ -1,6 +1,6 @@
 use shared_domain::UserId;
 
-use crate::{ConversationId, MessageId, MessageText};
+use crate::{ConversationId, MessageId, MessageText, ToolCallPart};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Author {
@@ -20,6 +20,7 @@ pub enum ContentPart {
     Text(String),
     Think(String),
     Error(String),
+    ToolCall(ToolCallPart),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,7 +120,7 @@ impl Message {
             .iter()
             .filter_map(|part| match part {
                 ContentPart::Text(text) => Some(text.as_str()),
-                ContentPart::Think(_) | ContentPart::Error(_) => None,
+                ContentPart::Think(_) | ContentPart::Error(_) | ContentPart::ToolCall(_) => None,
             })
             .collect()
     }

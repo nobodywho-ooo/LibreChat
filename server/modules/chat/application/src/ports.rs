@@ -1,6 +1,9 @@
 use std::future::Future;
 
-use chat_domain::{Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title};
+use chat_domain::{
+    Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title, Tool, ToolCall,
+    WebSource,
+};
 use futures::stream::BoxStream;
 use shared_application::{DbError, Tx};
 use shared_domain::UserId;
@@ -133,22 +136,6 @@ impl PromptMessage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tool {
-    WebSearch,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolCall {
-    pub id: String,
-    pub request: ToolRequest,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ToolRequest {
-    WebSearch { query: String },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delta {
     Text(String),
@@ -178,14 +165,6 @@ pub trait LanguageModel: Send + Sync {
         &self,
         prompt: Vec<PromptMessage>,
     ) -> impl Future<Output = Result<String, LanguageModelError>> + Send;
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WebSource {
-    pub title: String,
-    pub url: String,
-    pub snippet: String,
-    pub highlights: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]

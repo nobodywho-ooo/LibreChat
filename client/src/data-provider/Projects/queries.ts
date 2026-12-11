@@ -21,18 +21,11 @@ export const useProjectsInfiniteQuery = (
   params: ProjectListParams = {},
   config?: UseInfiniteQueryOptions<ProjectListResponse, unknown>,
 ) => {
-  const { sortBy, sortDirection, search, limit } = params;
+  const { limit } = params;
 
   return useInfiniteQuery<ProjectListResponse>({
-    queryKey: [QueryKeys.projects, { sortBy, sortDirection, search, limit }],
-    queryFn: ({ pageParam }) =>
-      dataService.listProjects({
-        sortBy,
-        sortDirection,
-        search,
-        limit,
-        cursor: pageParam?.toString(),
-      }),
+    queryKey: [QueryKeys.projects, { limit }],
+    queryFn: ({ pageParam }) => dataService.listProjects({ limit, cursor: pageParam?.toString() }),
     getNextPageParam: (lastPage) => lastPage?.nextCursor ?? undefined,
     keepPreviousData: true,
     staleTime: 5 * 60 * 1000,

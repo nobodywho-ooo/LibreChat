@@ -62,7 +62,7 @@ const ConversationsSection = memo(() => {
     isSuccess: projectsLoaded,
     isError: projectsFailed,
   } = useProjectsInfiniteQuery(
-    { sortBy: 'lastConversationAt', sortDirection: 'desc', limit: 25 },
+    { limit: 25 },
     { enabled: isAuthenticated, staleTime: 30000, cacheTime: 300000 },
   );
   /** Only a loaded, empty project list proves the account has nothing yet. While the

@@ -77,9 +77,6 @@ export type ConversationUpdater = (
 export type ProjectListParams = {
   cursor?: string;
   limit?: number;
-  sortBy?: 'name' | 'createdAt' | 'lastConversationAt';
-  sortDirection?: 'asc' | 'desc';
-  search?: string;
 };
 
 export type ProjectListResponse = {

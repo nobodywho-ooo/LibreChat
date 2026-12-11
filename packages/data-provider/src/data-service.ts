@@ -1167,25 +1167,45 @@ export function archiveAllConversations(): Promise<t.TArchiveAllConversationsRes
   return request.post(endpoints.archiveAllConversations(), {});
 }
 
-export function listProjects(_params?: q.ProjectListParams): Promise<q.ProjectListResponse> {
-  return Promise.resolve({ projects: [], nextCursor: null });
+type ProjectWire = Omit<t.TChatProject, '_id' | 'members'> & { id: string };
+type ProjectDetailWire = { project: ProjectWire; members: t.TChatProjectMember[] };
+
+const toChatProject = ({ id, ...project }: ProjectWire): t.TChatProject => ({
+  ...project,
+  _id: id,
+});
+
+const toChatProjectDetail = ({ project, members }: ProjectDetailWire): t.TChatProject => ({
+  ...toChatProject(project),
+  members,
+});
+
+export async function listProjects(params?: q.ProjectListParams): Promise<q.ProjectListResponse> {
+  const page = await request.get<{ projects: ProjectWire[]; nextCursor: string | null }>(
+    endpoints.projects({ cursor: params?.cursor, limit: params?.limit }),
+  );
+  return { ...page, projects: page.projects.map(toChatProject) };
 }
 
-export function createProject(payload: t.TCreateChatProjectRequest): Promise<t.TChatProject> {
-  return request.post(endpoints.projects(), payload);
+export async function createProject(payload: t.TCreateChatProjectRequest): Promise<t.TChatProject> {
+  return toChatProjectDetail(await request.post(endpoints.projects(), payload));
 }
 
-export function getProjectById(projectId: string): Promise<t.TChatProject> {
-  return request.get(endpoints.projectById(projectId));
+export async function getProjectById(projectId: string): Promise<t.TChatProject> {
+  return toChatProjectDetail(
+    await request.get<ProjectDetailWire>(endpoints.projectById(projectId)),
+  );
 }
 
-export function updateProject(payload: t.TUpdateChatProjectRequest): Promise<t.TChatProject> {
+export async function updateProject(payload: t.TUpdateChatProjectRequest): Promise<t.TChatProject> {
   const { projectId, ...data } = payload;
-  return request.patch(endpoints.projectById(projectId), data);
+  return toChatProjectDetail(await request.patch(endpoints.projectById(projectId), data));
 }
 
-export function deleteProject(projectId: string): Promise<t.TDeleteChatProjectResponse> {
-  return request.delete(endpoints.projectById(projectId));
+export async function deleteProject(payload: t.TDeleteChatProjectRequest): Promise<void> {
+  await request.delete(
+    `${endpoints.projectById(payload.projectId)}?conversations=${payload.conversations}`,
+  );
 }
 
 export function getProjectFiles(projectId: string): Promise<t.TChatProjectFile[]> {

@@ -106,12 +106,15 @@ jest.mock('~/hooks', () => ({
 const project = {
   _id: 'project-1',
   name: 'Writing project',
+  description: '',
   instructions: 'Use a concise tone.',
-  contextRevision: 3,
+  role: 'admin',
+  version: 3,
   conversationCount: 0,
+  lastActivityAt: '2026-01-01',
   createdAt: '2026-01-01',
   updatedAt: '2026-01-01',
-} as TChatProject;
+} satisfies TChatProject;
 
 describe('ProjectInstructionsDialog', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -137,10 +140,10 @@ describe('ProjectInstructionsDialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('sends the project revision and keeps the draft when the save conflicts', async () => {
+  it('sends the project version and keeps the draft when the save conflicts', async () => {
     const onOpenChange = jest.fn();
     mockMutate.mockImplementationOnce((_payload, callbacks) =>
-      callbacks.onError({ response: { status: 409, data: { code: 'CHAT_PROJECT_CONFLICT' } } }),
+      callbacks.onError({ response: { status: 409, data: { code: 'conflict' } } }),
     );
     render(<ProjectInstructionsDialog open onOpenChange={onOpenChange} project={project} />);
     const textarea = screen.getByRole('textbox', { name: 'Workspace instructions' });
@@ -148,7 +151,7 @@ describe('ProjectInstructionsDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledTimes(1));
-    expect(mockMutate.mock.calls[0][0]).toMatchObject({ contextRevision: 3 });
+    expect(mockMutate.mock.calls[0][0]).toMatchObject({ version: 3 });
     expect(mockShowToast).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'Project changed elsewhere' }),
     );

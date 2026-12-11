@@ -1,16 +1,14 @@
 import { Plus } from 'lucide-react';
-import { Button, FilterInput } from '@librechat/client';
+import { Button } from '@librechat/client';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { useLocalize } from '~/hooks';
 
 type ProjectsNavBarProps = {
   onCreate: () => void;
-  search: string;
-  onSearchChange: (search: string) => void;
 };
 
-export default function ProjectsNavBar({ onCreate, search, onSearchChange }: ProjectsNavBarProps) {
+export default function ProjectsNavBar({ onCreate }: ProjectsNavBarProps) {
   const localize = useLocalize();
   const isSmallScreen = useDrawerViewport();
   return (
@@ -18,14 +16,6 @@ export default function ProjectsNavBar({ onCreate, search, onSearchChange }: Pro
       <div className="flex min-h-14 w-full flex-wrap items-center gap-3 px-4 py-2.5 md:flex-nowrap md:px-6">
         {isSmallScreen ? <OpenSidebar className="size-9 shrink-0" /> : null}
         <h1 className="sr-only">{localize('com_ui_projects')}</h1>
-        <FilterInput
-          inputId="projects-search"
-          type="text"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          label={localize('com_ui_search_projects')}
-          containerClassName="order-last w-full min-w-0 md:order-none md:w-auto md:max-w-md md:flex-1"
-        />
         <div className="ms-auto flex shrink-0 items-center gap-2">
           <Button
             type="button"

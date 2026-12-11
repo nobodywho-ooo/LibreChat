@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.name, p.description, p.instructions,\n                      count(c.id) AS \"conversation_count!\",\n                      GREATEST(p.updated_at, max(c.last_message_at)) AS \"last_activity_at!\",\n                      p.archived_at, p.created_at, p.updated_at, p.version\n               FROM projects p\n               LEFT JOIN project_conversations pc ON pc.project_id = p.id\n               LEFT JOIN conversations c ON c.id = pc.conversation_id AND c.archived_at IS NULL\n               WHERE p.id = $1\n               GROUP BY p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "instructions",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "conversation_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_activity_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "archived_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "version",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": [false, false, false, false, null, null, true, false, false, false]
+  },
+  "hash": "14244cede6cf5775bdf44b9032ca6c9f34902c34e79c1220d2c4bfa75b96ca2c"
+}

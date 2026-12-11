@@ -5,7 +5,7 @@ import type {
   TChatProject,
   TConversation,
   TCreateChatProjectRequest,
-  TDeleteChatProjectResponse,
+  TDeleteChatProjectRequest,
   TUpdateChatProjectRequest,
   TAssignConversationToProjectRequest,
   TAssignConversationToProjectResponse,
@@ -45,9 +45,9 @@ export const useUpdateProjectMutation = (): UseMutationResult<
 };
 
 export const useDeleteProjectMutation = (): UseMutationResult<
-  TDeleteChatProjectResponse,
+  void,
   unknown,
-  string,
+  TDeleteChatProjectRequest,
   unknown
 > => {
   const queryClient = useQueryClient();
@@ -64,8 +64,8 @@ export const useDeleteProjectMutation = (): UseMutationResult<
       },
     [],
   );
-  return useMutation((projectId: string) => dataService.deleteProject(projectId), {
-    onSuccess: (_result, projectId) => {
+  return useMutation((payload: TDeleteChatProjectRequest) => dataService.deleteProject(payload), {
+    onSuccess: (_result, { projectId }) => {
       clearActiveConversationProject(projectId);
       // Invalidate so an *active* project-detail observer refetches and settles into a
       // not-found state — consumers (e.g. ChatRoute) can then react to the deletion.

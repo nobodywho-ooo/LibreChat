@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\", name AS \"name!\", description AS \"description!\",\n                      role AS \"role!: RoleRow\",\n                      conversation_count AS \"conversation_count!\",\n                      last_activity_at AS \"last_activity_at!\",\n                      created_at AS \"created_at!\", updated_at AS \"updated_at!\",\n                      version AS \"version!\"\n               FROM (\n                   SELECT p.id, p.name, p.description, m.role, p.created_at, p.updated_at, p.version,\n                          count(c.id) AS conversation_count,\n                          GREATEST(p.updated_at, max(c.last_message_at)) AS last_activity_at\n                   FROM projects p\n                   JOIN project_members m ON m.project_id = p.id AND m.user_id = $1\n                   LEFT JOIN project_conversations pc ON pc.project_id = p.id\n                   LEFT JOIN conversations c ON c.id = pc.conversation_id AND c.archived_at IS NULL\n                   WHERE p.archived_at IS NULL\n                   GROUP BY p.id, m.role\n               ) summary\n               WHERE $2::timestamptz IS NULL OR (last_activity_at, id) < ($2, $3::uuid)\n               ORDER BY last_activity_at DESC, id DESC\n               LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "description!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "role!: RoleRow",
+        "type_info": {
+          "Custom": {
+            "name": "project_role",
+            "kind": {
+              "Enum": ["admin", "member", "guest"]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "conversation_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_activity_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "version!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Timestamptz", "Uuid", "Int8"]
+    },
+    "nullable": [false, false, false, false, null, null, false, false, false]
+  },
+  "hash": "59a8b76bd7083606872cf3c5ae987ce478f12648bafe363f012c0a2234e85ffd"
+}

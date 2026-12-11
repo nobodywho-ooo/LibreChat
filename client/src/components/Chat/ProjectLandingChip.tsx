@@ -19,10 +19,7 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
   const { conversation, setConversation } = useChatContext();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data } = useProjectsInfiniteQuery(
-    { sortBy: 'lastConversationAt', sortDirection: 'desc', limit: 100 },
-    { staleTime: 30000 },
-  );
+  const { data } = useProjectsInfiniteQuery({ limit: 100 }, { staleTime: 30000 });
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
   const items = useMemo<OptionWithIcon[]>(
     () =>

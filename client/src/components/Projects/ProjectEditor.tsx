@@ -9,6 +9,7 @@ import {
 import type { KeyboardEvent, MutableRefObject, RefObject } from 'react';
 import type { TChatProject } from 'librechat-data-provider';
 import { useUpdateProjectMutation, useGetStartupConfig } from '~/data-provider';
+import { readProjectConflictCode } from './errors';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -140,6 +141,7 @@ export default function ProjectEditor({
     updateProject.mutate(
       {
         projectId: project._id,
+        version: project.version,
         name: trimmedName,
         description: trimmedDescription,
       },
@@ -148,10 +150,15 @@ export default function ProjectEditor({
           isSavingRef.current = false;
           onDone();
         },
-        onError: () => {
+        onError: (error) => {
           isSavingRef.current = false;
+          const conflictMessages = {
+            project_name_taken: 'com_ui_project_name_taken',
+            conflict: 'com_ui_project_conflict_error',
+          } as const;
+          const code = readProjectConflictCode(error) as keyof typeof conflictMessages;
           showToast({
-            message: localize('com_ui_project_rename_error'),
+            message: localize(conflictMessages[code] ?? 'com_ui_project_rename_error'),
             severity: NotificationSeverity.ERROR,
             showIcon: true,
           });

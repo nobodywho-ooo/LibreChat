@@ -32,7 +32,7 @@ export default function useProjectMenuItem({
   const { showToast } = useToastContext();
   const assignMutation = useAssignConversationToProjectMutation();
   const { data, isError, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage, refetch } =
-    useProjectsInfiniteQuery({ sortBy: 'name', sortDirection: 'asc', limit: 100 }, { enabled });
+    useProjectsInfiniteQuery({ limit: 100 }, { enabled });
   /** `isError` alone cannot say whether a page request or a refresh of the loaded pages failed,
    *  and Retry has to repeat the one that did. */
   const failedPageRequest = useRef(false);

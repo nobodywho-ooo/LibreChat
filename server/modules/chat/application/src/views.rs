@@ -43,6 +43,7 @@ pub struct ProjectSummaryView {
     pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub version: i64,
 }
 
 impl ProjectSummaryView {
@@ -67,6 +68,8 @@ pub struct ProjectView {
     pub description: String,
     pub instructions: String,
     pub members: Vec<ProjectMemberView>,
+    pub conversation_count: i64,
+    pub last_activity_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

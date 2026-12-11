@@ -22,7 +22,7 @@ const getProjectById = dataService.getProjectById as jest.MockedFunction<
 const listProjects = dataService.listProjects as jest.MockedFunction<
   typeof dataService.listProjects
 >;
-const listParams = { sortBy: 'lastConversationAt', sortDirection: 'desc', limit: 25 } as const;
+const listParams = { limit: 25 } as const;
 
 function SidebarProjects({ children }: { children: ReactNode }) {
   const { data, isLoading, isError } = useProjectsInfiniteQuery(listParams);

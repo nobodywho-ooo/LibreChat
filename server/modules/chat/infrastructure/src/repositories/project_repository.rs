@@ -83,6 +83,8 @@ struct ViewRow {
     name: String,
     description: String,
     instructions: String,
+    conversation_count: i64,
+    last_activity_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -98,6 +100,7 @@ struct SummaryRow {
     last_activity_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    version: i64,
 }
 
 impl From<SummaryRow> for ProjectSummaryView {
@@ -111,6 +114,7 @@ impl From<SummaryRow> for ProjectSummaryView {
             last_activity_at: row.last_activity_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            version: row.version,
         }
     }
 }
@@ -201,8 +205,15 @@ impl ProjectRepository for PgProjectRepository {
     async fn find_view(&self, tx: &mut Tx, id: ProjectId) -> Result<Option<ProjectView>, DbError> {
         let Some(row) = sqlx::query_as!(
             ViewRow,
-            "SELECT id, name, description, instructions, archived_at, created_at, updated_at, version
-             FROM projects WHERE id = $1",
+            r#"SELECT p.id, p.name, p.description, p.instructions,
+                      count(c.id) AS "conversation_count!",
+                      GREATEST(p.updated_at, max(c.last_message_at)) AS "last_activity_at!",
+                      p.archived_at, p.created_at, p.updated_at, p.version
+               FROM projects p
+               LEFT JOIN project_conversations pc ON pc.project_id = p.id
+               LEFT JOIN conversations c ON c.id = pc.conversation_id AND c.archived_at IS NULL
+               WHERE p.id = $1
+               GROUP BY p.id"#,
             id.0
         )
         .fetch_optional(tx.conn())
@@ -227,6 +238,8 @@ impl ProjectRepository for PgProjectRepository {
             description: row.description,
             instructions: row.instructions,
             members: members.into_iter().map(ProjectMemberView::from).collect(),
+            conversation_count: row.conversation_count,
+            last_activity_at: row.last_activity_at,
             archived_at: row.archived_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -247,9 +260,10 @@ impl ProjectRepository for PgProjectRepository {
                       role AS "role!: RoleRow",
                       conversation_count AS "conversation_count!",
                       last_activity_at AS "last_activity_at!",
-                      created_at AS "created_at!", updated_at AS "updated_at!"
+                      created_at AS "created_at!", updated_at AS "updated_at!",
+                      version AS "version!"
                FROM (
-                   SELECT p.id, p.name, p.description, m.role, p.created_at, p.updated_at,
+                   SELECT p.id, p.name, p.description, m.role, p.created_at, p.updated_at, p.version,
                           count(c.id) AS conversation_count,
                           GREATEST(p.updated_at, max(c.last_message_at)) AS last_activity_at
                    FROM projects p

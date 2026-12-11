@@ -32,6 +32,7 @@ pub(crate) struct ProjectSummaryJson {
     last_activity_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    version: i64,
 }
 
 impl From<ProjectSummaryView> for ProjectSummaryJson {
@@ -45,6 +46,7 @@ impl From<ProjectSummaryView> for ProjectSummaryJson {
             last_activity_at: view.last_activity_at,
             created_at: view.created_at,
             updated_at: view.updated_at,
+            version: view.version,
         }
     }
 }
@@ -73,6 +75,8 @@ struct ProjectJson {
     description: String,
     instructions: String,
     role: RoleJson,
+    conversation_count: i64,
+    last_activity_at: DateTime<Utc>,
     version: i64,
     archived_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
@@ -115,6 +119,8 @@ impl From<ProjectDetail> for ProjectDetailJson {
                 description: view.description,
                 instructions: view.instructions,
                 role: detail.role.into(),
+                conversation_count: view.conversation_count,
+                last_activity_at: view.last_activity_at,
                 version: view.version,
                 archived_at: view.archived_at,
                 created_at: view.created_at,

@@ -398,19 +398,27 @@ export type TUpdateConversationRequest = {
 
 export type TUpdateConversationResponse = TConversation;
 
+export type TChatProjectRole = 'admin' | 'member' | 'guest';
+
+export type TChatProjectMember = {
+  userId: string;
+  role: TChatProjectRole;
+  name: string;
+  email: string;
+};
+
 export type TChatProject = {
   _id: string;
   name: string;
-  description?: string;
+  description: string;
+  /** Only the project detail carries instructions and members; list rows leave them out. */
   instructions?: string;
-  contextRevision?: number;
-  file_ids?: string[];
-  hasInstructions?: boolean;
+  members?: TChatProjectMember[];
   fileCount?: number;
-  user?: string;
+  role: TChatProjectRole;
+  version: number;
   conversationCount: number;
-  lastConversationAt?: string | null;
-  lastConversationId?: string | null;
+  lastActivityAt: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -423,8 +431,8 @@ export type TCreateChatProjectRequest = {
 
 export type TUpdateChatProjectRequest = Partial<TCreateChatProjectRequest> & {
   projectId: string;
-  /** Revision the edit was based on; a stale value is rejected with a 409 conflict. */
-  contextRevision?: number;
+  /** Version the edit was based on; a stale value is rejected with a 409 conflict. */
+  version: number;
 };
 
 export type TChatProjectFile = {
@@ -435,9 +443,9 @@ export type TChatProjectFile = {
   availability: 'ready' | 'unavailable';
 };
 
-export type TDeleteChatProjectResponse = {
-  deletedCount: number;
-  modifiedCount: number;
+export type TDeleteChatProjectRequest = {
+  projectId: string;
+  conversations: 'delete' | 'archive';
 };
 
 export type TAssignConversationToProjectRequest = {

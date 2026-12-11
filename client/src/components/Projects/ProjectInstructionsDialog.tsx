@@ -16,6 +16,7 @@ import {
 import type { TChatProject } from 'librechat-data-provider';
 import type { RefObject } from 'react';
 import { useUpdateProjectMutation, useGetStartupConfig } from '~/data-provider';
+import { readProjectConflictCode } from './errors';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
 
@@ -28,13 +29,6 @@ type ProjectInstructionsDialogProps = {
 
 type InstructionsForm = {
   instructions: string;
-};
-
-type ConflictError = { response?: { status?: number; data?: { code?: string } } };
-
-const isProjectConflict = (error: unknown): boolean => {
-  const { response } = (error ?? {}) as ConflictError;
-  return response?.status === 409 && response.data?.code === 'CHAT_PROJECT_CONFLICT';
 };
 
 export default function ProjectInstructionsDialog({
@@ -82,7 +76,7 @@ export default function ProjectInstructionsDialog({
       {
         projectId: project._id,
         instructions: value.trim(),
-        contextRevision: project.contextRevision,
+        version: project.version,
       },
       {
         onSuccess: () => {
@@ -91,7 +85,7 @@ export default function ProjectInstructionsDialog({
           }
         },
         onError: (error) => {
-          if (isProjectConflict(error)) {
+          if (readProjectConflictCode(error) === 'conflict') {
             keepDraftRef.current = true;
             void queryClient.invalidateQueries({
               queryKey: [QueryKeys.project, project._id],

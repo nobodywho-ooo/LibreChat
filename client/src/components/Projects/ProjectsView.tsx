@@ -1,22 +1,20 @@
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Ellipsis, Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { Button, Spinner, Skeleton, DropdownPopup, buttonVariants } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
-import type { ProjectSort } from './ProjectsSortMenu';
 import type { MenuItemProps } from '~/common';
 import { useProjectsInfiniteQuery } from '~/data-provider';
 import ProjectCreateDialog from './ProjectCreateDialog';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
-import ProjectsSortMenu from './ProjectsSortMenu';
 import ProjectsNavBar from './ProjectsNavBar';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 function formatActivity(project: TChatProject) {
-  const value = project.lastConversationAt ?? project.updatedAt ?? project.createdAt;
+  const value = project.lastActivityAt;
   if (!value) {
     return null;
   }
@@ -111,9 +109,7 @@ function ProjectCard({
           {activity ? (
             <>
               <span aria-hidden="true">·</span>
-              <time dateTime={project.lastConversationAt ?? project.updatedAt ?? project.createdAt}>
-                {activity}
-              </time>
+              <time dateTime={project.lastActivityAt}>{activity}</time>
             </>
           ) : null}
         </span>
@@ -182,19 +178,12 @@ export default function ProjectsView() {
   const localize = useLocalize();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState<ProjectSort>('lastConversationAt');
   const [isCreating, setIsCreating] = useState(searchParams.get('new') === '1');
-  const deferredSearch = useDeferredValue(search);
   const scrollRef = useRef<HTMLElement | null>(null);
   const [pageSentinel, setPageSentinel] = useState<HTMLDivElement | null>(null);
 
   const { data, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isLoading } =
-    useProjectsInfiniteQuery({
-      search: deferredSearch || undefined,
-      sortBy,
-      sortDirection: sortBy === 'name' ? 'asc' : 'desc',
-    });
+    useProjectsInfiniteQuery();
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
 
@@ -246,20 +235,13 @@ export default function ProjectsView() {
       ref={scrollRef}
       className="bg-surface-primary-alt text-text-primary flex h-full min-h-0 flex-col overflow-auto"
     >
-      <ProjectsNavBar
-        onCreate={() => setIsCreating(true)}
-        search={search}
-        onSearchChange={setSearch}
-      />
+      <ProjectsNavBar onCreate={() => setIsCreating(true)} />
 
       <div className="flex w-full flex-1 flex-col px-4 pt-3 pb-10 md:px-6 md:pt-4">
         <div className="flex min-h-8 items-center justify-between gap-3">
           <h2 className="text-text-primary text-sm font-medium">
             {localize('com_ui_your_projects')}
           </h2>
-          {!isLoading && projects.length > 0 ? (
-            <ProjectsSortMenu sortBy={sortBy} onSortChange={setSortBy} />
-          ) : null}
         </div>
 
         <ProjectCreateDialog
@@ -287,25 +269,21 @@ export default function ProjectsView() {
                 <FolderPlus className="h-7 w-7" aria-hidden="true" />
               </span>
               <h3 className="text-text-primary mt-4 text-base font-semibold text-balance">
-                {search ? localize('com_ui_no_matching_projects') : localize('com_ui_no_projects')}
+                {localize('com_ui_no_projects')}
               </h3>
-              {!search ? (
-                <>
-                  <p className="text-text-secondary mt-1 max-w-sm text-sm text-pretty">
-                    {localize('com_ui_add_first_project')}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    className="mt-5"
-                    onClick={() => setIsCreating(true)}
-                  >
-                    <FolderPlus className="h-4 w-4" aria-hidden="true" />
-                    {localize('com_ui_new_project')}
-                  </Button>
-                </>
-              ) : null}
+              <p className="text-text-secondary mt-1 max-w-sm text-sm text-pretty">
+                {localize('com_ui_add_first_project')}
+              </p>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="mt-5"
+                onClick={() => setIsCreating(true)}
+              >
+                <FolderPlus className="h-4 w-4" aria-hidden="true" />
+                {localize('com_ui_new_project')}
+              </Button>
             </div>
           )}
         </div>

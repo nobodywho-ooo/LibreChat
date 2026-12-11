@@ -23,6 +23,7 @@ import {
 } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import { useCreateProjectMutation, useGetStartupConfig } from '~/data-provider';
+import { readProjectConflictCode } from './errors';
 import { useLocalize } from '~/hooks';
 
 type ProjectCreateDialogProps = {
@@ -87,9 +88,13 @@ export default function ProjectCreateDialog({
       resetForm();
       onOpenChange(false);
       onCreated?.(project);
-    } catch {
+    } catch (error) {
       showToast({
-        message: localize('com_ui_project_create_error'),
+        message: localize(
+          readProjectConflictCode(error) === 'project_name_taken'
+            ? 'com_ui_project_name_taken'
+            : 'com_ui_project_create_error',
+        ),
         status: 'error',
       });
     }

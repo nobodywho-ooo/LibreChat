@@ -1,6 +1,9 @@
+import { useId, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Button,
+  Label,
+  Checkbox,
   Spinner,
   OGDialog,
   OGDialogClose,
@@ -33,22 +36,29 @@ export default function ProjectDeleteDialog({
   const location = useLocation();
   const deleteProject = useDeleteProjectMutation();
   const { showToast } = useToastContext();
+  const deleteChatsId = useId();
+  const deleteChatsLabelId = `${deleteChatsId}-label`;
+  const [deleteChats, setDeleteChats] = useState(false);
 
   const confirmDelete = () => {
-    deleteProject.mutate(project._id, {
-      onSuccess: () => {
-        onOpenChange(false);
-        if (location.pathname === `/projects/${project._id}`) {
-          navigate('/projects');
-        }
+    const conversations = deleteChats ? 'delete' : 'archive';
+    deleteProject.mutate(
+      { projectId: project._id, conversations },
+      {
+        onSuccess: () => {
+          onOpenChange(false);
+          if (location.pathname === `/projects/${project._id}`) {
+            navigate('/projects');
+          }
+        },
+        onError: () =>
+          showToast({
+            message: localize('com_ui_project_delete_error'),
+            severity: NotificationSeverity.ERROR,
+            showIcon: true,
+          }),
       },
-      onError: () =>
-        showToast({
-          message: localize('com_ui_project_delete_error'),
-          severity: NotificationSeverity.ERROR,
-          showIcon: true,
-        }),
-    });
+    );
   };
 
   return (
@@ -58,8 +68,29 @@ export default function ProjectDeleteDialog({
           <OGDialogTitle>{localize('com_ui_delete_project')}</OGDialogTitle>
         </OGDialogHeader>
         <div className="text-text-secondary text-sm">
-          {localize('com_ui_delete_project_confirm', { name: project.name })}
+          {localize(
+            deleteChats
+              ? 'com_ui_delete_project_and_chats_confirm'
+              : 'com_ui_delete_project_confirm',
+            { name: project.name },
+          )}
         </div>
+        {project.conversationCount > 0 ? (
+          <div className="flex items-center gap-2 pt-2">
+            <Checkbox
+              id={deleteChatsId}
+              aria-labelledby={deleteChatsLabelId}
+              checked={deleteChats}
+              disabled={deleteProject.isLoading}
+              onCheckedChange={(checked) => setDeleteChats(checked === true)}
+            />
+            <Label id={deleteChatsLabelId} htmlFor={deleteChatsId} className="text-sm font-normal">
+              {localize('com_ui_delete_project_chats', {
+                count: project.conversationCount,
+              })}
+            </Label>
+          </div>
+        ) : null}
         <div className="flex justify-end gap-4 pt-4">
           <OGDialogClose asChild>
             <Button aria-label={localize('com_ui_cancel')} variant="outline">

@@ -93,6 +93,10 @@ async fn members_list_their_projects_with_live_conversation_counts(pool: sqlx::P
         .await
         .unwrap();
     assert_eq!(next.iter().map(|p| p.id).collect::<Vec<_>>(), vec![hiring]);
+
+    let detail = build_project_service().get_detail(&mut tx, launch).await.unwrap();
+    assert_eq!(detail.project.conversation_count, 2);
+    assert_eq!(detail.project.last_activity_at, projects[0].last_activity_at);
     drop(tx);
 
     let mut tx = db.read(bob).await.unwrap();

@@ -1,11 +1,15 @@
 use std::future::Future;
 
-use chat_domain::{Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title};
+use chat_domain::{
+    Author, Conversation, ConversationId, Feedback, Message, MessageId, Project, ProjectId, Thread, Title,
+};
 use futures::stream::BoxStream;
 use shared_application::{DbError, Tx};
 use shared_domain::UserId;
 
-use crate::{ConversationCursor, ConversationView, MessageView};
+use crate::{
+    ConversationCursor, ConversationView, MessageView, ProjectCursor, ProjectSummaryView, ProjectView,
+};
 
 pub trait ConversationRepository: Send + Sync {
     fn find(
@@ -47,6 +51,18 @@ pub trait ConversationRepository: Send + Sync {
 
     fn delete(&self, tx: &mut Tx, id: ConversationId) -> impl Future<Output = Result<(), DbError>> + Send;
 
+    fn delete_by_project(
+        &self,
+        tx: &mut Tx,
+        project_id: ProjectId,
+    ) -> impl Future<Output = Result<Vec<ConversationId>, DbError>> + Send;
+
+    fn archive_by_project(
+        &self,
+        tx: &mut Tx,
+        project_id: ProjectId,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
     fn find_view(
         &self,
         tx: &mut Tx,
@@ -60,6 +76,61 @@ pub trait ConversationRepository: Send + Sync {
         after: Option<ConversationCursor>,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<ConversationView>, DbError>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertProjectOutcome {
+    Inserted,
+    NameTaken,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateProjectOutcome {
+    Updated { version: i64 },
+    NameTaken,
+    Stale,
+}
+
+pub trait ProjectRepository: Send + Sync {
+    fn find(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+    ) -> impl Future<Output = Result<Option<Project>, DbError>> + Send;
+
+    fn find_for_update(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+    ) -> impl Future<Output = Result<Option<Project>, DbError>> + Send;
+
+    fn insert(
+        &self,
+        tx: &mut Tx,
+        project: &Project,
+    ) -> impl Future<Output = Result<InsertProjectOutcome, DbError>> + Send;
+
+    fn update_details(
+        &self,
+        tx: &mut Tx,
+        project: &Project,
+    ) -> impl Future<Output = Result<UpdateProjectOutcome, DbError>> + Send;
+
+    fn delete(&self, tx: &mut Tx, id: ProjectId) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn find_view(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+    ) -> impl Future<Output = Result<Option<ProjectView>, DbError>> + Send;
+
+    fn list_by_member(
+        &self,
+        tx: &mut Tx,
+        member: UserId,
+        after: Option<ProjectCursor>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<ProjectSummaryView>, DbError>> + Send;
 }
 
 pub trait MessageRepository: Send + Sync {

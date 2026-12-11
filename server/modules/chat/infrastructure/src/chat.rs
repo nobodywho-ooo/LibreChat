@@ -1,15 +1,16 @@
-use chat_application::{ConversationService, FeedbackService, TurnService};
+use chat_application::{ConversationService, FeedbackService, ProjectService, TurnService};
 use shared_application::Db;
 
 use crate::{
-    Generations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, TurnRunner,
-    UserEvents, VllmClient,
+    Generations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository,
+    PgProjectRepository, TurnRunner, UserEvents, VllmClient,
 };
 
 pub type Conversations =
     ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Feedbacks =
     FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
+pub type Projects = ProjectService<PgProjectRepository, PgConversationRepository>;
 pub type Turns = TurnService<PgConversationRepository, PgMessageRepository, VllmClient>;
 pub type Runner = TurnRunner<PgConversationRepository, PgMessageRepository, VllmClient>;
 
@@ -17,6 +18,7 @@ pub type Runner = TurnRunner<PgConversationRepository, PgMessageRepository, Vllm
 pub struct Chat {
     pub(crate) conversations: Conversations,
     pub(crate) feedback: Feedbacks,
+    pub(crate) projects: Projects,
     pub(crate) turns: Turns,
     pub(crate) runner: Runner,
     pub(crate) generations: Generations,
@@ -39,6 +41,7 @@ impl Chat {
                 PgMessageRepository,
                 PgMessageFeedbackRepository,
             ),
+            projects: ProjectService::new(PgProjectRepository, PgConversationRepository),
             runner: TurnRunner::new(db, turns.clone(), generations.clone(), events.clone()),
             turns,
             generations,

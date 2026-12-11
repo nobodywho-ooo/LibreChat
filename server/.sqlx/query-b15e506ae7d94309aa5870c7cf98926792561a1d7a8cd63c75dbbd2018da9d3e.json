@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, identity_id, role FROM users WHERE id = $1",
+  "query": "SELECT id, identity_id, role, email, name FROM users WHERE identity_id = $1",
   "describe": {
     "columns": [
       {
@@ -17,12 +17,22 @@
         "ordinal": 2,
         "name": "role",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "email",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": ["Uuid"]
     },
-    "nullable": [false, false, false]
+    "nullable": [false, false, false, false, false]
   },
-  "hash": "2775819f448741d78cf6e069beec9de49244a3e3e70f2565f4a432821b90a828"
+  "hash": "b15e506ae7d94309aa5870c7cf98926792561a1d7a8cd63c75dbbd2018da9d3e"
 }

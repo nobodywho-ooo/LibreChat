@@ -125,6 +125,15 @@ async fn current_user_is_provisioned_on_first_request(pool: sqlx::PgPool) {
 
     let (_, again) = get_user(&app, Some("alice")).await;
     assert_eq!(again["id"], first["id"], "same identity, same user");
+
+    sessions.lock().unwrap().insert(
+        "alice".into(),
+        (identity, "alicia@example.com".into(), "Alicia".into()),
+    );
+    let (_, renamed) = get_user(&app, Some("alice")).await;
+    assert_eq!(renamed["id"], first["id"]);
+    assert_eq!(renamed["email"], "alicia@example.com");
+    assert_eq!(renamed["name"], "Alicia");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

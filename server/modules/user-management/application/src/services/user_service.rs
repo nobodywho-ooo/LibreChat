@@ -1,5 +1,5 @@
 use shared_application::{DbError, Tx};
-use user_management_domain::{IdentityId, User, UserPolicy};
+use user_management_domain::{IdentityId, Profile, ProfileUpdate, User, UserPolicy};
 
 use crate::UserRepository;
 
@@ -12,8 +12,8 @@ pub struct UserService<U: UserRepository> {
 #[derive(Debug)]
 pub enum Resolution {
     Existing(User),
-    /// First sign-in: the caller runs `provision_user` in a write transaction.
-    ProvisioningNeeded,
+    /// First sign-in or a changed profile: the caller runs `sync_user` in a write transaction.
+    SyncNeeded,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -33,7 +33,7 @@ pub enum ResolveUserError {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum ProvisionUserError {
+pub enum SyncUserError {
     #[error("forbidden")]
     Forbidden,
     #[error(transparent)]
@@ -59,24 +59,33 @@ impl<U: UserRepository> UserService<U> {
         &self,
         tx: &mut Tx,
         identity_id: IdentityId,
+        profile: &Profile,
     ) -> Result<Resolution, ResolveUserError> {
         if !UserPolicy::can_map_identities(tx.actor()) {
             return Err(ResolveUserError::Forbidden);
         }
         Ok(match self.users.find_by_identity(tx, identity_id).await? {
-            Some(user) => Resolution::Existing(user),
-            None => Resolution::ProvisioningNeeded,
+            Some(user) if user.profile == *profile => Resolution::Existing(user),
+            _ => Resolution::SyncNeeded,
         })
     }
 
-    pub async fn provision_user(
+    pub async fn sync_user(
         &self,
         tx: &mut Tx,
         identity_id: IdentityId,
-    ) -> Result<User, ProvisionUserError> {
+        profile: Profile,
+    ) -> Result<User, SyncUserError> {
         if !UserPolicy::can_map_identities(tx.actor()) {
-            return Err(ProvisionUserError::Forbidden);
+            return Err(SyncUserError::Forbidden);
         }
-        Ok(self.users.insert_or_get(tx, User::new(identity_id)).await?)
+        let mut user = self
+            .users
+            .insert_or_get_for_update(tx, User::new(identity_id, profile.clone()))
+            .await?;
+        if user.update_profile(profile) == ProfileUpdate::Changed {
+            self.users.save_profile(tx, &user).await?;
+        }
+        Ok(user)
     }
 }

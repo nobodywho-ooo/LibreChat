@@ -1,0 +1,126 @@
+use chat_application::{ProjectDetail, ProjectMemberView, ProjectSummaryView};
+use chat_domain::ProjectRole;
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RoleJson {
+    Admin,
+    Member,
+    Guest,
+}
+
+impl From<ProjectRole> for RoleJson {
+    fn from(role: ProjectRole) -> Self {
+        match role {
+            ProjectRole::Admin => Self::Admin,
+            ProjectRole::Member => Self::Member,
+            ProjectRole::Guest => Self::Guest,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProjectSummaryJson {
+    id: String,
+    name: String,
+    description: String,
+    role: RoleJson,
+    conversation_count: i64,
+    last_activity_at: DateTime<Utc>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+impl From<ProjectSummaryView> for ProjectSummaryJson {
+    fn from(view: ProjectSummaryView) -> Self {
+        Self {
+            id: view.id.to_string(),
+            name: view.name,
+            description: view.description,
+            role: view.role.into(),
+            conversation_count: view.conversation_count,
+            last_activity_at: view.last_activity_at,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProjectPageJson {
+    projects: Vec<ProjectSummaryJson>,
+    next_cursor: Option<String>,
+}
+
+impl ProjectPageJson {
+    pub(crate) fn new(projects: Vec<ProjectSummaryView>, next_cursor: Option<String>) -> Self {
+        Self {
+            projects: projects.into_iter().map(ProjectSummaryJson::from).collect(),
+            next_cursor,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectJson {
+    id: String,
+    name: String,
+    description: String,
+    instructions: String,
+    role: RoleJson,
+    version: i64,
+    archived_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MemberJson {
+    user_id: String,
+    role: RoleJson,
+    name: String,
+    email: String,
+}
+
+impl From<ProjectMemberView> for MemberJson {
+    fn from(member: ProjectMemberView) -> Self {
+        Self {
+            user_id: member.user_id.to_string(),
+            role: member.role.into(),
+            name: member.name,
+            email: member.email,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct ProjectDetailJson {
+    project: ProjectJson,
+    members: Vec<MemberJson>,
+}
+
+impl From<ProjectDetail> for ProjectDetailJson {
+    fn from(detail: ProjectDetail) -> Self {
+        let view = detail.project;
+        Self {
+            project: ProjectJson {
+                id: view.id.to_string(),
+                name: view.name,
+                description: view.description,
+                instructions: view.instructions,
+                role: detail.role.into(),
+                version: view.version,
+                archived_at: view.archived_at,
+                created_at: view.created_at,
+                updated_at: view.updated_at,
+            },
+            members: view.members.into_iter().map(MemberJson::from).collect(),
+        }
+    }
+}

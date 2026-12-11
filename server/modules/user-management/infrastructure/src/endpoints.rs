@@ -3,7 +3,6 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 use shared_application::{Committed, Db};
-use shared_infrastructure::kratos::Traits;
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use user_management_application::GetCurrentUserError;
 use user_management_domain::User;
@@ -25,12 +24,12 @@ struct UserResponse {
 }
 
 impl UserResponse {
-    fn new(user: User, traits: Traits) -> Self {
+    fn new(user: User) -> Self {
         Self {
             id: user.id.to_string(),
-            username: traits.email.clone(),
-            email: traits.email,
-            name: traits.name,
+            username: user.profile.email.clone(),
+            email: user.profile.email,
+            name: user.profile.name,
             avatar: String::new(),
             role: user.role.as_str(),
             provider: "local",
@@ -53,7 +52,7 @@ impl UserEndpoints {
     async fn show_current_user(
         State(db): State<Db>,
         State(user_management): State<Service>,
-        CurrentActor { actor, traits }: CurrentActor,
+        CurrentActor { actor, .. }: CurrentActor,
     ) -> Result<Committed<Json<UserResponse>>, ApiError> {
         let mut tx = db.read(actor).await?;
         let user = user_management
@@ -63,6 +62,6 @@ impl UserEndpoints {
                 GetCurrentUserError::NotFound => ApiError::NotFound,
                 GetCurrentUserError::Database(err) => err.into(),
             })?;
-        Ok(tx.commit(Json(UserResponse::new(user, traits))).await?)
+        Ok(tx.commit(Json(UserResponse::new(user))).await?)
     }
 }

@@ -7,9 +7,12 @@ mod services;
 mod views;
 
 pub use ports::{
-    ConversationRepository, Delta, LanguageModel, LanguageModelError, MessageFeedbackRepository,
-    MessageRepository, ModelEvent, ModelEventStream, PromptMessage, ToolDefinition, ToolParameter, TurnPorts,
-    WebSearch, WebSearchError,
+    ConversationRepository, Delta, InsertProjectOutcome, LanguageModel, LanguageModelError,
+    MessageFeedbackRepository, MessageRepository, ModelEvent, ModelEventStream, ProjectRepository,
+    PromptMessage, ToolDefinition, ToolParameter, TurnPorts, UpdateProjectOutcome, WebSearch, WebSearchError,
 };
 pub use services::*;
-pub use views::{ConversationCursor, ConversationView, MessageView};
+pub use views::{
+    ConversationCursor, ConversationView, MessageView, ProjectCursor, ProjectMemberView, ProjectSummaryView,
+    ProjectView,
+};

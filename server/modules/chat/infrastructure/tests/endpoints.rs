@@ -22,8 +22,8 @@ use shared_infrastructure::{ApiError, Authenticator, KratosClient, WebSearchConf
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use common::create_user;
 use common::fake_vllm::FakeVllm;
+use common::{create_named_user, create_user};
 
 const REPLY: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Easy.\"}}]}\n\n",
@@ -570,5 +570,85 @@ async fn an_unknown_tool_is_rejected(pool: sqlx::PgPool) {
     assert_eq!(
         (status, body),
         (StatusCode::BAD_REQUEST, json!({ "code": "unknown_tool" }))
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_project_is_created_edited_listed_and_deleted(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_named_user(&db, "Alice").await;
+    let mallory = create_user(&db).await;
+    let app = TestApp::start(db, &[("alice", alice), ("mallory", mallory)]).await;
+
+    let body = json!({ "name": " Launch ", "instructions": "Answer in Czech." });
+    let (status, created) = app.call(Method::POST, "/api/projects", "alice", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = created["project"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(created["project"]["name"], "Launch");
+    assert_eq!(created["project"]["role"], "admin");
+    assert_eq!(created["project"]["version"], 1);
+    assert_eq!(
+        created["members"],
+        json!([{
+            "userId": alice.user_id().unwrap().to_string(),
+            "role": "admin",
+            "name": "Alice",
+            "email": "alice@example.com",
+        }])
+    );
+
+    let duplicate = json!({ "name": "LAUNCH" });
+    assert_eq!(
+        app.call(Method::POST, "/api/projects", "alice", Some(duplicate))
+            .await,
+        (StatusCode::CONFLICT, json!({ "code": "project_name_taken" }))
+    );
+    assert_eq!(
+        app.call(
+            Method::POST,
+            "/api/projects",
+            "alice",
+            Some(json!({ "name": " " }))
+        )
+        .await,
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_project_name" }))
+    );
+
+    let project = format!("/api/projects/{id}");
+    let edit = json!({ "version": 1, "description": "Spring release" });
+    let (status, edited) = app.call(Method::PATCH, &project, "alice", Some(edit)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(edited["project"]["description"], "Spring release");
+    assert_eq!(edited["project"]["instructions"], "Answer in Czech.");
+    assert_eq!(edited["project"]["version"], 2);
+
+    let stale = json!({ "version": 1, "name": "Relaunch" });
+    assert_eq!(
+        app.call(Method::PATCH, &project, "alice", Some(stale)).await,
+        (StatusCode::CONFLICT, json!({ "code": "conflict" }))
+    );
+    assert_eq!(
+        app.call(Method::GET, &project, "mallory", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (status, page) = app.call(Method::GET, "/api/projects", "alice", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["projects"][0]["id"], id.as_str());
+    assert_eq!(page["projects"][0]["conversationCount"], 0);
+    assert_eq!(page["nextCursor"], Value::Null);
+
+    assert_eq!(
+        app.call(Method::DELETE, &project, "alice", None).await,
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_delete_mode" }))
+    );
+    let delete = format!("{project}?conversations=archive");
+    assert_eq!(
+        app.call(Method::DELETE, &delete, "alice", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.call(Method::GET, &project, "alice", None).await.0,
+        StatusCode::NOT_FOUND
     );
 }

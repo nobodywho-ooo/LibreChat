@@ -121,16 +121,18 @@ siblings by relative path (`../domain`), and the root package has one dependency
 ## Auth
 
 - Kratos runs headless with YAML config and owns credentials and identity traits (email, name) in
-  its own database on our Postgres. Our app renders the auth pages against Kratos flow APIs. Do not
-  copy Kratos-owned data into our tables; read it from the session.
+  its own database on our Postgres. Our app renders the auth pages against Kratos flow APIs. `users`
+  keeps a copy of email and name so we never call Kratos to show who someone is; Kratos stays the
+  source, and the copy is refreshed from the session.
 - Clients reach Kratos only through the `/api/identity/*` proxy, which forwards an allowlist
   (`shared/infrastructure/src/kratos/proxy.rs`). Accounts are invite-only: registration is never
   forwarded.
 - Handlers take `CurrentActor { actor, traits }`. It resolves the session (cookie, `X-Session-Token`
   or `Authorization: Bearer`) via Kratos `whoami`, then calls `Authenticator::resolve_actor`.
   `AppState` implements it with user-management's `SessionResolver::resolve_actor`, which maps the
-  identity to our user in a read transaction and provisions it in a write transaction on first
-  sign-in. Shared code never depends on a module; the root wires them together.
+  identity to our user in a read transaction, and in a write transaction provisions it on first
+  sign-in or copies changed traits onto it. Shared code never depends on a module; the root wires
+  them together.
 - Single organisation per deployment; no multi-tenancy.
 
 ## Code style

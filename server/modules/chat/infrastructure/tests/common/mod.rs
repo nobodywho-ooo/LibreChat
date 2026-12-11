@@ -6,12 +6,17 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use chat_application::{
-    ConversationService, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
-    ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts,
-    TurnService, WebSearch, WebSearchError,
+    ConversationService, CreateProject, Delta, FeedbackService, LanguageModel, LanguageModelError,
+    ModelEvent, ModelEventStream, ProjectService, PromptMessage, StartTurn, StartedTurn, ToolDefinition,
+    ToolService, TurnPorts, TurnService, WebSearch, WebSearchError,
 };
-use chat_domain::{MessageId, MessageText, WebSource};
-use chat_infrastructure::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
+use chat_domain::{
+    ConversationId, MessageId, MessageText, ProjectDescription, ProjectId, ProjectInstructions, ProjectName,
+    WebSource,
+};
+use chat_infrastructure::{
+    PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, PgProjectRepository,
+};
 use futures::StreamExt;
 use futures::stream;
 use shared_application::Db;
@@ -51,6 +56,53 @@ pub fn build_feedback_service() -> Feedbacks {
     )
 }
 
+pub type Projects = ProjectService<PgProjectRepository, PgConversationRepository>;
+
+pub fn build_project_service() -> Projects {
+    ProjectService::new(PgProjectRepository, PgConversationRepository)
+}
+
+pub fn describe_project(name: &str) -> CreateProject {
+    CreateProject {
+        name: ProjectName::parse(name).unwrap(),
+        description: ProjectDescription::default(),
+        instructions: ProjectInstructions::default(),
+    }
+}
+
+pub async fn create_project(db: &Db, actor: Actor, name: &str) -> ProjectId {
+    let mut tx = db.write(actor).await.unwrap();
+    let id = build_project_service()
+        .create(&mut tx, describe_project(name))
+        .await
+        .unwrap();
+    tx.commit(id).await.unwrap().into_inner()
+}
+
+// Stand-ins for member management and conversation assignment until they have use cases.
+pub async fn add_project_member(db: &Db, project: ProjectId, member: Actor, role: &str) {
+    let mut tx = db.write(Actor::System).await.unwrap();
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3::project_role)")
+        .bind(project.0)
+        .bind(member.user_id().unwrap().0)
+        .bind(role)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+}
+
+pub async fn link_conversation(db: &Db, project: ProjectId, conversation: ConversationId) {
+    let mut tx = db.write(Actor::System).await.unwrap();
+    sqlx::query("INSERT INTO project_conversations (conversation_id, project_id) VALUES ($1, $2)")
+        .bind(conversation.0)
+        .bind(project.0)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+}
+
 pub fn build_turn_service(model: FakeModel) -> Turns {
     Turns::new(
         PgConversationRepository,
@@ -70,11 +122,17 @@ pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearc
 }
 
 pub async fn create_user(db: &Db) -> Actor {
+    create_named_user(db, "User").await
+}
+
+pub async fn create_named_user(db: &Db, name: &str) -> Actor {
     let id = UserId::new();
     let mut tx = db.write(Actor::System).await.unwrap();
-    sqlx::query("INSERT INTO users (id, identity_id, role) VALUES ($1, $2, 'USER')")
+    sqlx::query("INSERT INTO users (id, identity_id, role, email, name) VALUES ($1, $2, 'USER', $3, $4)")
         .bind(id.0)
         .bind(Uuid::now_v7())
+        .bind(format!("{}@example.com", name.to_lowercase()))
+        .bind(name)
         .execute(tx.conn())
         .await
         .unwrap();

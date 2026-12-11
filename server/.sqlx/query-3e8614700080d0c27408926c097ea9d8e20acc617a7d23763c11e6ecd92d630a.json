@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects SET name = $3, description = $4, instructions = $5\n             WHERE id = $1 AND version = $2\n             RETURNING version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Int8", "Text", "Text", "Text"]
+    },
+    "nullable": [false]
+  },
+  "hash": "3e8614700080d0c27408926c097ea9d8e20acc617a7d23763c11e6ecd92d630a"
+}

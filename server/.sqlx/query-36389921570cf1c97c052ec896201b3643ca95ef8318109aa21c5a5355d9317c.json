@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations c SET archived_at = now()\n             FROM project_conversations pc\n             WHERE pc.conversation_id = c.id AND pc.project_id = $1 AND c.archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": []
+  },
+  "hash": "36389921570cf1c97c052ec896201b3643ca95ef8318109aa21c5a5355d9317c"
+}

@@ -20,6 +20,7 @@ use shared_domain::UserId;
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use uuid::Uuid;
 
+use crate::project_endpoints::ProjectEndpoints;
 use crate::serializers::{ConversationSerializer, FeedbackSerializer, MessageSerializer, ToolSerializer};
 use crate::{Chat, UserEvent};
 
@@ -66,6 +67,7 @@ impl ChatEndpoints {
         Chat: FromRef<S>,
     {
         Router::new()
+            .merge(ProjectEndpoints::build_router())
             .route("/conversations", get(Self::list_conversations))
             .route(
                 "/conversations/{id}",
@@ -259,7 +261,7 @@ impl ChatEndpoints {
             .map_err(|_| ApiError::BadRequest { code: "unknown_tool" })?;
         let conversation_id = body.conversation_id.map(ConversationId);
         if conversation_id.is_some_and(|id| chat.generations.is_running(id)) {
-            return Err(ApiError::Conflict);
+            return Err(ApiError::Conflict { code: "conflict" });
         }
         let input = StartTurn {
             conversation_id,
@@ -276,7 +278,7 @@ impl ChatEndpoints {
             StartTurnError::ParentNotFound => ApiError::BadRequest {
                 code: "parent_not_found",
             },
-            StartTurnError::AlreadyStarted => ApiError::Conflict,
+            StartTurnError::AlreadyStarted => ApiError::Conflict { code: "conflict" },
             StartTurnError::Database(err) => err.into(),
         })?;
         let response = (
@@ -291,7 +293,7 @@ impl ChatEndpoints {
         let generation = chat
             .generations
             .begin(turn.conversation_id, turn.participants.iter().copied())
-            .map_err(|_| ApiError::Conflict)?;
+            .map_err(|_| ApiError::Conflict { code: "conflict" })?;
         let conversation_id = turn.conversation_id.0;
         if turn.is_new_conversation {
             chat.events.publish(

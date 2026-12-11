@@ -13,5 +13,11 @@ pub trait UserRepository: Send + Sync {
         identity_id: IdentityId,
     ) -> impl Future<Output = Result<Option<User>, DbError>> + Send;
 
-    fn insert_or_get(&self, tx: &mut Tx, user: User) -> impl Future<Output = Result<User, DbError>> + Send;
+    fn insert_or_get_for_update(
+        &self,
+        tx: &mut Tx,
+        user: User,
+    ) -> impl Future<Output = Result<User, DbError>> + Send;
+
+    fn save_profile(&self, tx: &mut Tx, user: &User) -> impl Future<Output = Result<(), DbError>> + Send;
 }

@@ -17,9 +17,9 @@ pub enum ApiError {
     /// Also returned for resources the actor may not access.
     #[error("not found")]
     NotFound,
-    /// Optimistic-concurrency version mismatch.
-    #[error("conflict")]
-    Conflict,
+    /// The request clashes with the current state: a stale version, a taken name.
+    #[error("conflict: {code}")]
+    Conflict { code: &'static str },
     #[error("not implemented")]
     NotImplemented,
     /// A dependency we call (Kratos) is unreachable or answered unexpectedly.
@@ -41,7 +41,7 @@ impl ApiError {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Self::Conflict => (StatusCode::CONFLICT, "conflict"),
+            Self::Conflict { code } => (StatusCode::CONFLICT, code),
             Self::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
             Self::BadGateway => (StatusCode::BAD_GATEWAY, "upstream_unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),

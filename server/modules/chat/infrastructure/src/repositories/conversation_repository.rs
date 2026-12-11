@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use chat_application::{ConversationCursor, ConversationRepository, ConversationView};
-use chat_domain::{Conversation, ConversationId, Title};
+use chat_domain::{Conversation, ConversationId, ProjectId, Title};
 use chrono::{DateTime, Utc};
 use shared_application::{DbError, Tx};
 use shared_domain::UserId;
@@ -125,6 +125,35 @@ impl ConversationRepository for PgConversationRepository {
         sqlx::query!("DELETE FROM conversations WHERE id = $1", id.0)
             .execute(tx.conn())
             .await?;
+        Ok(())
+    }
+
+    async fn delete_by_project(
+        &self,
+        tx: &mut Tx,
+        project_id: ProjectId,
+    ) -> Result<Vec<ConversationId>, DbError> {
+        let ids = sqlx::query_scalar!(
+            "DELETE FROM conversations c
+             USING project_conversations pc
+             WHERE pc.conversation_id = c.id AND pc.project_id = $1
+             RETURNING c.id",
+            project_id.0
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        Ok(ids.into_iter().map(ConversationId).collect())
+    }
+
+    async fn archive_by_project(&self, tx: &mut Tx, project_id: ProjectId) -> Result<(), DbError> {
+        sqlx::query!(
+            "UPDATE conversations c SET archived_at = now()
+             FROM project_conversations pc
+             WHERE pc.conversation_id = c.id AND pc.project_id = $1 AND c.archived_at IS NULL",
+            project_id.0
+        )
+        .execute(tx.conn())
+        .await?;
         Ok(())
     }
 

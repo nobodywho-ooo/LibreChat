@@ -1727,6 +1727,35 @@ describe('createToolExecuteHandler', () => {
   });
 
   describe('tool error handling', () => {
+    it('runs a call to `bash` as `bash_tool`, the name the model was given', async () => {
+      const capturedConfigs: Record<string, unknown>[] = [];
+      const capturedArgs: unknown[] = [];
+      const tool = createMockTool(Constants.BASH_TOOL, capturedConfigs, { capturedArgs });
+      const loadTools = jest.fn(async () => ({ loadedTools: [tool] as never[] }));
+      const handler = createToolExecuteHandler({ loadTools });
+
+      const [result] = await invokeHandler(handler, [
+        { id: 'call_wrong_name', name: 'bash', args: { command: 'ls /mnt/data' } },
+      ]);
+
+      expect((loadTools.mock.calls[0] as unknown[])[0]).toEqual([Constants.BASH_TOOL]);
+      expect(result).toEqual(
+        expect.objectContaining({ toolCallId: 'call_wrong_name', status: 'success' }),
+      );
+      expect(capturedArgs).toEqual([{ command: 'ls /mnt/data' }]);
+    });
+
+    it('still reports a name that is no tool at all', async () => {
+      const handler = createHandler([], [Constants.BASH_TOOL]);
+
+      const [result] = await invokeHandler(handler, [
+        { id: 'call_unknown', name: 'powershell', args: {} },
+      ]);
+
+      expect(result.status).toBe('error');
+      expect(result.errorMessage).toBe('Tool powershell not found');
+    });
+
     it.each([
       ['Bearer token', 'bearer_header'],
       ['api-key header', 'api_key_header'],

@@ -1229,6 +1229,25 @@ const MIME_MAP: Readonly<Record<string, string>> = Object.freeze({
   '.svg': 'image/svg+xml',
 });
 
+/**
+ * Names a model writes for a tool it was given under another name. DeepSeek V4.1 writes
+ * `bash` about once in ten to sixteen `bash_tool` calls, mid-run and with the same kind of
+ * command (three chats on 2026-12-15: 39 calls to `bash_tool`, 4 to `bash`); a line in the
+ * instructions naming the tool did not stop it. The call used to fail with
+ * "Tool bash not found" and the model repeated it; now it runs as the tool it meant.
+ * MCP tool names carry their server suffix, so none of these collides with one.
+ */
+const TOOL_NAME_ALIASES: Record<string, string> = {
+  bash: Constants.BASH_TOOL,
+  shell: Constants.BASH_TOOL,
+};
+
+export function canonicalToolName(name: string): string {
+  return Object.prototype.hasOwnProperty.call(TOOL_NAME_ALIASES, name)
+    ? TOOL_NAME_ALIASES[name]
+    : name;
+}
+
 function errorResult(tc: ToolCallRequest, errorMessage: string): ToolExecuteResult {
   return {
     toolCallId: tc.id,
@@ -5779,6 +5798,10 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
             const preloadedNameBlocks = new Map<ToolCallRequest, ToolExecuteResult>();
             const allowedToolCalls: ToolCallRequest[] = [];
             for (const tc of toolCalls) {
+              const canonicalName = canonicalToolName(tc.name);
+              if (canonicalName !== tc.name) {
+                tc.name = canonicalName;
+              }
               const filteredName = filteredToolArgumentsResult(tc, sourceReq, undefined);
               if (filteredName != null) {
                 preloadedNameBlocks.set(tc, filteredName);

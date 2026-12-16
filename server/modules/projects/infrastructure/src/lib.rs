@@ -1,5 +1,5 @@
-//! The Postgres repository, the HTTP endpoints and their JSON, the container engine
-//! client, and the jobs projects enqueue and run.
+//! The Postgres repository, the HTTP endpoints and their JSON, the sandbox runtime on
+//! the shared container engine, and the jobs projects enqueue and run.
 
 mod endpoints;
 mod external;
@@ -8,7 +8,7 @@ mod project_json;
 mod repositories;
 
 pub use endpoints::ProjectEndpoints;
-pub use external::PodmanSandboxRuntime;
+pub use external::EngineSandboxRuntime;
 pub use jobs::{PgProjectJobs, SyncProjectSandboxJob, SyncProjectSandboxTask};
 pub use repositories::PgProjectRepository;
 

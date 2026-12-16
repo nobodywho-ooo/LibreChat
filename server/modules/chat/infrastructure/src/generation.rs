@@ -69,14 +69,16 @@ impl<P: TurnPorts> TurnRunner<P> {
                             call,
                             outcome,
                         ));
-                        if let ToolOutcome::Succeeded(output) = outcome {
-                            generation.push(Frame::encode_attachment(
+                        if let ToolOutcome::Succeeded(output) = outcome
+                            && let Some(frame) = Frame::encode_attachment(
                                 turn.conversation_id,
                                 turn.reply_id,
                                 ordinal,
                                 call,
                                 output,
-                            ));
+                            )
+                        {
+                            generation.push(frame);
                         }
                     }
                 },

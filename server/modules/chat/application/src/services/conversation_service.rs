@@ -61,6 +61,23 @@ pub enum DeleteConversationError {
     Database(#[from] DbError),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedConversation {
+    pub conversation: ConversationView,
+    pub previous_project: Option<ProjectId>,
+    pub project: Option<ProjectId>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MoveConversationError {
+    #[error("not found")]
+    NotFound,
+    #[error("forbidden")]
+    Forbidden,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RemoveProjectConversationsError {
     #[error("forbidden")]
@@ -161,6 +178,39 @@ where
         }
         self.conversations.delete(tx, id).await?;
         Ok(conversation)
+    }
+
+    pub async fn move_to_project(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+        project: Option<ProjectId>,
+    ) -> Result<MovedConversation, MoveConversationError> {
+        let conversation = self
+            .conversations
+            .find_for_update(tx, id)
+            .await?
+            .filter(|c| ConversationPolicy::can_read(tx.actor(), c))
+            .ok_or(MoveConversationError::NotFound)?;
+        let is_editor = match (project, tx.actor().user_id()) {
+            (Some(project), Some(user)) => self.conversations.is_project_editor(tx, project, user).await?,
+            _ => false,
+        };
+        if !ConversationPolicy::can_move_to_project(tx.actor(), &conversation, project.is_some(), is_editor) {
+            return Err(MoveConversationError::Forbidden);
+        }
+        let previous_project = self.conversations.find_project(tx, id).await?;
+        self.conversations.set_project(tx, id, project).await?;
+        let conversation = self
+            .conversations
+            .find_view(tx, id)
+            .await?
+            .ok_or(MoveConversationError::NotFound)?;
+        Ok(MovedConversation {
+            conversation,
+            previous_project,
+            project,
+        })
     }
 
     pub async fn remove_by_project(

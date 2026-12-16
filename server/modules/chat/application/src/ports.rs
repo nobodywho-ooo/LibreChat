@@ -1,7 +1,8 @@
 use std::future::Future;
 
 use chat_domain::{
-    Author, Conversation, ConversationId, Feedback, Message, MessageId, Thread, Title, ToolCall, WebSource,
+    Author, Conversation, ConversationId, Feedback, Message, MessageId, PythonRun, Thread, Title, ToolCall,
+    WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
@@ -66,6 +67,26 @@ pub trait ConversationRepository: Send + Sync {
         tx: &mut Tx,
         project_id: ProjectId,
     ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn find_project(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+    ) -> impl Future<Output = Result<Option<ProjectId>, DbError>> + Send;
+
+    fn set_project(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+        project: Option<ProjectId>,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn is_project_editor(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+    ) -> impl Future<Output = Result<bool, DbError>> + Send;
 
     fn find_view(
         &self,
@@ -206,9 +227,22 @@ pub trait WebSearch: Send + Sync {
     fn search(&self, query: &str) -> impl Future<Output = Result<Vec<WebSource>, WebSearchError>> + Send;
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("code sandbox: {0}")]
+pub struct CodeSandboxError(pub String);
+
+pub trait CodeSandbox: Send + Sync {
+    fn run_python(
+        &self,
+        project: ProjectId,
+        code: &str,
+    ) -> impl Future<Output = Result<PythonRun, CodeSandboxError>> + Send;
+}
+
 pub trait TurnPorts: Clone + Send + Sync + 'static {
     type Conversations: ConversationRepository + Clone;
     type Messages: MessageRepository + Clone;
     type Model: LanguageModel + Clone;
     type Search: WebSearch + Clone;
+    type Sandbox: CodeSandbox + Clone;
 }

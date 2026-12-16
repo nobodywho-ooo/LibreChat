@@ -1,4 +1,6 @@
-use chat_domain::{ContentPart, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource};
+use chat_domain::{
+    ContentPart, PythonRun, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,6 +26,7 @@ pub(crate) enum ContentPartJson {
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub(crate) enum ToolRequestJson {
     WebSearch { query: String },
+    RunPython { code: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +39,15 @@ pub(crate) enum ToolOutcomeJson {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub(crate) enum ToolOutputJson {
-    WebSearch { sources: Vec<WebSourceJson> },
+    WebSearch {
+        sources: Vec<WebSourceJson>,
+    },
+    RunPython {
+        stdout: String,
+        stderr: String,
+        exit_code: Option<i64>,
+        timed_out: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +94,7 @@ impl From<&ToolRequest> for ToolRequestJson {
     fn from(request: &ToolRequest) -> Self {
         match request {
             ToolRequest::WebSearch { query } => Self::WebSearch { query: query.clone() },
+            ToolRequest::RunPython { code } => Self::RunPython { code: code.clone() },
         }
     }
 }
@@ -91,6 +103,7 @@ impl From<ToolRequestJson> for ToolRequest {
     fn from(request: ToolRequestJson) -> Self {
         match request {
             ToolRequestJson::WebSearch { query } => Self::WebSearch { query },
+            ToolRequestJson::RunPython { code } => Self::RunPython { code },
         }
     }
 }
@@ -121,6 +134,12 @@ impl From<&ToolOutput> for ToolOutputJson {
             ToolOutput::WebSearch { sources } => Self::WebSearch {
                 sources: sources.iter().map(Into::into).collect(),
             },
+            ToolOutput::RunPython(run) => Self::RunPython {
+                stdout: run.stdout.clone(),
+                stderr: run.stderr.clone(),
+                exit_code: run.exit_code,
+                timed_out: run.timed_out,
+            },
         }
     }
 }
@@ -131,6 +150,17 @@ impl From<ToolOutputJson> for ToolOutput {
             ToolOutputJson::WebSearch { sources } => Self::WebSearch {
                 sources: sources.into_iter().map(Into::into).collect(),
             },
+            ToolOutputJson::RunPython {
+                stdout,
+                stderr,
+                exit_code,
+                timed_out,
+            } => Self::RunPython(PythonRun {
+                stdout,
+                stderr,
+                exit_code,
+                timed_out,
+            }),
         }
     }
 }

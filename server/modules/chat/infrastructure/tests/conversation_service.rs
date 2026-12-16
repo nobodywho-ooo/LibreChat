@@ -2,14 +2,16 @@
 
 mod common;
 
-use chat_application::{DeleteConversationError, GetConversationError, RemoveProjectConversationsError};
+use chat_application::{
+    DeleteConversationError, GetConversationError, MoveConversationError, RemoveProjectConversationsError,
+};
 use chat_domain::Title;
 use shared_application::{Db, PageRequest};
 use shared_domain::{Actor, ConversationsOnProjectDelete, ProjectId};
 
 use common::{
-    FakeModel, build_conversation_service, build_first_message, build_turn_service, create_user,
-    link_conversation, start,
+    FakeModel, build_conversation_service, build_first_message, build_turn_service, create_project_with,
+    create_user, link_conversation, start,
 };
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -156,4 +158,46 @@ async fn a_deleted_projects_conversations_are_deleted_or_archived_by_a_job(pool:
         .unwrap();
     assert_eq!(rows, vec![(kept.0, true), (outside.0, false)]);
     assert_eq!(links_left, 0);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn participants_move_a_conversation_into_projects_they_may_edit(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let gina = create_user(&db).await;
+    let launch = create_project_with(&db, &[(alice, "admin"), (gina, "guest")]).await;
+    let hiring = create_project_with(&db, &[(gina, "admin")]).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let conversation = start(&db, &turns, alice, build_first_message("hi"))
+        .await
+        .conversation_id;
+    let conversations = build_conversation_service();
+
+    let mut tx = db.write(alice).await.unwrap();
+    let moved = conversations
+        .move_to_project(&mut tx, conversation, Some(launch))
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    assert_eq!((moved.previous_project, moved.project), (None, Some(launch)));
+
+    let mut tx = db.write(alice).await.unwrap();
+    let not_a_member = conversations
+        .move_to_project(&mut tx, conversation, Some(hiring))
+        .await;
+    assert!(matches!(not_a_member, Err(MoveConversationError::Forbidden)));
+    drop(tx);
+
+    let mut tx = db.write(gina).await.unwrap();
+    let not_a_participant = conversations.move_to_project(&mut tx, conversation, None).await;
+    assert!(matches!(not_a_participant, Err(MoveConversationError::NotFound)));
+    drop(tx);
+
+    let mut tx = db.write(alice).await.unwrap();
+    let out = conversations
+        .move_to_project(&mut tx, conversation, None)
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    assert_eq!((out.previous_project, out.project), (Some(launch), None));
 }

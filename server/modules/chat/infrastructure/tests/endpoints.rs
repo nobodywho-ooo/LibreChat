@@ -22,8 +22,8 @@ use shared_infrastructure::{ApiError, Authenticator, KratosClient, WebSearchConf
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use common::create_user;
 use common::fake_vllm::FakeVllm;
+use common::{create_project_with, create_user};
 
 const REPLY: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Easy.\"}}]}\n\n",
@@ -106,7 +106,12 @@ impl TestApp {
         let vllm = FakeVllm::start(None, REPLY).await;
 
         let state = TestState {
-            chat: Chat::new(db.clone(), vllm.connect(None), Some(Self::build_web_search())),
+            chat: Chat::new(
+                db.clone(),
+                vllm.connect(None),
+                Some(Self::build_web_search()),
+                None,
+            ),
             db,
             kratos: KratosClient::new(&kratos_url).unwrap(),
             actors: Arc::new(actors),
@@ -571,4 +576,36 @@ async fn an_unknown_tool_is_rejected(pool: sqlx::PgPool) {
         (status, body),
         (StatusCode::BAD_REQUEST, json!({ "code": "unknown_tool" }))
     );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_conversation_is_moved_into_a_project_and_out_again(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let project = create_project_with(&db, &[(alice, "admin")]).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+    let body = json!({ "messageId": Uuid::now_v7(), "text": "Hi" });
+    let (_, started) = app.call(Method::POST, "/api/turns", "alice", Some(body)).await;
+    let id = started["conversationId"].as_str().unwrap().to_owned();
+    app.wait_for_reply(&id).await;
+    let uri = format!("/api/projects/conversations/{id}");
+
+    let (status, moved) = app
+        .call(
+            Method::PUT,
+            &uri,
+            "alice",
+            Some(json!({ "projectId": project.0 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["conversation"]["conversationId"], id.as_str());
+    assert_eq!(moved["previousProjectId"], Value::Null);
+    assert_eq!(moved["projectId"], project.0.to_string());
+
+    let (_, out) = app
+        .call(Method::PUT, &uri, "alice", Some(json!({ "projectId": null })))
+        .await;
+    assert_eq!(out["previousProjectId"], project.0.to_string());
+    assert_eq!(out["projectId"], Value::Null);
 }

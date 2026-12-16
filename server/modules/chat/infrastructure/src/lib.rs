@@ -15,7 +15,7 @@ mod user_events;
 
 pub use chat::{Chat, ChatTurnPorts, Conversations, Feedbacks, Runner, Turns};
 pub use endpoints::ChatEndpoints;
-pub use external::{VllmClient, WebSearchClient};
+pub use external::{EngineCodeSandbox, VllmClient, WebSearchClient};
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};
 pub use jobs::RemoveProjectConversationsTask;

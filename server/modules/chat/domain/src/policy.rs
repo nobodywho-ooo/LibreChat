@@ -29,6 +29,15 @@ impl ConversationPolicy {
         actor.user_id() == Some(conversation.created_by())
     }
 
+    pub fn can_move_to_project(
+        actor: &Actor,
+        conversation: &Conversation,
+        into_project: bool,
+        is_project_editor: bool,
+    ) -> bool {
+        Self::is_participant(actor, conversation) && (!into_project || is_project_editor)
+    }
+
     pub fn can_remove_by_project(actor: &Actor) -> bool {
         matches!(actor, Actor::System)
     }
@@ -85,6 +94,30 @@ mod tests {
             &conversation
         ));
         assert!(!ConversationPolicy::can_start_conversation(&Actor::System));
+        assert!(ConversationPolicy::can_move_to_project(
+            &act_as(member),
+            &conversation,
+            true,
+            true
+        ));
+        assert!(!ConversationPolicy::can_move_to_project(
+            &act_as(member),
+            &conversation,
+            true,
+            false
+        ));
+        assert!(ConversationPolicy::can_move_to_project(
+            &act_as(member),
+            &conversation,
+            false,
+            false
+        ));
+        assert!(!ConversationPolicy::can_move_to_project(
+            &act_as(stranger),
+            &conversation,
+            true,
+            true
+        ));
         assert!(ConversationPolicy::can_remove_by_project(&Actor::System));
         assert!(!ConversationPolicy::can_remove_by_project(&act_as(creator)));
     }

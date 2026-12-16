@@ -1,7 +1,8 @@
-use chat_domain::{Reply, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSource};
+use chat_domain::{PythonRun, Reply, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSource};
 use futures::future;
+use shared_domain::ProjectId;
 
-use crate::{PromptMessage, ToolDefinition, ToolParameter, TurnEvent, WebSearch};
+use crate::{CodeSandbox, PromptMessage, ToolDefinition, ToolParameter, TurnEvent, WebSearch};
 
 // The citation rules here and the anchors in `format_sources` are one contract, and the
 // client resolves the same anchors: `turn` counts the searches in a reply, the last number
@@ -26,22 +27,41 @@ pub const WEB_SEARCH_TOOL: ToolDefinition = ToolDefinition {
     }],
 };
 
+pub const RUN_PYTHON_TOOL: ToolDefinition = ToolDefinition {
+    name: "run_python",
+    description: concat!(
+        "Run Python 3 code in this project's sandbox, a Linux machine that keeps its files in ",
+        "the working directory /workspace between runs. Use it for calculations, data processing ",
+        "and anything you would otherwise have to guess. The code runs as a script: print what ",
+        "you need to see. Standard output and standard error are returned, each cut off after ",
+        "16 KB. A run is stopped after a time limit. The machine can reach the internet, so ",
+        "`pip install` works."
+    ),
+    parameters: &[ToolParameter {
+        name: "code",
+        description: "The Python source to run.",
+        required: true,
+    }],
+};
+
 #[derive(Clone)]
-pub struct ToolService<S: WebSearch> {
+pub struct ToolService<S: WebSearch, C: CodeSandbox> {
     web_search: Option<S>,
+    sandbox: Option<C>,
 }
 
-impl<S: WebSearch> ToolService<S> {
-    pub fn new(web_search: Option<S>) -> Self {
-        Self { web_search }
+impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
+    pub fn new(web_search: Option<S>, sandbox: Option<C>) -> Self {
+        Self { web_search, sandbox }
     }
 
-    pub fn select_available(&self, requested: &[Tool]) -> Vec<Tool> {
+    pub fn select_available(&self, requested: &[Tool], project: Option<ProjectId>) -> Vec<Tool> {
         requested
             .iter()
             .copied()
             .filter(|tool| match tool {
                 Tool::WebSearch => self.web_search.is_some(),
+                Tool::RunPython => self.sandbox.is_some() && project.is_some(),
             })
             .collect()
     }
@@ -51,6 +71,7 @@ impl<S: WebSearch> ToolService<S> {
             .iter()
             .map(|tool| match tool {
                 Tool::WebSearch => WEB_SEARCH_TOOL,
+                Tool::RunPython => RUN_PYTHON_TOOL,
             })
             .collect()
     }
@@ -58,6 +79,7 @@ impl<S: WebSearch> ToolService<S> {
     pub async fn run_calls(
         &self,
         calls: &[ToolCall],
+        project: Option<ProjectId>,
         reply: &mut Reply,
         on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
     ) -> Vec<PromptMessage> {
@@ -71,7 +93,7 @@ impl<S: WebSearch> ToolService<S> {
             });
             pending.push(started);
         }
-        let outcomes = future::join_all(calls.iter().map(|call| self.run(&call.request))).await;
+        let outcomes = future::join_all(calls.iter().map(|call| self.run(&call.request, project))).await;
         let mut results = Vec::new();
         for ((started, call), outcome) in pending.into_iter().zip(calls).zip(outcomes) {
             on_event(TurnEvent::ToolCallFinished {
@@ -86,9 +108,23 @@ impl<S: WebSearch> ToolService<S> {
         results
     }
 
-    async fn run(&self, request: &ToolRequest) -> ToolOutcome {
+    async fn run(&self, request: &ToolRequest, project: Option<ProjectId>) -> ToolOutcome {
         match request {
             ToolRequest::WebSearch { query } => self.search_web(query).await,
+            ToolRequest::RunPython { code } => self.run_python(code, project).await,
+        }
+    }
+
+    async fn run_python(&self, code: &str, project: Option<ProjectId>) -> ToolOutcome {
+        let (Some(sandbox), Some(project)) = (&self.sandbox, project) else {
+            return ToolOutcome::Failed;
+        };
+        match sandbox.run_python(project, code).await {
+            Ok(run) => ToolOutcome::Succeeded(ToolOutput::RunPython(run)),
+            Err(err) => {
+                tracing::warn!(error = %err, "running python failed");
+                ToolOutcome::Failed
+            }
         }
     }
 
@@ -110,12 +146,25 @@ impl<S: WebSearch> ToolService<S> {
             ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => {
                 Self::format_sources(ordinal, sources)
             }
+            ToolOutcome::Succeeded(ToolOutput::RunPython(run)) => Self::format_python_run(run),
             ToolOutcome::Failed => "The tool call failed.".to_owned(),
         };
         PromptMessage::ToolResult {
             call_id: call_id.to_owned(),
             content,
         }
+    }
+
+    fn format_python_run(run: &PythonRun) -> String {
+        let status = match (run.timed_out, run.exit_code) {
+            (true, _) => "The run was stopped at the time limit.".to_owned(),
+            (false, Some(code)) => format!("Exit code: {code}"),
+            (false, None) => "The exit code is unknown.".to_owned(),
+        };
+        format!(
+            "{status}\n\n## Standard output\n\n{}\n\n## Standard error\n\n{}",
+            run.stdout, run.stderr
+        )
     }
 
     fn format_sources(ordinal: usize, sources: &[WebSource]) -> String {

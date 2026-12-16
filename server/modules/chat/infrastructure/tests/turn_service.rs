@@ -3,17 +3,18 @@
 mod common;
 
 use chat_application::{
-    Delta, ModelEvent, PromptMessage, StartTurn, StartTurnError, TurnEvent, WEB_SEARCH_TOOL,
+    Delta, ModelEvent, PromptMessage, RUN_PYTHON_TOOL, StartTurn, StartTurnError, TurnEvent, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
     Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
     ToolOutcome, ToolOutput, ToolRequest, WebSource,
 };
 use shared_application::Db;
+use shared_domain::ProjectId;
 
 use common::{
-    FakeModel, FakeWebSearch, build_first_message, build_turn_service, build_turn_service_with_search,
-    create_user, start,
+    FakeModel, FakeSandbox, FakeWebSearch, build_first_message, build_turn_service,
+    build_turn_service_with_sandbox, build_turn_service_with_search, create_user, link_conversation, start,
 };
 
 fn ask_with_search(text: &str) -> StartTurn {
@@ -409,4 +410,95 @@ async fn a_reply_cancelled_during_a_search_keeps_the_call_without_an_outcome(poo
             outcome: None,
         })]
     );
+}
+
+fn run_python(id: &str, code: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        request: ToolRequest::RunPython { code: code.into() },
+    }
+}
+
+fn ask_with_python(conversation: &chat_domain::Message, text: &str) -> StartTurn {
+    StartTurn {
+        conversation_id: Some(conversation.conversation_id()),
+        message_id: MessageId::new(),
+        parent_id: Some(conversation.id()),
+        text: MessageText::parse(text).unwrap(),
+        tools: vec![Tool::RunPython],
+    }
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(run_python("call_1", "print(6 * 7)"))],
+        vec![ModelEvent::Delta(Delta::Text("It is 42.".into()))],
+    ]);
+    let sandbox = FakeSandbox::printing("42\n");
+    let turns = build_turn_service_with_sandbox(model.clone(), sandbox.clone());
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+    let project = ProjectId::new();
+    link_conversation(&db, project, first.conversation_id).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_python(&first.user_message, "What is 6 * 7?"),
+    )
+    .await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(sandbox.take_runs(), [(project, "print(6 * 7)".to_owned())]);
+    assert_eq!(
+        completed.reply.content(),
+        [
+            ContentPart::ToolCall(ToolCallPart {
+                call: run_python("call_1", "print(6 * 7)"),
+                outcome: Some(ToolOutcome::Succeeded(ToolOutput::RunPython(
+                    chat_domain::PythonRun {
+                        stdout: "42\n".into(),
+                        stderr: String::new(),
+                        exit_code: Some(0),
+                        timed_out: false,
+                    }
+                ))),
+            }),
+            ContentPart::Text("It is 42.".into()),
+        ]
+    );
+    let requests = model.take_requests();
+    assert_eq!(requests[0].tools, [RUN_PYTHON_TOOL]);
+    assert_eq!(
+        requests[1].prompt.last(),
+        Some(&PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "Exit code: 0\n\n## Standard output\n\n42\n\n\n## Standard error\n\n".into(),
+        })
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn python_is_not_offered_outside_a_project(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::replying(Vec::new());
+    let turns = build_turn_service_with_sandbox(model.clone(), FakeSandbox::printing(""));
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_python(&first.user_message, "Run something"),
+    )
+    .await;
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    assert!(model.take_requests()[0].tools.is_empty());
 }

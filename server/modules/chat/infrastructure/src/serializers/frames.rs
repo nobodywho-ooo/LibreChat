@@ -102,11 +102,12 @@ impl Frame {
         ordinal: usize,
         call: &ToolCall,
         output: &ToolOutput,
-    ) -> Frame {
-        Frame::encode(&json!({
-            "event": "attachment",
-            "data": ToolSerializer::serialize_attachment(conversation_id, reply_id, ordinal, call, output),
-        }))
+    ) -> Option<Frame> {
+        let attachment =
+            ToolSerializer::serialize_attachment(conversation_id, reply_id, ordinal, call, output)?;
+        Some(Frame::encode(
+            &json!({ "event": "attachment", "data": attachment }),
+        ))
     }
 
     pub fn encode_delta(reply_id: MessageId, part: PartIndex, delta: &Delta) -> Frame {

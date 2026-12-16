@@ -33,8 +33,11 @@ type TurnPayload = {
   ephemeralAgent?: TEphemeralAgent | null;
 };
 
-const selectTools = (ephemeralAgent?: TEphemeralAgent | null): string[] =>
-  ephemeralAgent?.web_search === true ? [Tools.web_search] : [];
+/** The server offers `execute_code` only in project conversations and drops it elsewhere. */
+const selectTools = (ephemeralAgent?: TEphemeralAgent | null): string[] => [
+  ...(ephemeralAgent?.web_search === true ? [Tools.web_search] : []),
+  ...(ephemeralAgent?.execute_code === true ? [Tools.execute_code] : []),
+];
 
 /** Sends the user's message to `POST /api/turns` and answers in the shape the resumable start expects. */
 export const startTurn = async (payload: unknown, options?: { signal?: AbortSignal }) => {

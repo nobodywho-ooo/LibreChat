@@ -3,6 +3,7 @@ use crate::{PartIndex, WebSource};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     WebSearch,
+    RunPython,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,11 +15,21 @@ pub struct ToolCall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolRequest {
     WebSearch { query: String },
+    RunPython { code: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolOutput {
     WebSearch { sources: Vec<WebSource> },
+    RunPython(PythonRun),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PythonRun {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: Option<i64>,
+    pub timed_out: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

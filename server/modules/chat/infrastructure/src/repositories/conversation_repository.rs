@@ -167,6 +167,59 @@ impl ConversationRepository for PgConversationRepository {
         Ok(())
     }
 
+    async fn find_project(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<ProjectId>, DbError> {
+        let project = sqlx::query_scalar!(
+            "SELECT project_id FROM project_conversations WHERE conversation_id = $1",
+            id.0
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        Ok(project.map(ProjectId))
+    }
+
+    async fn set_project(
+        &self,
+        tx: &mut Tx,
+        id: ConversationId,
+        project: Option<ProjectId>,
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            "DELETE FROM project_conversations WHERE conversation_id = $1",
+            id.0
+        )
+        .execute(tx.conn())
+        .await?;
+        if let Some(project) = project {
+            sqlx::query!(
+                "INSERT INTO project_conversations (conversation_id, project_id) VALUES ($1, $2)",
+                id.0,
+                project.0
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        Ok(())
+    }
+
+    async fn is_project_editor(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+    ) -> Result<bool, DbError> {
+        let is_editor = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM project_members
+                   WHERE project_id = $1 AND user_id = $2 AND role IN ('admin', 'member')
+               ) AS "is_editor!""#,
+            project.0,
+            user.0
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        Ok(is_editor)
+    }
+
     async fn find_view(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<ConversationView>, DbError> {
         let row = sqlx::query_as!(
             ViewRow,

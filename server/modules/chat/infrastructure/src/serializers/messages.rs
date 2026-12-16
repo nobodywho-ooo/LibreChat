@@ -22,7 +22,7 @@ impl MessageSerializer {
                 continue;
             };
             if let Some(ToolOutcome::Succeeded(output)) = &tool_call.outcome {
-                attachments.push(ToolSerializer::serialize_attachment(
+                attachments.extend(ToolSerializer::serialize_attachment(
                     message.conversation_id(),
                     message.id(),
                     ordinal,

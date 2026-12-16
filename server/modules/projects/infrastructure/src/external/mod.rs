@@ -1,6 +1,6 @@
-//! Clients for the systems outside our process that the application ports name: the
+//! Adapters for the systems outside our process that the application ports name: the
 //! container engine running project sandboxes.
 
-mod podman;
+mod sandbox_runtime;
 
-pub use podman::PodmanSandboxRuntime;
+pub use sandbox_runtime::EngineSandboxRuntime;

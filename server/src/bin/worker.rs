@@ -3,10 +3,10 @@
 
 use anyhow::Context;
 use chat_infrastructure::{Chat, RemoveProjectConversationsTask};
-use projects_infrastructure::{PodmanSandboxRuntime, SyncProjectSandboxTask};
+use projects_infrastructure::{EngineSandboxRuntime, SyncProjectSandboxTask};
 use server::Shutdown;
 use shared_application::Db;
-use shared_infrastructure::{Config, JobWorkers, Telemetry};
+use shared_infrastructure::{Config, JobWorkers, SandboxEngine, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -23,10 +23,10 @@ async fn main() -> anyhow::Result<()> {
     ));
     match config.sandbox {
         Some(sandbox) => {
-            let runtime = PodmanSandboxRuntime::connect(sandbox)
+            let engine = SandboxEngine::connect(sandbox)
                 .await
                 .context("connecting to the container engine")?;
-            workers.spawn(SyncProjectSandboxTask::new(db, runtime));
+            workers.spawn(SyncProjectSandboxTask::new(db, EngineSandboxRuntime::new(engine)));
         }
         // Sandbox jobs stay queued until a worker with SANDBOX_SOCKET runs them.
         None => tracing::warn!("SANDBOX_SOCKET is not set; project sandboxes are not synced"),

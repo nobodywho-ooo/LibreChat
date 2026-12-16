@@ -6,10 +6,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use chat_application::{
-    Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage,
-    StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts, TurnService, WebSearch, WebSearchError,
+    CodeSandbox, CodeSandboxError, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
+    ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts,
+    TurnService, WebSearch, WebSearchError,
 };
-use chat_domain::{ConversationId, MessageId, MessageText, WebSource};
+use chat_domain::{ConversationId, MessageId, MessageText, PythonRun, WebSource};
 use chat_infrastructure::{
     Chat, Conversations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository,
 };
@@ -27,6 +28,7 @@ impl TurnPorts for TestTurnPorts {
     type Messages = PgMessageRepository;
     type Model = FakeModel;
     type Search = FakeWebSearch;
+    type Sandbox = FakeSandbox;
 }
 
 pub type Turns = TurnService<TestTurnPorts>;
@@ -62,7 +64,7 @@ pub fn build_turn_service(model: FakeModel) -> Turns {
         PgConversationRepository,
         PgMessageRepository,
         model,
-        ToolService::new(None),
+        ToolService::new(None, None),
     )
 }
 
@@ -71,7 +73,7 @@ pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearc
         PgConversationRepository,
         PgMessageRepository,
         model,
-        ToolService::new(Some(web_search)),
+        ToolService::new(Some(web_search), None),
     )
 }
 
@@ -244,4 +246,69 @@ impl WebSearch for FakeWebSearch {
             SearchResult::Hanging => std::future::pending().await,
         }
     }
+}
+
+pub fn build_turn_service_with_sandbox(model: FakeModel, sandbox: FakeSandbox) -> Turns {
+    Turns::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        model,
+        ToolService::new(None, Some(sandbox)),
+    )
+}
+
+#[derive(Clone)]
+pub struct FakeSandbox {
+    run: PythonRun,
+    runs: Arc<Mutex<Vec<(ProjectId, String)>>>,
+}
+
+impl FakeSandbox {
+    pub fn printing(stdout: &str) -> Self {
+        Self {
+            run: PythonRun {
+                stdout: stdout.to_owned(),
+                stderr: String::new(),
+                exit_code: Some(0),
+                timed_out: false,
+            },
+            runs: Arc::default(),
+        }
+    }
+
+    pub fn take_runs(&self) -> Vec<(ProjectId, String)> {
+        std::mem::take(&mut self.runs.lock().unwrap())
+    }
+}
+
+impl CodeSandbox for FakeSandbox {
+    async fn run_python(&self, project: ProjectId, code: &str) -> Result<PythonRun, CodeSandboxError> {
+        self.runs.lock().unwrap().push((project, code.to_owned()));
+        Ok(self.run.clone())
+    }
+}
+
+pub async fn create_project_with(db: &Db, members: &[(Actor, &str)]) -> ProjectId {
+    let project = ProjectId::new();
+    let mut tx = db.write(Actor::System).await.unwrap();
+    let creator = members[0].0.user_id().unwrap().0;
+    sqlx::query("INSERT INTO projects (id, created_by_user_id, name) VALUES ($1, $2, $3)")
+        .bind(project.0)
+        .bind(creator)
+        .bind(project.to_string())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    for (member, role) in members {
+        sqlx::query(
+            "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3::project_role)",
+        )
+        .bind(project.0)
+        .bind(member.user_id().unwrap().0)
+        .bind(*role)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    tx.commit(project).await.unwrap().into_inner()
 }

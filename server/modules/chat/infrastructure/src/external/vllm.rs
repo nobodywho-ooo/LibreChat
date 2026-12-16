@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage, ToolDefinition,
-    WEB_SEARCH_TOOL,
+    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage, RUN_PYTHON_TOOL,
+    ToolDefinition, WEB_SEARCH_TOOL,
 };
 use chat_domain::{ToolCall, ToolRequest};
 use futures::StreamExt;
@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const WEB_SEARCH: &str = WEB_SEARCH_TOOL.name;
+const RUN_PYTHON: &str = RUN_PYTHON_TOOL.name;
 
 #[derive(Clone)]
 pub struct VllmClient {
@@ -77,6 +78,7 @@ impl OpenAiJson {
     fn serialize_tool_call(call: &ToolCall) -> Value {
         let (name, arguments) = match &call.request {
             ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
+            ToolRequest::RunPython { code } => (RUN_PYTHON, json!({ "code": code })),
         };
         json!({
             "id": call.id,
@@ -149,6 +151,11 @@ struct WebSearchArguments {
     query: String,
 }
 
+#[derive(Deserialize)]
+struct RunPythonArguments {
+    code: String,
+}
+
 #[derive(Default)]
 struct PendingToolCall {
     id: String,
@@ -176,6 +183,11 @@ impl PendingToolCall {
                 ToolRequest::WebSearch {
                     query: arguments.query,
                 }
+            }
+            RUN_PYTHON => {
+                let arguments: RunPythonArguments =
+                    serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)?;
+                ToolRequest::RunPython { code: arguments.code }
             }
             other => {
                 return Err(LanguageModelError(format!(

@@ -6,7 +6,7 @@ use chat_domain::{
 };
 use futures::StreamExt;
 use shared_application::{DbError, Tx};
-use shared_domain::UserId;
+use shared_domain::{ProjectId, UserId};
 
 use crate::{
     ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError, MessageRepository,
@@ -23,7 +23,7 @@ pub struct TurnService<P: TurnPorts> {
     conversations: P::Conversations,
     messages: P::Messages,
     model: P::Model,
-    tools: ToolService<P::Search>,
+    tools: ToolService<P::Search, P::Sandbox>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +73,7 @@ pub struct StartedTurn {
     pub participants: Vec<UserId>,
     pub user_message: Message,
     pub reply_id: MessageId,
+    project: Option<ProjectId>,
     prompt: Vec<PromptMessage>,
     tools: Vec<Tool>,
     needs_title: bool,
@@ -127,7 +128,7 @@ impl<P: TurnPorts> TurnService<P> {
         conversations: P::Conversations,
         messages: P::Messages,
         model: P::Model,
-        tools: ToolService<P::Search>,
+        tools: ToolService<P::Search, P::Sandbox>,
     ) -> Self {
         Self {
             conversations,
@@ -141,7 +142,7 @@ impl<P: TurnPorts> TurnService<P> {
         let Some(user) = tx.actor().user_id() else {
             return Err(StartTurnError::Forbidden);
         };
-        let (conversation, mut thread) = match input.conversation_id {
+        let (conversation, mut thread, project) = match input.conversation_id {
             Some(id) => {
                 let conversation = self
                     .conversations
@@ -150,7 +151,8 @@ impl<P: TurnPorts> TurnService<P> {
                     .filter(|c| ConversationPolicy::can_post(tx.actor(), c))
                     .ok_or(StartTurnError::NotFound)?;
                 let thread = self.messages.load_thread(tx, id).await?;
-                (conversation, thread)
+                let project = self.conversations.find_project(tx, id).await?;
+                (conversation, thread, project)
             }
             None => {
                 if !ConversationPolicy::can_start_conversation(tx.actor()) {
@@ -158,7 +160,7 @@ impl<P: TurnPorts> TurnService<P> {
                 }
                 let conversation = Conversation::start(user);
                 self.conversations.insert(tx, &conversation).await?;
-                (conversation, Thread::default())
+                (conversation, Thread::default(), None)
             }
         };
 
@@ -192,7 +194,8 @@ impl<P: TurnPorts> TurnService<P> {
             user_message,
             reply_id: MessageId::new(),
             prompt,
-            tools: self.tools.select_available(&input.tools),
+            project,
+            tools: self.tools.select_available(&input.tools, project),
             needs_title: conversation.needs_title(),
         })
     }
@@ -276,7 +279,10 @@ impl<P: TurnPorts> TurnService<P> {
             if round.tool_calls.is_empty() {
                 return Ok(());
             }
-            let results = self.tools.run_calls(&round.tool_calls, reply, on_event).await;
+            let results = self
+                .tools
+                .run_calls(&round.tool_calls, turn.project, reply, on_event)
+                .await;
             prompt.push(PromptMessage::Assistant {
                 text: round.text,
                 tool_calls: round.tool_calls,

@@ -1,7 +1,10 @@
-use chat_domain::{ConversationId, MessageId, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest};
+use chat_domain::{
+    ConversationId, MessageId, PythonRun, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest,
+};
 use serde_json::{Value, json};
 
 const WEB_SEARCH: &str = "web_search";
+const EXECUTE_CODE: &str = "execute_code";
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown tool")]
@@ -13,6 +16,7 @@ impl ToolSerializer {
     pub(crate) fn deserialize(name: &str) -> Result<Tool, UnknownTool> {
         match name {
             WEB_SEARCH => Ok(Tool::WebSearch),
+            EXECUTE_CODE => Ok(Tool::RunPython),
             _ => Err(UnknownTool),
         }
     }
@@ -49,8 +53,10 @@ impl ToolSerializer {
         ordinal: usize,
         call: &ToolCall,
         output: &ToolOutput,
-    ) -> Value {
-        let ToolOutput::WebSearch { sources } = output;
+    ) -> Option<Value> {
+        let ToolOutput::WebSearch { sources } = output else {
+            return None;
+        };
         let organic: Vec<Value> = sources
             .iter()
             .enumerate()
@@ -63,18 +69,19 @@ impl ToolSerializer {
                 })
             })
             .collect();
-        json!({
+        Some(json!({
             "type": WEB_SEARCH,
             "messageId": message_id.to_string(),
             "conversationId": conversation_id.to_string(),
             "toolCallId": call.id,
             "web_search": { "turn": ordinal, "organic": organic },
-        })
+        }))
     }
 
     fn describe_request(request: &ToolRequest) -> (&'static str, Value) {
         match request {
             ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
+            ToolRequest::RunPython { code } => (EXECUTE_CODE, json!({ "lang": "py", "code": code })),
         }
     }
 
@@ -84,7 +91,18 @@ impl ToolSerializer {
             ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => {
                 format!("Found {} sources.", sources.len())
             }
+            ToolOutcome::Succeeded(ToolOutput::RunPython(run)) => Self::summarize_python_run(run),
             ToolOutcome::Failed => format!("Error processing tool {name}"),
         }
+    }
+
+    fn summarize_python_run(run: &PythonRun) -> String {
+        let mut summary = format!("{}{}", run.stdout, run.stderr);
+        if run.timed_out {
+            summary.push_str("\nThe run was stopped at the time limit.");
+        } else if let Some(code) = run.exit_code.filter(|code| *code != 0) {
+            summary.push_str(&format!("\nExit code {code}"));
+        }
+        summary
     }
 }

@@ -13,9 +13,7 @@ shared-domain.workspace = true
 shared-infrastructure.workspace = true
 
 axum.workspace = true
-bollard.workspace = true
 chrono.workspace = true
-futures.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 underway.workspace = true

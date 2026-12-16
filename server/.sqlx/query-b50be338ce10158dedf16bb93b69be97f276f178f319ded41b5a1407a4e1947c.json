@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM project_members\n                   WHERE project_id = $1 AND user_id = $2 AND role IN ('admin', 'member')\n               ) AS \"is_editor!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_editor!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Uuid"]
+    },
+    "nullable": [null]
+  },
+  "hash": "b50be338ce10158dedf16bb93b69be97f276f178f319ded41b5a1407a4e1947c"
+}

@@ -6,8 +6,8 @@ use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chat_application::{
-    DeleteConversationError, GetConversationError, ListConversationsError, RenameConversationError,
-    SetFeedbackError, StartTurn, StartTurnError,
+    DeleteConversationError, GetConversationError, ListConversationsError, MoveConversationError,
+    RenameConversationError, SetFeedbackError, StartTurn, StartTurnError,
 };
 use chat_domain::{ConversationId, MessageId, MessageText, Title};
 use futures::StreamExt;
@@ -15,7 +15,7 @@ use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shared_application::{Committed, Db};
-use shared_domain::UserId;
+use shared_domain::{ProjectId, UserId};
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor, PageQuery, PageToken};
 use uuid::Uuid;
 
@@ -23,6 +23,12 @@ use crate::serializers::{ConversationSerializer, FeedbackSerializer, MessageSeri
 use crate::{Chat, UserEvent};
 
 pub struct ChatEndpoints;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveToProjectBody {
+    project_id: Option<Uuid>,
+}
 
 #[derive(Deserialize)]
 struct RenameBody {
@@ -71,6 +77,7 @@ impl ChatEndpoints {
                 "/conversations/{conversation_id}/messages/{message_id}/feedback",
                 put(Self::set_feedback),
             )
+            .route("/projects/conversations/{id}", put(Self::move_to_project))
             .route("/turns", post(Self::start_turn))
             .route("/events", get(Self::stream_events))
     }
@@ -132,6 +139,33 @@ impl ChatEndpoints {
             "messages": messages,
         });
         Ok(tx.commit(Json(body)).await?)
+    }
+
+    async fn move_to_project(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path(id): Path<Uuid>,
+        Json(body): Json<MoveToProjectBody>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let mut tx = db.write(actor).await?;
+        let moved = chat
+            .conversations
+            .move_to_project(&mut tx, ConversationId(id), body.project_id.map(ProjectId))
+            .await
+            .map_err(|err| match err {
+                MoveConversationError::NotFound => ApiError::NotFound,
+                MoveConversationError::Forbidden => ApiError::Forbidden,
+                MoveConversationError::Database(err) => err.into(),
+            })?;
+        let running = chat.generations.is_running(moved.conversation.id);
+        Ok(tx
+            .commit(Json(json!({
+                "conversation": ConversationSerializer::serialize(&moved.conversation, running),
+                "previousProjectId": moved.previous_project.map(|p| p.to_string()),
+                "projectId": moved.project.map(|p| p.to_string()),
+            })))
+            .await?)
     }
 
     async fn rename_conversation(

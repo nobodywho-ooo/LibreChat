@@ -2,8 +2,8 @@ use chat_application::{ConversationService, FeedbackService, ToolService, TurnPo
 use shared_application::Db;
 
 use crate::{
-    Generations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, TurnRunner,
-    UserEvents, VllmClient, WebSearchClient,
+    EngineCodeSandbox, Generations, PgConversationRepository, PgMessageFeedbackRepository,
+    PgMessageRepository, TurnRunner, UserEvents, VllmClient, WebSearchClient,
 };
 
 #[derive(Clone)]
@@ -14,6 +14,7 @@ impl TurnPorts for ChatTurnPorts {
     type Messages = PgMessageRepository;
     type Model = VllmClient;
     type Search = WebSearchClient;
+    type Sandbox = EngineCodeSandbox;
 }
 
 pub type Conversations =
@@ -34,12 +35,17 @@ pub struct Chat {
 }
 
 impl Chat {
-    pub fn new(db: Db, model: VllmClient, web_search: Option<WebSearchClient>) -> Self {
+    pub fn new(
+        db: Db,
+        model: VllmClient,
+        web_search: Option<WebSearchClient>,
+        sandbox: Option<EngineCodeSandbox>,
+    ) -> Self {
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
             model,
-            ToolService::new(web_search),
+            ToolService::new(web_search, sandbox),
         );
         let generations = Generations::default();
         let events = UserEvents::default();

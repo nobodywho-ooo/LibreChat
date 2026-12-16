@@ -1392,9 +1392,7 @@ name = "projects-infrastructure"
 version = "0.1.0"
 dependencies = [
  "axum",
- "bollard",
  "chrono",
- "futures",
  "http-body-util",
  "projects-application",
  "projects-domain",
@@ -1898,8 +1896,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "bollard",
  "chrono",
  "dotenvy",
+ "futures",
  "reqwest",
  "serde",
  "serde_json",

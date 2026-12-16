@@ -43,6 +43,8 @@ pub struct SandboxConfig {
     pub memory_bytes: i64,
     pub nano_cpus: i64,
     pub pids_limit: i64,
+    pub python_package: String,
+    pub run_timeout_secs: u64,
 }
 
 impl SandboxConfig {
@@ -55,6 +57,7 @@ impl SandboxConfig {
         let memory_mib: i64 = Config::read_parsed("SANDBOX_MEMORY_MIB", "4096")?;
         let cpus: f64 = Config::read_parsed("SANDBOX_CPUS", "2")?;
         let pids_limit: i64 = Config::read_parsed("SANDBOX_PIDS_LIMIT", "1024")?;
+        let run_timeout_secs: u64 = Config::read_parsed("SANDBOX_RUN_TIMEOUT_SECS", "60")?;
         if memory_mib <= 0 || cpus <= 0.0 || pids_limit <= 0 {
             return Err(ConfigError::Invalid {
                 name: "SANDBOX_MEMORY_MIB",
@@ -67,6 +70,8 @@ impl SandboxConfig {
             memory_bytes: memory_mib * 1024 * 1024,
             nano_cpus: (cpus * 1e9) as i64,
             pids_limit,
+            python_package: Config::read_optional("SANDBOX_PYTHON_PACKAGE", "nixpkgs#python3"),
+            run_timeout_secs,
         }))
     }
 }

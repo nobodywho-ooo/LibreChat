@@ -1,8 +1,8 @@
 use anyhow::Context;
-use chat_infrastructure::{Chat, VllmClient, WebSearchClient};
+use chat_infrastructure::{Chat, EngineCodeSandbox, VllmClient, WebSearchClient};
 use server::{AppState, Shutdown};
 use shared_application::Db;
-use shared_infrastructure::{Config, KratosClient, Telemetry};
+use shared_infrastructure::{Config, KratosClient, SandboxEngine, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -19,6 +19,14 @@ async fn main() -> anyhow::Result<()> {
         &config.vllm_model,
     )?;
     let web_search = config.web_search.as_ref().map(WebSearchClient::new).transpose()?;
+    let sandbox = match config.sandbox.clone() {
+        Some(sandbox) => Some(EngineCodeSandbox::new(
+            SandboxEngine::connect(sandbox)
+                .await
+                .context("connecting to the container engine")?,
+        )),
+        None => None,
+    };
 
     let listener = tokio::net::TcpListener::bind(config.bind_addr)
         .await
@@ -31,7 +39,7 @@ async fn main() -> anyhow::Result<()> {
             db: db.clone(),
             kratos,
             user_management: user_management_infrastructure::Service::default(),
-            chat: Chat::new(db.clone(), model, web_search),
+            chat: Chat::new(db.clone(), model, web_search, sandbox),
             projects: projects_infrastructure::Projects::default(),
         }
         .build_router(),

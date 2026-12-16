@@ -1,6 +1,6 @@
 use shared_domain::Actor;
 
-use crate::Conversation;
+use crate::{Conversation, ProjectAccess};
 
 pub struct ConversationPolicy;
 
@@ -29,13 +29,17 @@ impl ConversationPolicy {
         actor.user_id() == Some(conversation.created_by())
     }
 
+    pub fn can_place_in_project(actor: &Actor, access: ProjectAccess) -> bool {
+        actor.user_id().is_some() && access == ProjectAccess::Edit
+    }
+
     pub fn can_move_to_project(
         actor: &Actor,
         conversation: &Conversation,
-        into_project: bool,
-        is_project_editor: bool,
+        target: Option<ProjectAccess>,
     ) -> bool {
-        Self::is_participant(actor, conversation) && (!into_project || is_project_editor)
+        Self::is_participant(actor, conversation)
+            && target.is_none_or(|access| Self::can_place_in_project(actor, access))
     }
 
     pub fn can_remove_by_project(actor: &Actor) -> bool {
@@ -94,30 +98,13 @@ mod tests {
             &conversation
         ));
         assert!(!ConversationPolicy::can_start_conversation(&Actor::System));
-        assert!(ConversationPolicy::can_move_to_project(
-            &act_as(member),
-            &conversation,
-            true,
-            true
-        ));
-        assert!(!ConversationPolicy::can_move_to_project(
-            &act_as(member),
-            &conversation,
-            true,
-            false
-        ));
-        assert!(ConversationPolicy::can_move_to_project(
-            &act_as(member),
-            &conversation,
-            false,
-            false
-        ));
-        assert!(!ConversationPolicy::can_move_to_project(
-            &act_as(stranger),
-            &conversation,
-            true,
-            true
-        ));
+        let can_move =
+            |actor: &Actor, target| ConversationPolicy::can_move_to_project(actor, &conversation, target);
+        assert!(can_move(&act_as(member), Some(ProjectAccess::Edit)));
+        assert!(!can_move(&act_as(member), Some(ProjectAccess::Read)));
+        assert!(!can_move(&act_as(member), Some(ProjectAccess::None)));
+        assert!(can_move(&act_as(member), None));
+        assert!(!can_move(&act_as(stranger), Some(ProjectAccess::Edit)));
         assert!(ConversationPolicy::can_remove_by_project(&Actor::System));
         assert!(!ConversationPolicy::can_remove_by_project(&act_as(creator)));
     }

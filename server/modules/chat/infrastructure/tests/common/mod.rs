@@ -103,6 +103,7 @@ pub fn build_first_message(text: &str) -> StartTurn {
         parent_id: None,
         text: MessageText::parse(text).unwrap(),
         tools: Vec::new(),
+        project: None,
     }
 }
 

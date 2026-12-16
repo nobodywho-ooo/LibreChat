@@ -153,8 +153,11 @@ export const apiKeyById = (id: string) => `${apiKeysEndpoint}/${id}`;
 export const conversationsRoot = `${BASE_URL}/api/convos`;
 
 const chatConversationsRoot = `${BASE_URL}/api/conversations`;
-export const chatConversations = (params: { cursor?: string; limit?: number }) =>
-  `${chatConversationsRoot}${buildQuery(params)}`;
+export const chatConversations = (params: {
+  cursor?: string;
+  limit?: number;
+  projectId?: string;
+}) => `${chatConversationsRoot}${buildQuery(params)}`;
 export const chatConversation = (conversationId: string) =>
   `${chatConversationsRoot}/${encodeURIComponent(conversationId)}`;
 export const chatGeneration = (conversationId: string) =>

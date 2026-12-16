@@ -4,6 +4,13 @@ use shared_domain::UserId;
 
 use crate::{ConversationId, Title};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectAccess {
+    None,
+    Read,
+    Edit,
+}
+
 #[derive(Debug, Clone)]
 pub struct Conversation {
     id: ConversationId,

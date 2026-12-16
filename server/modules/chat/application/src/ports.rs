@@ -1,14 +1,14 @@
 use std::future::Future;
 
 use chat_domain::{
-    Author, Conversation, ConversationId, Feedback, Message, MessageId, PythonRun, Thread, Title, ToolCall,
-    WebSource,
+    Author, Conversation, ConversationId, Feedback, Message, MessageId, ProjectAccess, PythonRun, Thread,
+    Title, ToolCall, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{ProjectId, UserId};
 
-use crate::{ConversationView, MessageView};
+use crate::{ConversationView, MessageView, ProjectFilter};
 
 pub trait ConversationRepository: Send + Sync {
     fn find(
@@ -81,12 +81,12 @@ pub trait ConversationRepository: Send + Sync {
         project: Option<ProjectId>,
     ) -> impl Future<Output = Result<(), DbError>> + Send;
 
-    fn is_project_editor(
+    fn find_project_access(
         &self,
         tx: &mut Tx,
         project: ProjectId,
         user: UserId,
-    ) -> impl Future<Output = Result<bool, DbError>> + Send;
+    ) -> impl Future<Output = Result<ProjectAccess, DbError>> + Send;
 
     fn find_view(
         &self,
@@ -98,6 +98,7 @@ pub trait ConversationRepository: Send + Sync {
         &self,
         tx: &mut Tx,
         participant: UserId,
+        filter: ProjectFilter,
         after: Option<PageCursor>,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<ConversationView>, DbError>> + Send;

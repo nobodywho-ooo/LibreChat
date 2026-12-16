@@ -27,6 +27,7 @@ export const abortStream = async (params: AbortStreamParams): Promise<AbortStrea
 
 type TurnPayload = {
   conversationId?: string | null;
+  chatProjectId?: string | null;
   messageId?: string;
   parentMessageId?: string | null;
   text?: string;
@@ -54,6 +55,7 @@ export const startTurn = async (payload: unknown, options?: { signal?: AbortSign
       parentMessageId: turn.parentMessageId ?? undefined,
       text: turn.text,
       tools: selectTools(turn.ephemeralAgent),
+      projectId: turn.chatProjectId || undefined,
     },
     options,
   );

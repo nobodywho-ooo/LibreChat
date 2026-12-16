@@ -14,6 +14,7 @@ impl ConversationSerializer {
             "createdAt": conversation.created_at,
             "updatedAt": conversation.updated_at,
             "lastMessageAt": conversation.last_message_at,
+            "chatProjectId": conversation.project.map(|project| project.to_string()),
             "generating": generating,
         })
     }

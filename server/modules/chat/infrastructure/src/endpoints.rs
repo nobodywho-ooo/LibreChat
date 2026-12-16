@@ -1,13 +1,13 @@
 use std::convert::Infallible;
 
-use axum::extract::{FromRef, Path, State};
+use axum::extract::{FromRef, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chat_application::{
     DeleteConversationError, GetConversationError, ListConversationsError, MoveConversationError,
-    RenameConversationError, SetFeedbackError, StartTurn, StartTurnError,
+    ProjectFilter, RenameConversationError, SetFeedbackError, StartTurn, StartTurnError,
 };
 use chat_domain::{ConversationId, MessageId, MessageText, Title};
 use futures::StreamExt;
@@ -23,6 +23,12 @@ use crate::serializers::{ConversationSerializer, FeedbackSerializer, MessageSeri
 use crate::{Chat, UserEvent};
 
 pub struct ChatEndpoints;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListFilterQuery {
+    project_id: Option<String>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +56,7 @@ struct StartTurnBody {
     text: String,
     #[serde(default)]
     tools: Vec<String>,
+    project_id: Option<Uuid>,
 }
 
 type EventStream = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallible>>>>;
@@ -87,11 +94,13 @@ impl ChatEndpoints {
         State(chat): State<Chat>,
         CurrentActor { actor, .. }: CurrentActor,
         PageQuery(page): PageQuery,
+        Query(query): Query<ListFilterQuery>,
     ) -> Result<Committed<Json<Value>>, ApiError> {
+        let filter = Self::parse_project_filter(query.project_id.as_deref())?;
         let mut tx = db.read(actor).await?;
         let page = chat
             .conversations
-            .list(&mut tx, page)
+            .list(&mut tx, filter, page)
             .await
             .map_err(|err| match err {
                 ListConversationsError::Forbidden => ApiError::Forbidden,
@@ -286,12 +295,13 @@ impl ChatEndpoints {
             parent_id: body.parent_message_id.filter(|id| !id.is_nil()).map(MessageId),
             text,
             tools,
+            project: body.project_id.map(ProjectId),
         };
 
         let mut tx = db.write(actor).await?;
         let turn = chat.turns.start(&mut tx, input).await.map_err(|err| match err {
             StartTurnError::Forbidden => ApiError::Forbidden,
-            StartTurnError::NotFound => ApiError::NotFound,
+            StartTurnError::NotFound | StartTurnError::ProjectNotFound => ApiError::NotFound,
             StartTurnError::ParentNotFound => ApiError::BadRequest {
                 code: "parent_not_found",
             },
@@ -370,5 +380,18 @@ impl ChatEndpoints {
                 .data(serde_json::to_string(&event).unwrap_or_default()))
         });
         Ok(Sse::new(events.boxed()).keep_alive(KeepAlive::default()))
+    }
+
+    fn parse_project_filter(raw: Option<&str>) -> Result<ProjectFilter, ApiError> {
+        match raw {
+            None | Some("") => Ok(ProjectFilter::Any),
+            Some("unassigned") => Ok(ProjectFilter::Unassigned),
+            Some(id) => id
+                .parse()
+                .map(|id| ProjectFilter::Only(ProjectId(id)))
+                .map_err(|_| ApiError::BadRequest {
+                    code: "invalid_project_id",
+                }),
+        }
     }
 }

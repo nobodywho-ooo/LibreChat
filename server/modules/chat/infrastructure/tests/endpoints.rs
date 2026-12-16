@@ -609,3 +609,54 @@ async fn a_conversation_is_moved_into_a_project_and_out_again(pool: sqlx::PgPool
     assert_eq!(out["previousProjectId"], project.0.to_string());
     assert_eq!(out["projectId"], Value::Null);
 }
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_chat_started_in_a_project_is_listed_under_it(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let project = create_project_with(&db, &[(alice, "admin")]).await;
+    let app = TestApp::start(db, &[("alice", alice)]).await;
+    let body = json!({ "messageId": Uuid::now_v7(), "text": "Hi", "projectId": project.0 });
+    let (status, started) = app.call(Method::POST, "/api/turns", "alice", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = started["conversationId"].as_str().unwrap().to_owned();
+    app.wait_for_reply(&id).await;
+    let (_, outside) = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Elsewhere" })),
+        )
+        .await;
+    app.wait_for_reply(outside["conversationId"].as_str().unwrap())
+        .await;
+
+    let listed = |query: String| {
+        let app = &app;
+        async move {
+            let (status, page) = app
+                .call(Method::GET, &format!("/api/conversations{query}"), "alice", None)
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            page["conversations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| (c["conversationId"].clone(), c["chatProjectId"].clone()))
+                .collect::<Vec<_>>()
+        }
+    };
+    let in_project = (json!(id), json!(project.0.to_string()));
+    assert_eq!(listed(format!("?projectId={}", project.0)).await, [in_project]);
+    assert_eq!(
+        listed("?projectId=unassigned".to_owned()).await,
+        [(outside["conversationId"].clone(), Value::Null)]
+    );
+    assert_eq!(listed(String::new()).await.len(), 2);
+    assert_eq!(
+        app.call(Method::GET, "/api/conversations?projectId=nope", "alice", None)
+            .await,
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_project_id" }))
+    );
+}

@@ -3,18 +3,21 @@
 mod common;
 
 use chat_application::{
-    Delta, ModelEvent, PromptMessage, RUN_PYTHON_TOOL, StartTurn, StartTurnError, TurnEvent, WEB_SEARCH_TOOL,
+    ConversationRepository, Delta, ModelEvent, PromptMessage, RUN_PYTHON_TOOL, StartTurn, StartTurnError,
+    TurnEvent, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
     Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
     ToolOutcome, ToolOutput, ToolRequest, WebSource,
 };
+use chat_infrastructure::PgConversationRepository;
 use shared_application::Db;
 use shared_domain::ProjectId;
 
 use common::{
     FakeModel, FakeSandbox, FakeWebSearch, build_first_message, build_turn_service,
-    build_turn_service_with_sandbox, build_turn_service_with_search, create_user, link_conversation, start,
+    build_turn_service_with_sandbox, build_turn_service_with_search, create_project_with, create_user,
+    link_conversation, start,
 };
 
 fn ask_with_search(text: &str) -> StartTurn {
@@ -172,6 +175,7 @@ async fn a_follow_up_sees_the_branch_it_answers(pool: sqlx::PgPool) {
             parent_id: Some(completed.reply.id()),
             text: MessageText::parse("And again").unwrap(),
             tools: Vec::new(),
+            project: None,
         },
     )
     .await;
@@ -194,6 +198,7 @@ async fn posting_needs_a_known_parent_a_fresh_id_and_membership(pool: sqlx::PgPo
         parent_id: parent,
         text: MessageText::parse("More").unwrap(),
         tools: Vec::new(),
+        project: None,
     };
     let mut tx = db.write(alice).await.unwrap();
 
@@ -426,6 +431,7 @@ fn ask_with_python(conversation: &chat_domain::Message, text: &str) -> StartTurn
         parent_id: Some(conversation.id()),
         text: MessageText::parse(text).unwrap(),
         tools: vec![Tool::RunPython],
+        project: None,
     }
 }
 
@@ -501,4 +507,55 @@ async fn python_is_not_offered_outside_a_project(pool: sqlx::PgPool) {
     turns.generate(&turn, |_| {}, std::future::pending()).await;
 
     assert!(model.take_requests()[0].tools.is_empty());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_first_message_in_a_project_starts_a_project_conversation_with_python(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let gina = create_user(&db).await;
+    let stranger = create_user(&db).await;
+    let project = create_project_with(&db, &[(alice, "member"), (gina, "guest")]).await;
+    let model = FakeModel::replying(Vec::new());
+    let turns = build_turn_service_with_sandbox(model.clone(), FakeSandbox::printing(""));
+    let in_project = || StartTurn {
+        tools: vec![Tool::RunPython],
+        project: Some(project),
+        ..build_first_message("Hi")
+    };
+
+    let turn = start(&db, &turns, alice, in_project()).await;
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+    assert_eq!(model.take_requests()[0].tools, [RUN_PYTHON_TOOL]);
+    let mut tx = db.read(alice).await.unwrap();
+    let linked = PgConversationRepository
+        .find_project(&mut tx, turn.conversation_id)
+        .await
+        .unwrap();
+    drop(tx);
+    assert_eq!(linked, Some(project));
+
+    let mut tx = db.write(gina).await.unwrap();
+    let guest = turns.start(&mut tx, in_project()).await;
+    assert!(matches!(guest, Err(StartTurnError::Forbidden)));
+    drop(tx);
+    let mut tx = db.write(stranger).await.unwrap();
+    let outsider = turns.start(&mut tx, in_project()).await;
+    assert!(matches!(outsider, Err(StartTurnError::ProjectNotFound)));
+    drop(tx);
+
+    let elsewhere = start(&db, &turns, alice, build_first_message("Elsewhere")).await;
+    let follow_up = StartTurn {
+        conversation_id: Some(elsewhere.conversation_id),
+        parent_id: Some(elsewhere.user_message.id()),
+        project: Some(project),
+        ..build_first_message("Still elsewhere")
+    };
+    start(&db, &turns, alice, follow_up).await;
+    let mut tx = db.read(alice).await.unwrap();
+    let unlinked = PgConversationRepository
+        .find_project(&mut tx, elsewhere.conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(unlinked, None);
 }

@@ -151,6 +151,8 @@ export type TPayload = Partial<TMessage> &
      *  and end without a reply. No user message is created. */
     compact?: boolean;
     conversationId: string | null;
+    /** The project a new conversation starts in; the server ignores it for existing ones. */
+    chatProjectId?: string | null;
     messages?: TMessages;
     isTemporary: boolean;
     ephemeralAgent?: TEphemeralAgent | null;

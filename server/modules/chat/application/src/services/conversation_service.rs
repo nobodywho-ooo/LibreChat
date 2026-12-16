@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 
-use chat_domain::{Conversation, ConversationId, ConversationPolicy, Feedback, MessageId, Title};
+use chat_domain::{
+    Conversation, ConversationId, ConversationPolicy, Feedback, MessageId, ProjectAccess, Title,
+};
 use shared_application::{DbError, Page, PageRequest, Tx};
 use shared_domain::{ConversationsOnProjectDelete, ProjectId};
 
 use crate::{
     ConversationRepository, ConversationView, MessageFeedbackRepository, MessageRepository, MessageView,
+    ProjectFilter,
 };
 
 #[derive(Clone)]
@@ -103,6 +106,7 @@ where
     pub async fn list(
         &self,
         tx: &mut Tx,
+        filter: ProjectFilter,
         page: PageRequest,
     ) -> Result<Page<ConversationView>, ListConversationsError> {
         let Some(user) = tx.actor().user_id() else {
@@ -110,7 +114,7 @@ where
         };
         let rows = self
             .conversations
-            .list_by_participant(tx, user, page.after, page.count_rows_to_fetch())
+            .list_by_participant(tx, user, filter, page.after, page.count_rows_to_fetch())
             .await?;
         Ok(Page::from_rows(rows, page, ConversationView::to_cursor))
     }
@@ -192,11 +196,14 @@ where
             .await?
             .filter(|c| ConversationPolicy::can_read(tx.actor(), c))
             .ok_or(MoveConversationError::NotFound)?;
-        let is_editor = match (project, tx.actor().user_id()) {
-            (Some(project), Some(user)) => self.conversations.is_project_editor(tx, project, user).await?,
-            _ => false,
+        let target = match (project, tx.actor().user_id()) {
+            (Some(project), Some(user)) => {
+                Some(self.conversations.find_project_access(tx, project, user).await?)
+            }
+            (Some(_), None) => Some(ProjectAccess::None),
+            (None, _) => None,
         };
-        if !ConversationPolicy::can_move_to_project(tx.actor(), &conversation, project.is_some(), is_editor) {
+        if !ConversationPolicy::can_move_to_project(tx.actor(), &conversation, target) {
             return Err(MoveConversationError::Forbidden);
         }
         let previous_project = self.conversations.find_project(tx, id).await?;

@@ -1,8 +1,8 @@
 use std::future::Future;
 
 use chat_domain::{
-    Conversation, ConversationId, ConversationPolicy, Message, MessageId, MessageText, PartIndex, Reply,
-    Thread, Title, Tool, ToolCall, ToolOutcome, UnknownParent,
+    Conversation, ConversationId, ConversationPolicy, Message, MessageId, MessageText, PartIndex,
+    ProjectAccess, Reply, Thread, Title, Tool, ToolCall, ToolOutcome, UnknownParent,
 };
 use futures::StreamExt;
 use shared_application::{DbError, Tx};
@@ -33,6 +33,7 @@ pub struct StartTurn {
     pub parent_id: Option<MessageId>,
     pub text: MessageText,
     pub tools: Vec<Tool>,
+    pub project: Option<ProjectId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +108,8 @@ pub enum StartTurnError {
     Forbidden,
     #[error("conversation not found")]
     NotFound,
+    #[error("project not found")]
+    ProjectNotFound,
     #[error("parent message not found")]
     ParentNotFound,
     #[error("message already exists")]
@@ -158,9 +161,23 @@ impl<P: TurnPorts> TurnService<P> {
                 if !ConversationPolicy::can_start_conversation(tx.actor()) {
                     return Err(StartTurnError::Forbidden);
                 }
+                if let Some(project) = input.project {
+                    match self.conversations.find_project_access(tx, project, user).await? {
+                        ProjectAccess::None => return Err(StartTurnError::ProjectNotFound),
+                        access if !ConversationPolicy::can_place_in_project(tx.actor(), access) => {
+                            return Err(StartTurnError::Forbidden);
+                        }
+                        _ => {}
+                    }
+                }
                 let conversation = Conversation::start(user);
                 self.conversations.insert(tx, &conversation).await?;
-                (conversation, Thread::default(), None)
+                if input.project.is_some() {
+                    self.conversations
+                        .set_project(tx, conversation.id(), input.project)
+                        .await?;
+                }
+                (conversation, Thread::default(), input.project)
             }
         };
 

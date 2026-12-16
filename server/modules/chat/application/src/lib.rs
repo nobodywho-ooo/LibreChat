@@ -12,4 +12,4 @@ pub use ports::{
     ToolDefinition, ToolParameter, TurnPorts, WebSearch, WebSearchError,
 };
 pub use services::*;
-pub use views::{ConversationView, MessageView};
+pub use views::{ConversationView, MessageView, ProjectFilter};

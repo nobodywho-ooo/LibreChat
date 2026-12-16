@@ -52,4 +52,24 @@ describe('createPayload', () => {
     expect(payload).not.toHaveProperty('content');
     expect(payload).not.toHaveProperty('messages');
   });
+
+  it('carries the project a new conversation starts in', () => {
+    const submission = {
+      userMessage: {
+        messageId: 'user-1',
+        conversationId: null,
+        parentMessageId: '00000000-0000-0000-0000-000000000000',
+        isCreatedByUser: true,
+        text: 'hi',
+      },
+      conversation: {
+        conversationId: null,
+        endpoint: EModelEndpoint.agents,
+        chatProjectId: 'project-1',
+      },
+      endpointOption: { endpoint: EModelEndpoint.agents },
+    } as unknown as TSubmission;
+
+    expect(createPayload(submission).payload.chatProjectId).toBe('project-1');
+  });
 });

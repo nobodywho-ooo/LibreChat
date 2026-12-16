@@ -1119,8 +1119,7 @@ const getConversationDetail = async (
   return { ...detail, messages: detail.messages.map(hydrateFeedback) };
 };
 
-/** Pinned, archived, searched, tagged, project and file views do not exist on the backend;
- *  without projects, every conversation is "unassigned". */
+/** Pinned, archived, searched, tagged and file views do not exist on the backend. */
 export const listConversations = async (
   params?: q.ConversationListParams,
 ): Promise<q.ConversationListResponse> => {
@@ -1129,14 +1128,17 @@ export const listConversations = async (
     params?.isArchived === true ||
     (params?.search ?? '') !== '' ||
     (params?.tags?.length ?? 0) > 0 ||
-    (params?.projectId != null && params.projectId !== 'unassigned') ||
     params?.hasFiles === true ||
     params?.sharedOnly === true;
   if (unsupportedView) {
     return { conversations: [], nextCursor: null };
   }
   const page = await request.get<q.ConversationListResponse>(
-    endpoints.chatConversations({ cursor: params?.cursor, limit: params?.limit }),
+    endpoints.chatConversations({
+      cursor: params?.cursor,
+      limit: params?.limit,
+      projectId: params?.projectId ?? undefined,
+    }),
   );
   page.conversations.forEach((conversation) => trackGeneration(conversation as ChatConversation));
   return page;

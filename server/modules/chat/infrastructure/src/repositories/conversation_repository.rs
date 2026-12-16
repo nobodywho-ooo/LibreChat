@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use chat_application::{ConversationRepository, ConversationView};
-use chat_domain::{Conversation, ConversationId, Title};
+use chat_application::{ConversationRepository, ConversationView, ProjectFilter};
+use chat_domain::{Conversation, ConversationId, ProjectAccess, Title};
 use chrono::{DateTime, Utc};
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{ProjectId, UserId};
@@ -22,6 +22,7 @@ struct ViewRow {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     last_message_at: DateTime<Utc>,
+    project_id: Option<Uuid>,
 }
 
 impl From<ViewRow> for ConversationView {
@@ -32,6 +33,7 @@ impl From<ViewRow> for ConversationView {
             created_at: row.created_at,
             updated_at: row.updated_at,
             last_message_at: row.last_message_at,
+            project: row.project_id.map(ProjectId),
         }
     }
 }
@@ -201,30 +203,34 @@ impl ConversationRepository for PgConversationRepository {
         Ok(())
     }
 
-    async fn is_project_editor(
+    async fn find_project_access(
         &self,
         tx: &mut Tx,
         project: ProjectId,
         user: UserId,
-    ) -> Result<bool, DbError> {
-        let is_editor = sqlx::query_scalar!(
-            r#"SELECT EXISTS (
-                   SELECT 1 FROM project_members
-                   WHERE project_id = $1 AND user_id = $2 AND role IN ('admin', 'member')
-               ) AS "is_editor!""#,
+    ) -> Result<ProjectAccess, DbError> {
+        let role = sqlx::query_scalar!(
+            r#"SELECT role::text AS "role!" FROM project_members WHERE project_id = $1 AND user_id = $2"#,
             project.0,
             user.0
         )
-        .fetch_one(tx.conn())
+        .fetch_optional(tx.conn())
         .await?;
-        Ok(is_editor)
+        Ok(match role.as_deref() {
+            Some("admin" | "member") => ProjectAccess::Edit,
+            Some(_) => ProjectAccess::Read,
+            None => ProjectAccess::None,
+        })
     }
 
     async fn find_view(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<ConversationView>, DbError> {
         let row = sqlx::query_as!(
             ViewRow,
-            "SELECT id, title, created_at, updated_at, last_message_at
-             FROM conversations WHERE id = $1",
+            r#"SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,
+                      pc.project_id AS "project_id?"
+               FROM conversations c
+               LEFT JOIN project_conversations pc ON pc.conversation_id = c.id
+               WHERE c.id = $1"#,
             id.0
         )
         .fetch_optional(tx.conn())
@@ -236,21 +242,31 @@ impl ConversationRepository for PgConversationRepository {
         &self,
         tx: &mut Tx,
         participant: UserId,
+        filter: ProjectFilter,
         after: Option<PageCursor>,
         limit: u32,
     ) -> Result<Vec<ConversationView>, DbError> {
         let rows = sqlx::query_as!(
             ViewRow,
-            "SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at
-             FROM conversations c
-             JOIN conversation_participants p ON p.conversation_id = c.id AND p.user_id = $1
-             WHERE $2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid)
-             ORDER BY c.last_message_at DESC, c.id DESC
-             LIMIT $4",
+            r#"SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,
+                      pc.project_id AS "project_id?"
+               FROM conversations c
+               JOIN conversation_participants p ON p.conversation_id = c.id AND p.user_id = $1
+               LEFT JOIN project_conversations pc ON pc.conversation_id = c.id
+               WHERE ($2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid))
+                 AND ($5::uuid IS NULL OR pc.project_id = $5)
+                 AND (NOT $6::boolean OR pc.project_id IS NULL)
+               ORDER BY c.last_message_at DESC, c.id DESC
+               LIMIT $4"#,
             participant.0,
             after.map(|c| c.at),
             after.map(|c| c.id),
             i64::from(limit),
+            match filter {
+                ProjectFilter::Only(project) => Some(project.0),
+                ProjectFilter::Any | ProjectFilter::Unassigned => None,
+            },
+            filter == ProjectFilter::Unassigned,
         )
         .fetch_all(tx.conn())
         .await?;

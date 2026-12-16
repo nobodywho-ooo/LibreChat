@@ -13,7 +13,7 @@ mod title;
 mod tool;
 mod web_search;
 
-pub use conversation::Conversation;
+pub use conversation::{Conversation, ProjectAccess};
 pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
 pub use ids::{ConversationId, MessageId};
 pub use message::{Author, ContentPart, Message, MessageStatus};

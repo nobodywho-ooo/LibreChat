@@ -3,9 +3,10 @@
 mod common;
 
 use chat_application::{
-    DeleteConversationError, GetConversationError, MoveConversationError, RemoveProjectConversationsError,
+    DeleteConversationError, GetConversationError, MoveConversationError, ProjectFilter,
+    RemoveProjectConversationsError,
 };
-use chat_domain::Title;
+use chat_domain::{ConversationId, Title};
 use shared_application::{Db, PageRequest};
 use shared_domain::{Actor, ConversationsOnProjectDelete, ProjectId};
 
@@ -32,9 +33,12 @@ async fn lists_own_conversations_newest_first_in_pages(pool: sqlx::PgPool) {
 
     let mut tx = db.read(alice).await.unwrap();
     let conversations = build_conversation_service();
-    let first_page = conversations.list(&mut tx, PageRequest::first(2)).await.unwrap();
+    let first_page = conversations
+        .list(&mut tx, ProjectFilter::Any, PageRequest::first(2))
+        .await
+        .unwrap();
     let rest = conversations
-        .list(&mut tx, first_page.request_next(2).unwrap())
+        .list(&mut tx, ProjectFilter::Any, first_page.request_next(2).unwrap())
         .await
         .unwrap();
 
@@ -200,4 +204,48 @@ async fn participants_move_a_conversation_into_projects_they_may_edit(pool: sqlx
         .unwrap();
     tx.commit(()).await.unwrap().into_inner();
     assert_eq!((out.previous_project, out.project), (Some(launch), None));
+}
+
+async fn list_with_projects(
+    db: &Db,
+    actor: Actor,
+    filter: ProjectFilter,
+) -> Vec<(ConversationId, Option<ProjectId>)> {
+    let mut tx = db.read(actor).await.unwrap();
+    let page = build_conversation_service()
+        .list(&mut tx, filter, PageRequest::first(10))
+        .await
+        .unwrap();
+    tx.commit(page.items.into_iter().map(|c| (c.id, c.project)).collect())
+        .await
+        .unwrap()
+        .into_inner()
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn conversations_are_listed_by_project_or_without_one(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let project = ProjectId::new();
+    let inside = start(&db, &turns, alice, build_first_message("inside"))
+        .await
+        .conversation_id;
+    let outside = start(&db, &turns, alice, build_first_message("outside"))
+        .await
+        .conversation_id;
+    link_conversation(&db, project, inside).await;
+
+    assert_eq!(
+        list_with_projects(&db, alice, ProjectFilter::Only(project)).await,
+        [(inside, Some(project))]
+    );
+    assert_eq!(
+        list_with_projects(&db, alice, ProjectFilter::Unassigned).await,
+        [(outside, None)]
+    );
+    assert_eq!(
+        list_with_projects(&db, alice, ProjectFilter::Any).await,
+        [(outside, None), (inside, Some(project))]
+    );
 }

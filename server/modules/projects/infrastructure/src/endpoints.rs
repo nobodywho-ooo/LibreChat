@@ -1,20 +1,20 @@
 use axum::extract::{FromRef, Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use projects_application::{
-    CreateProject, CreateProjectError, DeleteProjectError, GetProjectError, ListProjectsError, ProjectDetail,
-    UpdateProject, UpdateProjectError,
+    AddMemberError, ChangeMemberRoleError, CreateProject, CreateProjectError, DeleteProjectError,
+    GetProjectError, ListProjectsError, ProjectDetail, RemoveMemberError, UpdateProject, UpdateProjectError,
 };
 use projects_domain::{ProjectDescription, ProjectDetailsError, ProjectInstructions, ProjectName};
 use serde::Deserialize;
 use shared_application::{Committed, Db, Tx};
-use shared_domain::{ConversationsOnProjectDelete, ProjectId};
+use shared_domain::{ConversationsOnProjectDelete, ProjectId, UserId};
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor, PageQuery};
 use uuid::Uuid;
 
 use crate::Projects;
-use crate::project_json::{ProjectDetailJson, ProjectPageJson};
+use crate::project_json::{ProjectDetailJson, ProjectPageJson, RoleJson};
 
 pub struct ProjectEndpoints;
 
@@ -36,6 +36,18 @@ struct UpdateBody {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddMemberBody {
+    user_id: Uuid,
+    role: RoleJson,
+}
+
+#[derive(Deserialize)]
+struct ChangeMemberRoleBody {
+    role: RoleJson,
+}
+
+#[derive(Deserialize)]
 struct DeleteQuery {
     conversations: Option<String>,
 }
@@ -54,6 +66,11 @@ impl ProjectEndpoints {
                 get(Self::show_project)
                     .patch(Self::update_project)
                     .delete(Self::delete_project),
+            )
+            .route("/projects/{id}/members", post(Self::add_member))
+            .route(
+                "/projects/{id}/members/{user_id}",
+                patch(Self::change_member_role).delete(Self::remove_member),
             )
     }
 
@@ -179,6 +196,72 @@ impl ProjectEndpoints {
                 DeleteProjectError::NotFound => ApiError::NotFound,
                 DeleteProjectError::Forbidden => ApiError::Forbidden,
                 DeleteProjectError::Database(err) => err.into(),
+            })?;
+        Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+    }
+
+    async fn add_member(
+        State(db): State<Db>,
+        State(projects): State<Projects>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path(id): Path<Uuid>,
+        Json(body): Json<AddMemberBody>,
+    ) -> Result<Committed<Json<ProjectDetailJson>>, ApiError> {
+        let id = ProjectId(id);
+        let mut tx = db.write(actor).await?;
+        projects
+            .add_member(&mut tx, id, UserId(body.user_id), body.role.into())
+            .await
+            .map_err(|err| match err {
+                AddMemberError::NotFound => ApiError::NotFound,
+                AddMemberError::Forbidden => ApiError::Forbidden,
+                AddMemberError::UserNotFound => ApiError::BadRequest { code: "unknown_user" },
+                AddMemberError::AlreadyMember => ApiError::Conflict {
+                    code: "already_member",
+                },
+                AddMemberError::Database(err) => err.into(),
+            })?;
+        let detail = Self::load_detail(&projects, &mut tx, id).await?;
+        Ok(tx.commit(Json(ProjectDetailJson::from(detail))).await?)
+    }
+
+    async fn change_member_role(
+        State(db): State<Db>,
+        State(projects): State<Projects>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path((id, user_id)): Path<(Uuid, Uuid)>,
+        Json(body): Json<ChangeMemberRoleBody>,
+    ) -> Result<Committed<Json<ProjectDetailJson>>, ApiError> {
+        let id = ProjectId(id);
+        let mut tx = db.write(actor).await?;
+        projects
+            .change_member_role(&mut tx, id, UserId(user_id), body.role.into())
+            .await
+            .map_err(|err| match err {
+                ChangeMemberRoleError::NotFound | ChangeMemberRoleError::NotMember => ApiError::NotFound,
+                ChangeMemberRoleError::Forbidden => ApiError::Forbidden,
+                ChangeMemberRoleError::LastAdmin => ApiError::Conflict { code: "last_admin" },
+                ChangeMemberRoleError::Database(err) => err.into(),
+            })?;
+        let detail = Self::load_detail(&projects, &mut tx, id).await?;
+        Ok(tx.commit(Json(ProjectDetailJson::from(detail))).await?)
+    }
+
+    async fn remove_member(
+        State(db): State<Db>,
+        State(projects): State<Projects>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path((id, user_id)): Path<(Uuid, Uuid)>,
+    ) -> Result<Committed<StatusCode>, ApiError> {
+        let mut tx = db.write(actor).await?;
+        projects
+            .remove_member(&mut tx, ProjectId(id), UserId(user_id))
+            .await
+            .map_err(|err| match err {
+                RemoveMemberError::NotFound | RemoveMemberError::NotMember => ApiError::NotFound,
+                RemoveMemberError::Forbidden => ApiError::Forbidden,
+                RemoveMemberError::LastAdmin => ApiError::Conflict { code: "last_admin" },
+                RemoveMemberError::Database(err) => err.into(),
             })?;
         Ok(tx.commit(StatusCode::NO_CONTENT).await?)
     }

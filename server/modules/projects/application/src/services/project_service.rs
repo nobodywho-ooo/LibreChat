@@ -1,12 +1,13 @@
 use projects_domain::{
-    Project, ProjectDescription, ProjectInstructions, ProjectName, ProjectPolicy, ProjectRole,
+    MemberChangeError, Project, ProjectDescription, ProjectInstructions, ProjectName, ProjectPolicy,
+    ProjectRole,
 };
 use shared_application::{DbError, Page, PageRequest, Tx};
-use shared_domain::{ConversationsOnProjectDelete, ProjectId};
+use shared_domain::{ConversationsOnProjectDelete, ProjectId, UserId};
 
 use crate::{
-    InsertProjectOutcome, ProjectJobs, ProjectRepository, ProjectSummaryView, ProjectView,
-    UpdateProjectOutcome,
+    InsertMemberOutcome, InsertProjectOutcome, ProjectJobs, ProjectRepository, ProjectSummaryView,
+    ProjectView, UpdateProjectOutcome,
 };
 
 #[derive(Clone, Default)]
@@ -82,6 +83,48 @@ pub enum DeleteProjectError {
     NotFound,
     #[error("forbidden")]
     Forbidden,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AddMemberError {
+    #[error("not found")]
+    NotFound,
+    #[error("forbidden")]
+    Forbidden,
+    #[error("user not found")]
+    UserNotFound,
+    #[error("user is already a member")]
+    AlreadyMember,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ChangeMemberRoleError {
+    #[error("not found")]
+    NotFound,
+    #[error("forbidden")]
+    Forbidden,
+    #[error("user is not a member")]
+    NotMember,
+    #[error("a project keeps at least one admin")]
+    LastAdmin,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RemoveMemberError {
+    #[error("not found")]
+    NotFound,
+    #[error("forbidden")]
+    Forbidden,
+    #[error("user is not a member")]
+    NotMember,
+    #[error("a project keeps at least one admin")]
+    LastAdmin,
     #[error(transparent)]
     Database(#[from] DbError),
 }
@@ -197,6 +240,84 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
             .enqueue_conversation_removal(tx, id, conversations)
             .await?;
         self.jobs.enqueue_sandbox_sync(tx, id).await?;
+        Ok(())
+    }
+
+    pub async fn add_member(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+        user: UserId,
+        role: ProjectRole,
+    ) -> Result<(), AddMemberError> {
+        let mut project = self
+            .projects
+            .find_for_update(tx, id)
+            .await?
+            .ok_or(AddMemberError::NotFound)?;
+        if !ProjectPolicy::can_read(tx.actor(), &project) {
+            return Err(AddMemberError::NotFound);
+        }
+        if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
+            return Err(AddMemberError::Forbidden);
+        }
+        project
+            .add_member(user, role)
+            .map_err(|_| AddMemberError::AlreadyMember)?;
+        match self.projects.insert_member(tx, id, user, role).await? {
+            InsertMemberOutcome::Inserted => Ok(()),
+            InsertMemberOutcome::UserNotFound => Err(AddMemberError::UserNotFound),
+        }
+    }
+
+    pub async fn change_member_role(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+        user: UserId,
+        role: ProjectRole,
+    ) -> Result<(), ChangeMemberRoleError> {
+        let mut project = self
+            .projects
+            .find_for_update(tx, id)
+            .await?
+            .ok_or(ChangeMemberRoleError::NotFound)?;
+        if !ProjectPolicy::can_read(tx.actor(), &project) {
+            return Err(ChangeMemberRoleError::NotFound);
+        }
+        if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
+            return Err(ChangeMemberRoleError::Forbidden);
+        }
+        project.change_member_role(user, role).map_err(|err| match err {
+            MemberChangeError::NotMember => ChangeMemberRoleError::NotMember,
+            MemberChangeError::LastAdmin => ChangeMemberRoleError::LastAdmin,
+        })?;
+        self.projects.update_member_role(tx, id, user, role).await?;
+        Ok(())
+    }
+
+    pub async fn remove_member(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+        user: UserId,
+    ) -> Result<(), RemoveMemberError> {
+        let mut project = self
+            .projects
+            .find_for_update(tx, id)
+            .await?
+            .ok_or(RemoveMemberError::NotFound)?;
+        if !ProjectPolicy::can_read(tx.actor(), &project) {
+            return Err(RemoveMemberError::NotFound);
+        }
+        if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
+            return Err(RemoveMemberError::Forbidden);
+        }
+        project.remove_member(user).map_err(|err| match err {
+            MemberChangeError::NotMember => RemoveMemberError::NotMember,
+            MemberChangeError::LastAdmin => RemoveMemberError::LastAdmin,
+        })?;
+        self.projects.delete_member(tx, id, user).await?;
         Ok(())
     }
 }

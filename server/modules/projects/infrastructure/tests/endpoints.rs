@@ -194,3 +194,69 @@ async fn a_project_is_created_edited_listed_and_deleted(pool: sqlx::PgPool) {
         StatusCode::NOT_FOUND
     );
 }
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn admins_add_promote_and_remove_members(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_named_user(&db, "Alice").await;
+    let bob = create_named_user(&db, "Bob").await;
+    let app = TestApp::start(db, &[("alice", alice), ("bob", bob)]).await;
+    let bob_id = bob.user_id().unwrap().to_string();
+
+    let (_, created) = app
+        .call(
+            Method::POST,
+            "/api/projects",
+            "alice",
+            Some(json!({ "name": "Launch" })),
+        )
+        .await;
+    let id = created["project"]["id"].as_str().unwrap().to_owned();
+    let members = format!("/api/projects/{id}/members");
+    let bob_member = format!("{members}/{bob_id}");
+    let alice_member = format!("{members}/{}", alice.user_id().unwrap());
+
+    let add = json!({ "userId": bob_id, "role": "guest" });
+    let (status, added) = app.call(Method::POST, &members, "alice", Some(add.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(added["members"][1]["userId"], bob_id.as_str());
+    assert_eq!(added["members"][1]["role"], "guest");
+    assert_eq!(
+        app.call(Method::POST, &members, "alice", Some(add)).await,
+        (StatusCode::CONFLICT, json!({ "code": "already_member" }))
+    );
+    let unknown = json!({ "userId": Uuid::now_v7(), "role": "guest" });
+    assert_eq!(
+        app.call(Method::POST, &members, "alice", Some(unknown)).await,
+        (StatusCode::BAD_REQUEST, json!({ "code": "unknown_user" }))
+    );
+
+    assert_eq!(
+        app.call(Method::DELETE, &alice_member, "bob", None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.call(Method::DELETE, &alice_member, "alice", None).await,
+        (StatusCode::CONFLICT, json!({ "code": "last_admin" }))
+    );
+
+    let promote = json!({ "role": "admin" });
+    let (status, promoted) = app.call(Method::PATCH, &bob_member, "alice", Some(promote)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(promoted["members"][1]["role"], "admin");
+
+    assert_eq!(
+        app.call(Method::DELETE, &alice_member, "bob", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.call(Method::DELETE, &alice_member, "bob", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.call(Method::GET, &format!("/api/projects/{id}"), "alice", None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}

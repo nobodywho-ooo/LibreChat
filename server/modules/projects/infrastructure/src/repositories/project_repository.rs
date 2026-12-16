@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use projects_application::{
-    InsertProjectOutcome, ProjectMemberView, ProjectRepository, ProjectSummaryView, ProjectView,
-    UpdateProjectOutcome,
+    InsertMemberOutcome, InsertProjectOutcome, ProjectMemberView, ProjectRepository, ProjectSummaryView,
+    ProjectView, UpdateProjectOutcome,
 };
 use projects_domain::{
     Project, ProjectDescription, ProjectDetailsError, ProjectInstructions, ProjectName, ProjectRole,
@@ -198,6 +198,59 @@ impl ProjectRepository for PgProjectRepository {
         sqlx::query!("DELETE FROM projects WHERE id = $1", id.0)
             .execute(tx.conn())
             .await?;
+        Ok(())
+    }
+
+    async fn insert_member(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+        role: ProjectRole,
+    ) -> Result<InsertMemberOutcome, DbError> {
+        // Selecting from users skips unknown ids without a foreign key violation,
+        // which would abort the transaction.
+        let inserted = sqlx::query!(
+            "INSERT INTO project_members (project_id, user_id, role)
+             SELECT $1, id, $3 FROM users WHERE id = $2",
+            project.0,
+            user.0,
+            RoleRow::from(role) as RoleRow,
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(match inserted.rows_affected() {
+            0 => InsertMemberOutcome::UserNotFound,
+            _ => InsertMemberOutcome::Inserted,
+        })
+    }
+
+    async fn update_member_role(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+        role: ProjectRole,
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            "UPDATE project_members SET role = $3 WHERE project_id = $1 AND user_id = $2",
+            project.0,
+            user.0,
+            RoleRow::from(role) as RoleRow,
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_member(&self, tx: &mut Tx, project: ProjectId, user: UserId) -> Result<(), DbError> {
+        sqlx::query!(
+            "DELETE FROM project_members WHERE project_id = $1 AND user_id = $2",
+            project.0,
+            user.0,
+        )
+        .execute(tx.conn())
+        .await?;
         Ok(())
     }
 

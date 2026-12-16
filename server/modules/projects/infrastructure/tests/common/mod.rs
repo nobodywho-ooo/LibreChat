@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use projects_application::{CreateProject, ProjectService};
-use projects_domain::{ProjectDescription, ProjectInstructions, ProjectName};
+use projects_domain::{ProjectDescription, ProjectInstructions, ProjectName, ProjectRole};
 use projects_infrastructure::{PgProjectJobs, PgProjectRepository, Projects};
 use shared_application::Db;
 use shared_domain::{Actor, ProjectId, Role, UserId};
@@ -28,14 +28,10 @@ pub async fn create_project(db: &Db, actor: Actor, name: &str) -> ProjectId {
     tx.commit(id).await.unwrap().into_inner()
 }
 
-// Stand-in for member management until it has a use case.
-pub async fn add_project_member(db: &Db, project: ProjectId, member: Actor, role: &str) {
-    let mut tx = db.write(Actor::System).await.unwrap();
-    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3::project_role)")
-        .bind(project.0)
-        .bind(member.user_id().unwrap().0)
-        .bind(role)
-        .execute(tx.conn())
+pub async fn add_project_member(db: &Db, admin: Actor, project: ProjectId, member: Actor, role: ProjectRole) {
+    let mut tx = db.write(admin).await.unwrap();
+    build_project_service()
+        .add_member(&mut tx, project, member.user_id().unwrap(), role)
         .await
         .unwrap();
     tx.commit(()).await.unwrap().into_inner();

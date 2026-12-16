@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use projects_domain::Project;
+use projects_domain::{Project, ProjectRole};
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{ConversationsOnProjectDelete, ProjectId, UserId};
 
@@ -17,6 +17,12 @@ pub enum UpdateProjectOutcome {
     Updated { version: i64 },
     NameTaken,
     Stale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertMemberOutcome {
+    Inserted,
+    UserNotFound,
 }
 
 pub trait ProjectRepository: Send + Sync {
@@ -45,6 +51,29 @@ pub trait ProjectRepository: Send + Sync {
     ) -> impl Future<Output = Result<UpdateProjectOutcome, DbError>> + Send;
 
     fn delete(&self, tx: &mut Tx, id: ProjectId) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn insert_member(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+        role: ProjectRole,
+    ) -> impl Future<Output = Result<InsertMemberOutcome, DbError>> + Send;
+
+    fn update_member_role(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+        role: ProjectRole,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn delete_member(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        user: UserId,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
 
     fn find_view(
         &self,

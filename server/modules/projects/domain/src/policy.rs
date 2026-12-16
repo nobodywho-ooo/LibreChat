@@ -26,6 +26,10 @@ impl ProjectPolicy {
         Self::find_role(actor, project) == Some(ProjectRole::Admin)
     }
 
+    pub fn can_manage_members(actor: &Actor, project: &Project) -> bool {
+        Self::find_role(actor, project) == Some(ProjectRole::Admin)
+    }
+
     pub fn can_sync(actor: &Actor) -> bool {
         matches!(actor, Actor::System)
     }
@@ -47,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn guests_read_members_also_edit_and_only_admins_delete() {
+    fn guests_read_members_also_edit_and_only_admins_delete_and_manage_members() {
         let admin = UserId::new();
         let member = UserId::new();
         let guest = UserId::new();
@@ -72,13 +76,14 @@ mod tests {
                 ProjectPolicy::can_read(actor, &project),
                 ProjectPolicy::can_edit(actor, &project),
                 ProjectPolicy::can_delete(actor, &project),
+                ProjectPolicy::can_manage_members(actor, &project),
             )
         };
-        assert_eq!(can(&act_as(admin)), (true, true, true));
-        assert_eq!(can(&act_as(member)), (true, true, false));
-        assert_eq!(can(&act_as(guest)), (true, false, false));
-        assert_eq!(can(&act_as(stranger)), (false, false, false));
-        assert_eq!(can(&Actor::System), (false, false, false));
+        assert_eq!(can(&act_as(admin)), (true, true, true, true));
+        assert_eq!(can(&act_as(member)), (true, true, false, false));
+        assert_eq!(can(&act_as(guest)), (true, false, false, false));
+        assert_eq!(can(&act_as(stranger)), (false, false, false, false));
+        assert_eq!(can(&Actor::System), (false, false, false, false));
         assert!(ProjectPolicy::can_create(&act_as(stranger)));
         assert!(!ProjectPolicy::can_create(&Actor::System));
         assert!(ProjectPolicy::can_sync(&Actor::System));

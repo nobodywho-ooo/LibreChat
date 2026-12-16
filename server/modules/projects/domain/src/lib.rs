@@ -8,6 +8,6 @@ mod project_details;
 mod sandbox;
 
 pub use policy::ProjectPolicy;
-pub use project::{Project, ProjectRole, StaleProjectVersion};
+pub use project::{AlreadyMember, MemberChangeError, Project, ProjectRole, StaleProjectVersion};
 pub use project_details::{ProjectDescription, ProjectDetailsError, ProjectInstructions, ProjectName};
 pub use sandbox::SandboxTarget;

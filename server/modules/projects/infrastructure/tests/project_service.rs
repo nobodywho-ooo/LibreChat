@@ -3,13 +3,13 @@
 mod common;
 
 use projects_application::{
-    CreateProjectError, DeleteProjectError, GetProjectError, ProjectMemberView, UpdateProject,
-    UpdateProjectError,
+    AddMemberError, ChangeMemberRoleError, CreateProjectError, DeleteProjectError, GetProjectError,
+    ProjectMemberView, RemoveMemberError, UpdateProject, UpdateProjectError,
 };
 use projects_domain::{ProjectInstructions, ProjectName, ProjectRole};
 use serde_json::json;
 use shared_application::{Db, PageRequest};
-use shared_domain::{Actor, ConversationsOnProjectDelete};
+use shared_domain::{Actor, ConversationsOnProjectDelete, UserId};
 
 use common::{
     add_project_member, build_project_service, create_conversation_in, create_named_user, create_project,
@@ -67,7 +67,7 @@ async fn members_list_their_projects_with_live_conversation_counts(pool: sqlx::P
     let launch = create_project(&db, alice, "Launch").await;
     let hiring = create_project(&db, alice, "Hiring").await;
     create_project(&db, bob, "Bob's").await;
-    add_project_member(&db, hiring, bob, "guest").await;
+    add_project_member(&db, alice, hiring, bob, ProjectRole::Guest).await;
 
     for _ in 0..2 {
         create_conversation_in(&db, launch, alice).await;
@@ -147,8 +147,8 @@ async fn members_edit_at_the_loaded_version_and_guests_cannot(pool: sqlx::PgPool
     let gina = create_user(&db).await;
     let id = create_project(&db, alice, "Launch").await;
     create_project(&db, alice, "Hiring").await;
-    add_project_member(&db, id, bob, "member").await;
-    add_project_member(&db, id, gina, "guest").await;
+    add_project_member(&db, alice, id, bob, ProjectRole::Member).await;
+    add_project_member(&db, alice, id, gina, ProjectRole::Guest).await;
     let projects = build_project_service();
 
     let mut tx = db.write(bob).await.unwrap();
@@ -188,7 +188,7 @@ async fn only_admins_delete_and_chat_is_asked_to_remove_the_conversations(pool: 
     let bob = create_user(&db).await;
     let purge = create_project(&db, alice, "Purge").await;
     let keep = create_project(&db, alice, "Keep").await;
-    add_project_member(&db, purge, bob, "member").await;
+    add_project_member(&db, alice, purge, bob, ProjectRole::Member).await;
     let projects = build_project_service();
 
     let mut tx = db.write(bob).await.unwrap();
@@ -244,4 +244,87 @@ async fn creating_and_deleting_a_project_each_queue_a_sandbox_sync(pool: sqlx::P
         list_queued_jobs(&db, "projects_sync_sandbox").await,
         vec![job.clone(), job]
     );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn only_admins_manage_members_and_a_project_keeps_an_admin(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let bob = create_named_user(&db, "Bob").await;
+    let gina = create_user(&db).await;
+    let mallory = create_user(&db).await;
+    let id = create_project(&db, alice, "Launch").await;
+    let projects = build_project_service();
+    let [alice_id, bob_id, gina_id] = [alice, bob, gina].map(|a| a.user_id().unwrap());
+
+    let mut tx = db.write(alice).await.unwrap();
+    projects
+        .add_member(&mut tx, id, bob_id, ProjectRole::Member)
+        .await
+        .unwrap();
+    projects
+        .add_member(&mut tx, id, gina_id, ProjectRole::Guest)
+        .await
+        .unwrap();
+    let again = projects.add_member(&mut tx, id, bob_id, ProjectRole::Guest).await;
+    assert!(matches!(again, Err(AddMemberError::AlreadyMember)));
+    tx.commit(()).await.unwrap().into_inner();
+
+    let mut tx = db.write(alice).await.unwrap();
+    let unknown = projects
+        .add_member(&mut tx, id, UserId::new(), ProjectRole::Guest)
+        .await;
+    assert!(matches!(unknown, Err(AddMemberError::UserNotFound)));
+    drop(tx);
+
+    let mut tx = db.write(bob).await.unwrap();
+    let member = projects.remove_member(&mut tx, id, gina_id).await;
+    assert!(matches!(member, Err(RemoveMemberError::Forbidden)));
+    drop(tx);
+
+    let mut tx = db.write(mallory).await.unwrap();
+    let stranger = projects
+        .change_member_role(&mut tx, id, gina_id, ProjectRole::Admin)
+        .await;
+    assert!(matches!(stranger, Err(ChangeMemberRoleError::NotFound)));
+    drop(tx);
+
+    let mut tx = db.write(alice).await.unwrap();
+    let last = projects.remove_member(&mut tx, id, alice_id).await;
+    assert!(matches!(last, Err(RemoveMemberError::LastAdmin)));
+    let demoted = projects
+        .change_member_role(&mut tx, id, alice_id, ProjectRole::Member)
+        .await;
+    assert!(matches!(demoted, Err(ChangeMemberRoleError::LastAdmin)));
+    let outsider = projects
+        .change_member_role(&mut tx, id, mallory.user_id().unwrap(), ProjectRole::Guest)
+        .await;
+    assert!(matches!(outsider, Err(ChangeMemberRoleError::NotMember)));
+    tx.commit(()).await.unwrap().into_inner();
+
+    let mut tx = db.write(alice).await.unwrap();
+    projects
+        .change_member_role(&mut tx, id, bob_id, ProjectRole::Admin)
+        .await
+        .unwrap();
+    projects.remove_member(&mut tx, id, gina_id).await.unwrap();
+    projects.remove_member(&mut tx, id, alice_id).await.unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+
+    let mut tx = db.read(bob).await.unwrap();
+    let detail = projects.get_detail(&mut tx, id).await.unwrap();
+    assert_eq!(
+        detail.project.members,
+        vec![ProjectMemberView {
+            user_id: bob_id,
+            role: ProjectRole::Admin,
+            name: "Bob".to_owned(),
+            email: "bob@example.com".to_owned(),
+        }]
+    );
+    drop(tx);
+
+    let mut tx = db.read(alice).await.unwrap();
+    let gone = projects.get_detail(&mut tx, id).await;
+    assert!(matches!(gone, Err(GetProjectError::NotFound)));
 }

@@ -1,13 +1,13 @@
 use chrono::{DateTime, Utc};
 use projects_application::{ProjectDetail, ProjectMemberView, ProjectSummaryView};
 use projects_domain::ProjectRole;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use shared_application::Page;
 use shared_infrastructure::PageToken;
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum RoleJson {
+pub(crate) enum RoleJson {
     Admin,
     Member,
     Guest,
@@ -19,6 +19,16 @@ impl From<ProjectRole> for RoleJson {
             ProjectRole::Admin => Self::Admin,
             ProjectRole::Member => Self::Member,
             ProjectRole::Guest => Self::Guest,
+        }
+    }
+}
+
+impl From<RoleJson> for ProjectRole {
+    fn from(role: RoleJson) -> Self {
+        match role {
+            RoleJson::Admin => Self::Admin,
+            RoleJson::Member => Self::Member,
+            RoleJson::Guest => Self::Guest,
         }
     }
 }

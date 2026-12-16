@@ -6,8 +6,8 @@ mod services;
 mod views;
 
 pub use ports::{
-    InsertProjectOutcome, ProjectJobs, ProjectRepository, SandboxRuntime, SandboxRuntimeError,
-    UpdateProjectOutcome,
+    InsertMemberOutcome, InsertProjectOutcome, ProjectJobs, ProjectRepository, SandboxRuntime,
+    SandboxRuntimeError, UpdateProjectOutcome,
 };
 pub use services::*;
 pub use views::{ProjectMemberView, ProjectSummaryView, ProjectView};

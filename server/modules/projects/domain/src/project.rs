@@ -17,6 +17,18 @@ pub struct StaleProjectVersion {
     pub expected: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("user is already a member")]
+pub struct AlreadyMember;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MemberChangeError {
+    #[error("user is not a member")]
+    NotMember,
+    #[error("a project keeps at least one admin")]
+    LastAdmin,
+}
+
 #[derive(Debug, Clone)]
 pub struct Project {
     id: ProjectId,
@@ -115,6 +127,38 @@ impl Project {
     pub fn find_role(&self, user: UserId) -> Option<ProjectRole> {
         self.members.get(&user).copied()
     }
+
+    pub fn add_member(&mut self, user: UserId, role: ProjectRole) -> Result<(), AlreadyMember> {
+        if self.members.contains_key(&user) {
+            return Err(AlreadyMember);
+        }
+        self.members.insert(user, role);
+        Ok(())
+    }
+
+    pub fn change_member_role(&mut self, user: UserId, role: ProjectRole) -> Result<(), MemberChangeError> {
+        let current = self.find_role(user).ok_or(MemberChangeError::NotMember)?;
+        if current == ProjectRole::Admin && role != ProjectRole::Admin && self.is_sole_admin(user) {
+            return Err(MemberChangeError::LastAdmin);
+        }
+        self.members.insert(user, role);
+        Ok(())
+    }
+
+    pub fn remove_member(&mut self, user: UserId) -> Result<(), MemberChangeError> {
+        let current = self.find_role(user).ok_or(MemberChangeError::NotMember)?;
+        if current == ProjectRole::Admin && self.is_sole_admin(user) {
+            return Err(MemberChangeError::LastAdmin);
+        }
+        self.members.remove(&user);
+        Ok(())
+    }
+
+    fn is_sole_admin(&self, user: UserId) -> bool {
+        self.members
+            .iter()
+            .all(|(other, role)| *other == user || *role != ProjectRole::Admin)
+    }
 }
 
 #[cfg(test)]
@@ -152,6 +196,38 @@ mod tests {
             .unwrap();
         assert_eq!(project.name().as_str(), "Q4 Launch");
         assert_eq!(project.instructions().as_str(), "Answer in Czech.");
+    }
+
+    #[test]
+    fn members_are_added_once_and_the_last_admin_stays() {
+        let admin = UserId::new();
+        let bob = UserId::new();
+        let mut project = create_project(admin);
+
+        project.add_member(bob, ProjectRole::Guest).unwrap();
+        assert_eq!(project.add_member(bob, ProjectRole::Member), Err(AlreadyMember));
+        assert_eq!(project.find_role(bob), Some(ProjectRole::Guest));
+
+        assert_eq!(
+            project.change_member_role(admin, ProjectRole::Member),
+            Err(MemberChangeError::LastAdmin)
+        );
+        assert_eq!(project.remove_member(admin), Err(MemberChangeError::LastAdmin));
+        assert_eq!(project.find_role(admin), Some(ProjectRole::Admin));
+
+        project.change_member_role(bob, ProjectRole::Admin).unwrap();
+        project.change_member_role(admin, ProjectRole::Member).unwrap();
+        project.remove_member(admin).unwrap();
+        assert_eq!(
+            project.members().collect::<Vec<_>>(),
+            vec![(bob, ProjectRole::Admin)]
+        );
+
+        assert_eq!(project.remove_member(admin), Err(MemberChangeError::NotMember));
+        assert_eq!(
+            project.change_member_role(admin, ProjectRole::Guest),
+            Err(MemberChangeError::NotMember)
+        );
     }
 
     #[test]

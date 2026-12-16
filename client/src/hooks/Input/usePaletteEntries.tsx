@@ -38,8 +38,8 @@ import { getStatusColor, getStatusTextKey } from '~/components/MCP/mcpServerUtil
 import { filterSkillsForPopover } from '~/components/Chat/Input/SkillsCommand';
 import { useAgentsMapContext, useBadgeRowContext } from '~/Providers';
 import { useSkillsInfiniteQuery } from '~/data-provider';
-import { ephemeralAgentByConvoId } from '~/store';
 import { isWebSearchDeployed } from '~/utils/flags';
+import { ephemeralAgentByConvoId } from '~/store';
 import { favoriteKey } from './useToolFavorites';
 import useLocalize from '~/hooks/useLocalize';
 
@@ -152,6 +152,7 @@ export default function usePaletteEntries({
   catalogEnabled = true,
   catalogOpenRevision = 0,
   favoriteKeys,
+  inProject = false,
 }: {
   conversationId: string;
   agentId?: string | null;
@@ -169,6 +170,8 @@ export default function usePaletteEntries({
   /** Favorited `${itemType}:${itemId}` keys, so a name shared by several skill
    *  records is represented by the one the user starred. */
   favoriteKeys?: ReadonlySet<string>;
+  /** Code runs in the project's sandbox, so the toggle is offered only inside a project. */
+  inProject?: boolean;
 }): PaletteEntry[] {
   const localize = useLocalize();
   const context = useBadgeRowContext();
@@ -309,7 +312,7 @@ export default function usePaletteEntries({
       );
     }
 
-    if (toolsEnabled && canRunCode && codeEnabled) {
+    if (toolsEnabled && canRunCode && codeEnabled && inProject) {
       pushTool(
         'execute_code',
         localize('com_ui_run_code'),
@@ -585,6 +588,7 @@ export default function usePaletteEntries({
     canUseMcp,
     canRunCode,
     codeEnabled,
+    inProject,
     allSkills,
     isActive,
     toggleSkill,

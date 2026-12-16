@@ -139,8 +139,8 @@ const stagedWrapper = (skills: string[] = []) => {
   };
 };
 
-const entries = (agentId?: string | null) =>
-  renderHook(() => usePaletteEntries({ conversationId: 'convo-1', agentId }), {
+const entries = (agentId?: string | null, inProject = true) =>
+  renderHook(() => usePaletteEntries({ conversationId: 'convo-1', agentId, inProject }), {
     wrapper: stagedWrapper(),
   });
 
@@ -148,6 +148,11 @@ const keysOf = (result: { current: Array<{ key: string }> }) =>
   result.current.map((item) => item.key);
 
 describe('usePaletteEntries', () => {
+  it('offers running code only inside a project', () => {
+    expect(keysOf(entries(undefined, false).result)).not.toContain('builtin:execute_code');
+    expect(keysOf(entries(undefined, true).result)).toContain('builtin:execute_code');
+  });
+
   beforeEach(() => {
     mockWebSearchDeployed = true;
     mockPermissions = { ...allPermissions };

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO underway.task (id, task_queue_name, input) VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": ["Uuid", "Text", "Jsonb"]
+    },
+    "nullable": []
+  },
+  "hash": "0940ba29fc35c346827d36b3f0e4a5bb27dcdd5ee47bea9305d2045b9eb588e0"
+}

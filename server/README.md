@@ -30,6 +30,7 @@ answer `501 {"code":"not_implemented"}`.
     cd server && cp .env.example .env
     cargo run --bin migrate
     cargo run --bin api                          # http://127.0.0.1:3180
+    cargo run --bin worker                       # jobs; set SANDBOX_SOCKET for project sandboxes
 
 Point the Vite dev server at it:
 

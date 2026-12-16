@@ -1,20 +1,37 @@
-//! Background jobs and cron. No jobs exist yet; underway is wired in with the
-//! first job so its queue migrations land together with a real consumer.
+//! Background jobs: work one module enqueues for itself or for another, and each
+//! project's sandbox container, so the API never waits on the container engine.
 
 use anyhow::Context;
+use chat_infrastructure::{Chat, RemoveProjectConversationsTask};
+use projects_infrastructure::{PodmanSandboxRuntime, SyncProjectSandboxTask};
 use server::Shutdown;
 use shared_application::Db;
-use shared_infrastructure::{Config, Telemetry};
+use shared_infrastructure::{Config, JobWorkers, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     Telemetry::init();
     let config = Config::from_env()?;
-    let _db = Db::connect(&config.database_url, config.db_max_connections)
+    let db = Db::connect(&config.database_url, config.db_max_connections)
         .await
         .context("connecting to Postgres")?;
 
-    tracing::info!("worker started (no jobs registered)");
-    Shutdown::wait().await;
-    Ok(())
+    let mut workers = JobWorkers::new(&db);
+    workers.spawn(RemoveProjectConversationsTask::new(
+        db.clone(),
+        Chat::build_conversation_service(),
+    ));
+    match config.sandbox {
+        Some(sandbox) => {
+            let runtime = PodmanSandboxRuntime::connect(sandbox)
+                .await
+                .context("connecting to the container engine")?;
+            workers.spawn(SyncProjectSandboxTask::new(db, runtime));
+        }
+        // Sandbox jobs stay queued until a worker with SANDBOX_SOCKET runs them.
+        None => tracing::warn!("SANDBOX_SOCKET is not set; project sandboxes are not synced"),
+    }
+
+    tracing::info!("worker started");
+    workers.run_until(Shutdown::wait()).await
 }

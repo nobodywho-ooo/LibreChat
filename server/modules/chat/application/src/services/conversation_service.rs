@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 use chat_domain::{Conversation, ConversationId, ConversationPolicy, Feedback, MessageId, Title};
-use shared_application::{DbError, Tx};
+use shared_application::{DbError, Page, PageRequest, Tx};
+use shared_domain::{ConversationsOnProjectDelete, ProjectId};
 
 use crate::{
-    ConversationCursor, ConversationRepository, ConversationView, MessageFeedbackRepository,
-    MessageRepository, MessageView,
+    ConversationRepository, ConversationView, MessageFeedbackRepository, MessageRepository, MessageView,
 };
 
 #[derive(Clone)]
@@ -61,6 +61,14 @@ pub enum DeleteConversationError {
     Database(#[from] DbError),
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum RemoveProjectConversationsError {
+    #[error("forbidden")]
+    Forbidden,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
 impl<C, M, F> ConversationService<C, M, F>
 where
     C: ConversationRepository,
@@ -78,16 +86,16 @@ where
     pub async fn list(
         &self,
         tx: &mut Tx,
-        after: Option<ConversationCursor>,
-        limit: u32,
-    ) -> Result<Vec<ConversationView>, ListConversationsError> {
+        page: PageRequest,
+    ) -> Result<Page<ConversationView>, ListConversationsError> {
         let Some(user) = tx.actor().user_id() else {
             return Err(ListConversationsError::Forbidden);
         };
-        Ok(self
+        let rows = self
             .conversations
-            .list_by_participant(tx, user, after, limit)
-            .await?)
+            .list_by_participant(tx, user, page.after, page.count_rows_to_fetch())
+            .await?;
+        Ok(Page::from_rows(rows, page, ConversationView::to_cursor))
     }
 
     pub async fn get_detail(
@@ -153,6 +161,26 @@ where
         }
         self.conversations.delete(tx, id).await?;
         Ok(conversation)
+    }
+
+    pub async fn remove_by_project(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+        choice: ConversationsOnProjectDelete,
+    ) -> Result<Vec<ConversationId>, RemoveProjectConversationsError> {
+        if !ConversationPolicy::can_remove_by_project(tx.actor()) {
+            return Err(RemoveProjectConversationsError::Forbidden);
+        }
+        let deleted = match choice {
+            ConversationsOnProjectDelete::Delete => self.conversations.delete_by_project(tx, project).await?,
+            ConversationsOnProjectDelete::Archive => {
+                self.conversations.archive_by_project(tx, project).await?;
+                Vec::new()
+            }
+        };
+        self.conversations.unlink_project(tx, project).await?;
+        Ok(deleted)
     }
 
     async fn find_readable(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<Conversation>, DbError> {

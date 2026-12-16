@@ -2,12 +2,14 @@
 
 mod common;
 
-use chat_application::{DeleteConversationError, GetConversationError};
+use chat_application::{DeleteConversationError, GetConversationError, RemoveProjectConversationsError};
 use chat_domain::Title;
-use shared_application::Db;
+use shared_application::{Db, PageRequest};
+use shared_domain::{Actor, ConversationsOnProjectDelete, ProjectId};
 
 use common::{
-    FakeModel, build_conversation_service, build_first_message, build_turn_service, create_user, start,
+    FakeModel, build_conversation_service, build_first_message, build_turn_service, create_user,
+    link_conversation, start,
 };
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -27,13 +29,15 @@ async fn lists_own_conversations_newest_first_in_pages(pool: sqlx::PgPool) {
     start(&db, &turns, bob, build_first_message("bob's")).await;
 
     let mut tx = db.read(alice).await.unwrap();
-    let first_page = build_conversation_service().list(&mut tx, None, 2).await.unwrap();
-    let rest = build_conversation_service()
-        .list(&mut tx, first_page.last().map(|c| c.to_cursor()), 2)
+    let conversations = build_conversation_service();
+    let first_page = conversations.list(&mut tx, PageRequest::first(2)).await.unwrap();
+    let rest = conversations
+        .list(&mut tx, first_page.request_next(2).unwrap())
         .await
         .unwrap();
 
-    let ids: Vec<_> = first_page.iter().chain(&rest).map(|c| c.id).collect();
+    assert_eq!(rest.next, None);
+    let ids: Vec<_> = first_page.items.iter().chain(&rest.items).map(|c| c.id).collect();
     started.reverse();
     assert_eq!(ids, started);
 }
@@ -99,4 +103,57 @@ async fn strangers_see_nothing_and_only_the_creator_deletes(pool: sqlx::PgPool) 
         build_conversation_service().get_detail(&mut tx, id).await,
         Err(GetConversationError::NotFound)
     ));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_deleted_projects_conversations_are_deleted_or_archived_by_a_job(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let (purge, keep) = (ProjectId::new(), ProjectId::new());
+    let purged = start(&db, &turns, alice, build_first_message("purged"))
+        .await
+        .conversation_id;
+    let kept = start(&db, &turns, alice, build_first_message("kept"))
+        .await
+        .conversation_id;
+    let outside = start(&db, &turns, alice, build_first_message("outside"))
+        .await
+        .conversation_id;
+    link_conversation(&db, purge, purged).await;
+    link_conversation(&db, keep, kept).await;
+    let conversations = build_conversation_service();
+
+    let mut tx = db.write(alice).await.unwrap();
+    let by_user = conversations
+        .remove_by_project(&mut tx, purge, ConversationsOnProjectDelete::Delete)
+        .await;
+    assert!(matches!(by_user, Err(RemoveProjectConversationsError::Forbidden)));
+    drop(tx);
+
+    let mut tx = db.write(Actor::System).await.unwrap();
+    let deleted = conversations
+        .remove_by_project(&mut tx, purge, ConversationsOnProjectDelete::Delete)
+        .await
+        .unwrap();
+    let archived = conversations
+        .remove_by_project(&mut tx, keep, ConversationsOnProjectDelete::Archive)
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    assert_eq!(deleted, vec![purged]);
+    assert!(archived.is_empty());
+
+    let mut tx = db.read(Actor::System).await.unwrap();
+    let rows: Vec<(uuid::Uuid, bool)> =
+        sqlx::query_as("SELECT id, archived_at IS NOT NULL FROM conversations ORDER BY created_at")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    let links_left: i64 = sqlx::query_scalar("SELECT count(*) FROM project_conversations")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![(kept.0, true), (outside.0, false)]);
+    assert_eq!(links_left, 0);
 }

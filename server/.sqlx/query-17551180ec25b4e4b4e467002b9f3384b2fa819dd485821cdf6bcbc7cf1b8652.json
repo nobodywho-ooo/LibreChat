@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM project_conversations WHERE project_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": []
+  },
+  "hash": "17551180ec25b4e4b4e467002b9f3384b2fa819dd485821cdf6bcbc7cf1b8652"
+}

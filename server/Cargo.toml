@@ -22,6 +22,7 @@ shared-application.workspace = true
 shared-domain.workspace = true
 shared-infrastructure.workspace = true
 chat-infrastructure = { path = "modules/chat/infrastructure" }
+projects-infrastructure = { path = "modules/projects/infrastructure" }
 user-management-infrastructure = { path = "modules/user-management/infrastructure" }
 
 anyhow.workspace = true
@@ -55,6 +56,7 @@ shared-infrastructure = { path = "shared/infrastructure" }
 
 anyhow = "1"
 axum = "0.8"
+bollard = "0.22"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 dotenvy = "0.15"
@@ -70,6 +72,7 @@ tokio-util = "0.7"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "request-id", "util"] }
 tracing = "0.1"
+underway = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 

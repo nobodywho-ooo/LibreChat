@@ -1,18 +1,18 @@
-use chat_domain::{
-    ConversationId, ConversationsOnProjectDelete, Project, ProjectDescription, ProjectId,
-    ProjectInstructions, ProjectName, ProjectPolicy, ProjectRole,
+use projects_domain::{
+    Project, ProjectDescription, ProjectInstructions, ProjectName, ProjectPolicy, ProjectRole,
 };
-use shared_application::{DbError, Tx};
+use shared_application::{DbError, Page, PageRequest, Tx};
+use shared_domain::{ConversationsOnProjectDelete, ProjectId};
 
 use crate::{
-    ConversationRepository, InsertProjectOutcome, ProjectCursor, ProjectRepository, ProjectSummaryView,
-    ProjectView, UpdateProjectOutcome,
+    InsertProjectOutcome, ProjectJobs, ProjectRepository, ProjectSummaryView, ProjectView,
+    UpdateProjectOutcome,
 };
 
-#[derive(Clone)]
-pub struct ProjectService<P: ProjectRepository, C: ConversationRepository> {
+#[derive(Clone, Default)]
+pub struct ProjectService<P: ProjectRepository, J: ProjectJobs> {
     projects: P,
-    conversations: C,
+    jobs: J,
 }
 
 #[derive(Debug, Clone)]
@@ -86,12 +86,9 @@ pub enum DeleteProjectError {
     Database(#[from] DbError),
 }
 
-impl<P: ProjectRepository, C: ConversationRepository> ProjectService<P, C> {
-    pub fn new(projects: P, conversations: C) -> Self {
-        Self {
-            projects,
-            conversations,
-        }
+impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
+    pub fn new(projects: P, jobs: J) -> Self {
+        Self { projects, jobs }
     }
 
     pub async fn create(&self, tx: &mut Tx, input: CreateProject) -> Result<ProjectId, CreateProjectError> {
@@ -103,7 +100,10 @@ impl<P: ProjectRepository, C: ConversationRepository> ProjectService<P, C> {
         };
         let project = Project::create(user, input.name, input.description, input.instructions);
         match self.projects.insert(tx, &project).await? {
-            InsertProjectOutcome::Inserted => Ok(project.id()),
+            InsertProjectOutcome::Inserted => {
+                self.jobs.enqueue_sandbox_sync(tx, project.id()).await?;
+                Ok(project.id())
+            }
             InsertProjectOutcome::NameTaken => Err(CreateProjectError::NameTaken),
         }
     }
@@ -111,13 +111,16 @@ impl<P: ProjectRepository, C: ConversationRepository> ProjectService<P, C> {
     pub async fn list(
         &self,
         tx: &mut Tx,
-        after: Option<ProjectCursor>,
-        limit: u32,
-    ) -> Result<Vec<ProjectSummaryView>, ListProjectsError> {
+        page: PageRequest,
+    ) -> Result<Page<ProjectSummaryView>, ListProjectsError> {
         let Some(user) = tx.actor().user_id() else {
             return Err(ListProjectsError::Forbidden);
         };
-        Ok(self.projects.list_by_member(tx, user, after, limit).await?)
+        let rows = self
+            .projects
+            .list_by_member(tx, user, page.after, page.count_rows_to_fetch())
+            .await?;
+        Ok(Page::from_rows(rows, page, ProjectSummaryView::to_cursor))
     }
 
     pub async fn get_detail(&self, tx: &mut Tx, id: ProjectId) -> Result<ProjectDetail, GetProjectError> {
@@ -177,7 +180,7 @@ impl<P: ProjectRepository, C: ConversationRepository> ProjectService<P, C> {
         tx: &mut Tx,
         id: ProjectId,
         conversations: ConversationsOnProjectDelete,
-    ) -> Result<Vec<ConversationId>, DeleteProjectError> {
+    ) -> Result<(), DeleteProjectError> {
         let project = self
             .projects
             .find_for_update(tx, id)
@@ -189,14 +192,11 @@ impl<P: ProjectRepository, C: ConversationRepository> ProjectService<P, C> {
         if !ProjectPolicy::can_delete(tx.actor(), &project) {
             return Err(DeleteProjectError::Forbidden);
         }
-        let deleted = match conversations {
-            ConversationsOnProjectDelete::Delete => self.conversations.delete_by_project(tx, id).await?,
-            ConversationsOnProjectDelete::Archive => {
-                self.conversations.archive_by_project(tx, id).await?;
-                Vec::new()
-            }
-        };
         self.projects.delete(tx, id).await?;
-        Ok(deleted)
+        self.jobs
+            .enqueue_conversation_removal(tx, id, conversations)
+            .await?;
+        self.jobs.enqueue_sandbox_sync(tx, id).await?;
+        Ok(())
     }
 }

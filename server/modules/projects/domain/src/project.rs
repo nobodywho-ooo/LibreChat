@@ -1,22 +1,14 @@
 use std::collections::BTreeMap;
 
-use shared_domain::UserId;
+use shared_domain::{ProjectId, UserId};
 
-use crate::{ProjectDescription, ProjectId, ProjectInstructions, ProjectName};
+use crate::{ProjectDescription, ProjectInstructions, ProjectName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectRole {
     Admin,
     Member,
     Guest,
-}
-
-// What happens to a project's conversations when the project is deleted. Archiving
-// the project together with its conversations is not a deletion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConversationsOnProjectDelete {
-    Delete,
-    Archive,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]

@@ -32,6 +32,7 @@ async fn main() -> anyhow::Result<()> {
             kratos,
             user_management: user_management_infrastructure::Service::default(),
             chat: Chat::new(db.clone(), model, web_search),
+            projects: projects_infrastructure::Projects::default(),
         }
         .build_router(),
     )

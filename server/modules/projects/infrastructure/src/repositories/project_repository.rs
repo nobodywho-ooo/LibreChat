@@ -1,16 +1,15 @@
 use std::collections::BTreeMap;
 
-use chat_application::{
-    InsertProjectOutcome, ProjectCursor, ProjectMemberView, ProjectRepository, ProjectSummaryView,
-    ProjectView, UpdateProjectOutcome,
-};
-use chat_domain::{
-    Project, ProjectDescription, ProjectDetailsError, ProjectId, ProjectInstructions, ProjectName,
-    ProjectRole,
-};
 use chrono::{DateTime, Utc};
-use shared_application::{DbError, Tx};
-use shared_domain::UserId;
+use projects_application::{
+    InsertProjectOutcome, ProjectMemberView, ProjectRepository, ProjectSummaryView, ProjectView,
+    UpdateProjectOutcome,
+};
+use projects_domain::{
+    Project, ProjectDescription, ProjectDetailsError, ProjectInstructions, ProjectName, ProjectRole,
+};
+use shared_application::{DbError, PageCursor, Tx};
+use shared_domain::{ProjectId, UserId};
 use uuid::Uuid;
 
 const NAME_UNIQUE_INDEX: &str = "projects_name_unique";
@@ -251,7 +250,7 @@ impl ProjectRepository for PgProjectRepository {
         &self,
         tx: &mut Tx,
         member: UserId,
-        after: Option<ProjectCursor>,
+        after: Option<PageCursor>,
         limit: u32,
     ) -> Result<Vec<ProjectSummaryView>, DbError> {
         let rows = sqlx::query_as!(
@@ -277,8 +276,8 @@ impl ProjectRepository for PgProjectRepository {
                ORDER BY last_activity_at DESC, id DESC
                LIMIT $4"#,
             member.0,
-            after.map(|c| c.last_activity_at),
-            after.map(|c| c.id.0),
+            after.map(|c| c.at),
+            after.map(|c| c.id),
             i64::from(limit),
         )
         .fetch_all(tx.conn())

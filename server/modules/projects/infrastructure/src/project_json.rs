@@ -1,7 +1,9 @@
-use chat_application::{ProjectDetail, ProjectMemberView, ProjectSummaryView};
-use chat_domain::ProjectRole;
 use chrono::{DateTime, Utc};
+use projects_application::{ProjectDetail, ProjectMemberView, ProjectSummaryView};
+use projects_domain::ProjectRole;
 use serde::Serialize;
+use shared_application::Page;
+use shared_infrastructure::PageToken;
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,10 +61,10 @@ pub(crate) struct ProjectPageJson {
 }
 
 impl ProjectPageJson {
-    pub(crate) fn new(projects: Vec<ProjectSummaryView>, next_cursor: Option<String>) -> Self {
+    pub(crate) fn new(page: Page<ProjectSummaryView>) -> Self {
         Self {
-            projects: projects.into_iter().map(ProjectSummaryJson::from).collect(),
-            next_cursor,
+            projects: page.items.into_iter().map(ProjectSummaryJson::from).collect(),
+            next_cursor: page.next.map(PageToken::encode),
         }
     }
 }

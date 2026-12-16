@@ -24,6 +24,7 @@ sqlx.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+underway.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

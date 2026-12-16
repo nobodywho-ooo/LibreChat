@@ -2,17 +2,18 @@
 
 mod common;
 
-use chat_application::{
+use projects_application::{
     CreateProjectError, DeleteProjectError, GetProjectError, ProjectMemberView, UpdateProject,
     UpdateProjectError,
 };
-use chat_domain::{ConversationsOnProjectDelete, ProjectInstructions, ProjectName, ProjectRole};
-use shared_application::Db;
-use shared_domain::Actor;
+use projects_domain::{ProjectInstructions, ProjectName, ProjectRole};
+use serde_json::json;
+use shared_application::{Db, PageRequest};
+use shared_domain::{Actor, ConversationsOnProjectDelete};
 
 use common::{
-    FakeModel, add_project_member, build_first_message, build_project_service, build_turn_service,
-    create_named_user, create_project, create_user, describe_project, link_conversation, start,
+    add_project_member, build_project_service, create_conversation_in, create_named_user, create_project,
+    create_user, describe_project, list_queued_jobs,
 };
 
 fn rename_to(version: i64, name: &str) -> UpdateProject {
@@ -68,42 +69,43 @@ async fn members_list_their_projects_with_live_conversation_counts(pool: sqlx::P
     create_project(&db, bob, "Bob's").await;
     add_project_member(&db, hiring, bob, "guest").await;
 
-    let turns = build_turn_service(FakeModel::replying(Vec::new()));
-    for text in ["one", "two"] {
-        let turn = start(&db, &turns, alice, build_first_message(text)).await;
-        link_conversation(&db, launch, turn.conversation_id).await;
+    for _ in 0..2 {
+        create_conversation_in(&db, launch, alice).await;
     }
 
     let mut tx = db.read(alice).await.unwrap();
-    let projects = build_project_service().list(&mut tx, None, 10).await.unwrap();
+    let projects = build_project_service()
+        .list(&mut tx, PageRequest::first(1))
+        .await
+        .unwrap();
     let listed: Vec<_> = projects
+        .items
         .iter()
         .map(|p| (p.name.as_str(), p.conversation_count, p.role))
         .collect();
-    assert_eq!(
-        listed,
-        vec![
-            ("Launch", 2, ProjectRole::Admin),
-            ("Hiring", 0, ProjectRole::Admin)
-        ]
-    );
+    assert_eq!(listed, vec![("Launch", 2, ProjectRole::Admin)]);
 
     let next = build_project_service()
-        .list(&mut tx, Some(projects[0].to_cursor()), 10)
+        .list(&mut tx, projects.request_next(10).unwrap())
         .await
         .unwrap();
-    assert_eq!(next.iter().map(|p| p.id).collect::<Vec<_>>(), vec![hiring]);
+    assert_eq!(next.items.iter().map(|p| p.id).collect::<Vec<_>>(), vec![hiring]);
+    assert_eq!(next.next, None);
 
     let detail = build_project_service().get_detail(&mut tx, launch).await.unwrap();
     assert_eq!(detail.project.conversation_count, 2);
-    assert_eq!(detail.project.last_activity_at, projects[0].last_activity_at);
+    assert_eq!(
+        detail.project.last_activity_at,
+        projects.items[0].last_activity_at
+    );
     drop(tx);
 
     let mut tx = db.read(bob).await.unwrap();
     let names: Vec<_> = build_project_service()
-        .list(&mut tx, None, 10)
+        .list(&mut tx, PageRequest::first(10))
         .await
         .unwrap()
+        .items
         .into_iter()
         .map(|p| (p.name, p.role))
         .collect();
@@ -180,25 +182,13 @@ async fn members_edit_at_the_loaded_version_and_guests_cannot(pool: sqlx::PgPool
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn only_admins_delete_and_choose_what_happens_to_conversations(pool: sqlx::PgPool) {
+async fn only_admins_delete_and_chat_is_asked_to_remove_the_conversations(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let bob = create_user(&db).await;
     let purge = create_project(&db, alice, "Purge").await;
     let keep = create_project(&db, alice, "Keep").await;
     add_project_member(&db, purge, bob, "member").await;
-    let turns = build_turn_service(FakeModel::replying(Vec::new()));
-    let purged = start(&db, &turns, alice, build_first_message("purged"))
-        .await
-        .conversation_id;
-    let kept = start(&db, &turns, alice, build_first_message("kept"))
-        .await
-        .conversation_id;
-    let outside = start(&db, &turns, alice, build_first_message("outside"))
-        .await
-        .conversation_id;
-    link_conversation(&db, purge, purged).await;
-    link_conversation(&db, keep, kept).await;
     let projects = build_project_service();
 
     let mut tx = db.write(bob).await.unwrap();
@@ -209,28 +199,49 @@ async fn only_admins_delete_and_choose_what_happens_to_conversations(pool: sqlx:
     drop(tx);
 
     let mut tx = db.write(alice).await.unwrap();
-    let deleted = projects
+    projects
         .delete(&mut tx, purge, ConversationsOnProjectDelete::Delete)
         .await
         .unwrap();
-    let archived = projects
+    projects
         .delete(&mut tx, keep, ConversationsOnProjectDelete::Archive)
         .await
         .unwrap();
     tx.commit(()).await.unwrap().into_inner();
-    assert_eq!(deleted, vec![purged]);
-    assert!(archived.is_empty());
 
     let mut tx = db.read(Actor::System).await.unwrap();
-    let rows: Vec<(uuid::Uuid, bool)> =
-        sqlx::query_as("SELECT id, archived_at IS NOT NULL FROM conversations ORDER BY created_at")
-            .fetch_all(tx.conn())
-            .await
-            .unwrap();
     let projects_left: i64 = sqlx::query_scalar("SELECT count(*) FROM projects")
         .fetch_one(tx.conn())
         .await
         .unwrap();
-    assert_eq!(rows, vec![(kept.0, true), (outside.0, false)]);
+    drop(tx);
     assert_eq!(projects_left, 0);
+    let alice_id = alice.user_id().unwrap().0;
+    assert_eq!(
+        list_queued_jobs(&db, "chat_remove_project_conversations").await,
+        vec![
+            json!({ "project_id": purge.0, "action": "delete", "on_behalf_of": alice_id }),
+            json!({ "project_id": keep.0, "action": "archive", "on_behalf_of": alice_id }),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn creating_and_deleting_a_project_each_queue_a_sandbox_sync(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let id = create_project(&db, alice, "Sandboxed").await;
+
+    let mut tx = db.write(alice).await.unwrap();
+    build_project_service()
+        .delete(&mut tx, id, ConversationsOnProjectDelete::Delete)
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+
+    let job = json!({ "project_id": id.0, "on_behalf_of": alice.user_id().unwrap().0 });
+    assert_eq!(
+        list_queued_jobs(&db, "projects_sync_sandbox").await,
+        vec![job.clone(), job]
+    );
 }

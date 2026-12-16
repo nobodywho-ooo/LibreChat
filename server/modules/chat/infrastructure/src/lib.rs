@@ -1,26 +1,24 @@
 //! Postgres repositories, the clients for external systems, running turns (the in-memory
 //! registry of generations and the per-user event stream), the JSON the LibreChat client
-//! speaks, and the HTTP endpoints.
+//! speaks, the HTTP endpoints and the job that removes a deleted project's conversations.
 
 mod chat;
 mod endpoints;
 mod external;
 mod generation;
 mod generations;
+mod jobs;
 mod lock;
-mod project_endpoints;
-mod project_json;
 mod repositories;
 mod serializers;
 mod user_events;
 
-pub use chat::{Chat, ChatTurnPorts, Conversations, Feedbacks, Projects, Runner, Turns};
+pub use chat::{Chat, ChatTurnPorts, Conversations, Feedbacks, Runner, Turns};
 pub use endpoints::ChatEndpoints;
 pub use external::{VllmClient, WebSearchClient};
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};
-pub use repositories::{
-    PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, PgProjectRepository,
-};
+pub use jobs::RemoveProjectConversationsTask;
+pub use repositories::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 pub use serializers::{Frame, FrameEvent};
 pub use user_events::{UserEvent, UserEvents};

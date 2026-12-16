@@ -18,6 +18,7 @@ fn build_app(pool: sqlx::PgPool) -> axum::Router {
         kratos,
         user_management: user_management_infrastructure::Service::default(),
         chat: Chat::new(db, model, None),
+        projects: projects_infrastructure::Projects::default(),
     }
     .build_router()
 }

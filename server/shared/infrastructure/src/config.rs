@@ -20,6 +20,7 @@ pub struct Config {
     pub vllm_api_key: Option<String>,
     pub vllm_model: String,
     pub web_search: Option<WebSearchConfig>,
+    pub sandbox: Option<SandboxConfig>,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +34,41 @@ pub struct WebSearchConfig {
     pub max_content_length: usize,
     pub chunk_size: usize,
     pub chunk_overlap: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct SandboxConfig {
+    pub socket: String,
+    pub image: String,
+    pub memory_bytes: i64,
+    pub nano_cpus: i64,
+    pub pids_limit: i64,
+}
+
+impl SandboxConfig {
+    const DEFAULT_IMAGE: &str = "docker.io/nixos/nix:2.31.2";
+
+    fn from_env() -> Result<Option<Self>, ConfigError> {
+        let Some(socket) = Config::read_nonempty("SANDBOX_SOCKET") else {
+            return Ok(None);
+        };
+        let memory_mib: i64 = Config::read_parsed("SANDBOX_MEMORY_MIB", "4096")?;
+        let cpus: f64 = Config::read_parsed("SANDBOX_CPUS", "2")?;
+        let pids_limit: i64 = Config::read_parsed("SANDBOX_PIDS_LIMIT", "1024")?;
+        if memory_mib <= 0 || cpus <= 0.0 || pids_limit <= 0 {
+            return Err(ConfigError::Invalid {
+                name: "SANDBOX_MEMORY_MIB",
+                reason: "SANDBOX_MEMORY_MIB, SANDBOX_CPUS and SANDBOX_PIDS_LIMIT must be positive".into(),
+            });
+        }
+        Ok(Some(Self {
+            socket,
+            image: Config::read_optional("SANDBOX_IMAGE", Self::DEFAULT_IMAGE),
+            memory_bytes: memory_mib * 1024 * 1024,
+            nano_cpus: (cpus * 1e9) as i64,
+            pids_limit,
+        }))
+    }
 }
 
 impl WebSearchConfig {
@@ -76,6 +112,7 @@ impl Config {
             vllm_api_key: Self::read_nonempty("VLLM_API_KEY"),
             vllm_model: Self::read_optional("VLLM_MODEL", "default"),
             web_search: WebSearchConfig::from_env()?,
+            sandbox: SandboxConfig::from_env()?,
         })
     }
 

@@ -1,39 +1,28 @@
 use std::convert::Infallible;
 
-use axum::extract::{FromRef, Path, Query, State};
+use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chat_application::{
-    ConversationCursor, DeleteConversationError, GetConversationError, ListConversationsError,
-    RenameConversationError, SetFeedbackError, StartTurn, StartTurnError,
+    DeleteConversationError, GetConversationError, ListConversationsError, RenameConversationError,
+    SetFeedbackError, StartTurn, StartTurnError,
 };
 use chat_domain::{ConversationId, MessageId, MessageText, Title};
-use chrono::DateTime;
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shared_application::{Committed, Db};
 use shared_domain::UserId;
-use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
+use shared_infrastructure::{ApiError, Authenticator, CurrentActor, PageQuery, PageToken};
 use uuid::Uuid;
 
-use crate::project_endpoints::ProjectEndpoints;
 use crate::serializers::{ConversationSerializer, FeedbackSerializer, MessageSerializer, ToolSerializer};
 use crate::{Chat, UserEvent};
 
-const DEFAULT_PAGE_SIZE: u32 = 25;
-const MAX_PAGE_SIZE: u32 = 100;
-
 pub struct ChatEndpoints;
-
-#[derive(Deserialize)]
-struct ListQuery {
-    cursor: Option<String>,
-    limit: Option<u32>,
-}
 
 #[derive(Deserialize)]
 struct RenameBody {
@@ -67,7 +56,6 @@ impl ChatEndpoints {
         Chat: FromRef<S>,
     {
         Router::new()
-            .merge(ProjectEndpoints::build_router())
             .route("/conversations", get(Self::list_conversations))
             .route(
                 "/conversations/{id}",
@@ -91,28 +79,23 @@ impl ChatEndpoints {
         State(db): State<Db>,
         State(chat): State<Chat>,
         CurrentActor { actor, .. }: CurrentActor,
-        Query(query): Query<ListQuery>,
+        PageQuery(page): PageQuery,
     ) -> Result<Committed<Json<Value>>, ApiError> {
-        let after = query.cursor.as_deref().map(Self::parse_cursor).transpose()?;
-        let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, MAX_PAGE_SIZE);
         let mut tx = db.read(actor).await?;
-        let mut page = chat
+        let page = chat
             .conversations
-            .list(&mut tx, after, limit + 1)
+            .list(&mut tx, page)
             .await
             .map_err(|err| match err {
                 ListConversationsError::Forbidden => ApiError::Forbidden,
                 ListConversationsError::Database(err) => err.into(),
             })?;
-        let has_more = page.len() > limit as usize;
-        page.truncate(limit as usize);
-        let next_cursor = has_more
-            .then(|| page.last().map(|c| Self::format_cursor(c.to_cursor())))
-            .flatten();
         let conversations: Vec<Value> = page
+            .items
             .iter()
             .map(|c| ConversationSerializer::serialize(c, chat.generations.is_running(c.id)))
             .collect();
+        let next_cursor = page.next.map(PageToken::encode);
         Ok(tx
             .commit(Json(
                 json!({ "conversations": conversations, "nextCursor": next_cursor }),
@@ -353,21 +336,5 @@ impl ChatEndpoints {
                 .data(serde_json::to_string(&event).unwrap_or_default()))
         });
         Ok(Sse::new(events.boxed()).keep_alive(KeepAlive::default()))
-    }
-
-    fn format_cursor(cursor: ConversationCursor) -> String {
-        format!("{}_{}", cursor.last_message_at.timestamp_micros(), cursor.id)
-    }
-
-    fn parse_cursor(raw: &str) -> Result<ConversationCursor, ApiError> {
-        let invalid = || ApiError::BadRequest {
-            code: "invalid_cursor",
-        };
-        let (micros, id) = raw.split_once('_').ok_or_else(invalid)?;
-        let micros: i64 = micros.parse().map_err(|_| invalid())?;
-        Ok(ConversationCursor {
-            last_message_at: DateTime::from_timestamp_micros(micros).ok_or_else(invalid)?,
-            id: ConversationId(id.parse().map_err(|_| invalid())?),
-        })
     }
 }

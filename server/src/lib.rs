@@ -22,6 +22,7 @@ pub struct AppState {
     pub kratos: KratosClient,
     pub user_management: user_management_infrastructure::Service,
     pub chat: chat_infrastructure::Chat,
+    pub projects: projects_infrastructure::Projects,
 }
 
 impl FromRef<AppState> for Db {
@@ -48,6 +49,12 @@ impl FromRef<AppState> for chat_infrastructure::Chat {
     }
 }
 
+impl FromRef<AppState> for projects_infrastructure::Projects {
+    fn from_ref(state: &AppState) -> Self {
+        state.projects.clone()
+    }
+}
+
 impl Authenticator for AppState {
     fn kratos(&self) -> &KratosClient {
         &self.kratos
@@ -70,6 +77,7 @@ impl AppState {
         let api = Router::new()
             .merge(user_management_infrastructure::UserEndpoints::build_router())
             .merge(chat_infrastructure::ChatEndpoints::build_router())
+            .merge(projects_infrastructure::ProjectEndpoints::build_router())
             .nest("/identity", KratosProxy::build_router())
             .fallback(Self::respond_not_implemented);
 

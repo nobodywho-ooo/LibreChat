@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-use chat_application::{ConversationCursor, ConversationRepository, ConversationView};
-use chat_domain::{Conversation, ConversationId, ProjectId, Title};
+use chat_application::{ConversationRepository, ConversationView};
+use chat_domain::{Conversation, ConversationId, Title};
 use chrono::{DateTime, Utc};
-use shared_application::{DbError, Tx};
-use shared_domain::UserId;
+use shared_application::{DbError, PageCursor, Tx};
+use shared_domain::{ProjectId, UserId};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Default)]
@@ -157,6 +157,16 @@ impl ConversationRepository for PgConversationRepository {
         Ok(())
     }
 
+    async fn unlink_project(&self, tx: &mut Tx, project_id: ProjectId) -> Result<(), DbError> {
+        sqlx::query!(
+            "DELETE FROM project_conversations WHERE project_id = $1",
+            project_id.0
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
     async fn find_view(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<ConversationView>, DbError> {
         let row = sqlx::query_as!(
             ViewRow,
@@ -173,7 +183,7 @@ impl ConversationRepository for PgConversationRepository {
         &self,
         tx: &mut Tx,
         participant: UserId,
-        after: Option<ConversationCursor>,
+        after: Option<PageCursor>,
         limit: u32,
     ) -> Result<Vec<ConversationView>, DbError> {
         let rows = sqlx::query_as!(
@@ -185,8 +195,8 @@ impl ConversationRepository for PgConversationRepository {
              ORDER BY c.last_message_at DESC, c.id DESC
              LIMIT $4",
             participant.0,
-            after.map(|c| c.last_message_at),
-            after.map(|c| c.id.0),
+            after.map(|c| c.at),
+            after.map(|c| c.id),
             i64::from(limit),
         )
         .fetch_all(tx.conn())

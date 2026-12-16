@@ -21,14 +21,17 @@ jobs + cron) · uuid v7 · chrono · tracing · Ory Kratos (auth only; no Hydra/
         domain/          types several modules need (ids, Actor, Role); no business logic
         application/     Db, Tx, Committed, DbError; axum only behind the `http` feature, which
                          shared/infrastructure enables so handlers can return `Committed<T>`
-        infrastructure/  ApiError, Config, telemetry, job runner glue, Kratos client/proxy,
-                         CurrentActor
+        infrastructure/  ApiError, Config, telemetry, the job queue (`JobQueue`) and the payloads of
+                         jobs one module enqueues for another, Kratos client/proxy, CurrentActor
       migrations/        plain SQL for all modules: <timestamp>_<module>_<change>.sql
 
 Every layer depends only on lower layers of its own module and on the same or lower layer of
 `shared`, enforced by Cargo: domain → shared/domain. application → its domain, shared/domain,
 shared/application. infrastructure → its application and domain, all of shared. The root crate →
 module infrastructure crates and shared. No module depends on another module's crates.
+
+Modules are boundaries in the code, not services. They share one database, and no module owns a
+table: a migration's `<module>` names the module that introduced the change.
 
 The root `Cargo.toml` is the composition root's package and the workspace. It never names module
 crates in the workspace: `members` globs `shared/*` and `modules/*/*`, module crates depend on
@@ -114,8 +117,13 @@ siblings by relative path (`../domain`), and the root package has one dependency
 
 - Jobs are enqueued in the same transaction as the write (outbox). External calls happen only in
   job handlers, never with a transaction open.
-- Cross-module writes only via jobs. Cross-module reads only via the owning module's exported query
-  functions.
+- Repositories read any table, joins across modules' tables included.
+- Changing another module's aggregates goes through that module's use case, via a job. The
+  payload lives in `shared/infrastructure/src/jobs.rs`; the receiving module owns the handler.
+- Jobs run on underway. Its schema is in our migrations (`platform_jobs`), never
+  `underway::run_migrations`; each queue is registered by a migration, `JobQueue::enqueue` inserts
+  the job in the caller's transaction, and the `worker` binary runs one `JobQueue::run_worker` per
+  queue.
 - Job payloads carry IDs + `on_behalf_of`; handlers are idempotent.
 
 ## Auth

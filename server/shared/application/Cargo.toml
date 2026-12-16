@@ -12,8 +12,10 @@ http = ["dep:axum"]
 shared-domain.workspace = true
 
 axum = { workspace = true, optional = true }
+chrono.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true

@@ -6,21 +6,17 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use chat_application::{
-    ConversationService, CreateProject, Delta, FeedbackService, LanguageModel, LanguageModelError,
-    ModelEvent, ModelEventStream, ProjectService, PromptMessage, StartTurn, StartedTurn, ToolDefinition,
-    ToolService, TurnPorts, TurnService, WebSearch, WebSearchError,
+    Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage,
+    StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts, TurnService, WebSearch, WebSearchError,
 };
-use chat_domain::{
-    ConversationId, MessageId, MessageText, ProjectDescription, ProjectId, ProjectInstructions, ProjectName,
-    WebSource,
-};
+use chat_domain::{ConversationId, MessageId, MessageText, WebSource};
 use chat_infrastructure::{
-    PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository, PgProjectRepository,
+    Chat, Conversations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository,
 };
 use futures::StreamExt;
 use futures::stream;
 use shared_application::Db;
-use shared_domain::{Actor, Role, UserId};
+use shared_domain::{Actor, ProjectId, Role, UserId};
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -35,17 +31,11 @@ impl TurnPorts for TestTurnPorts {
 
 pub type Turns = TurnService<TestTurnPorts>;
 
-pub type Conversations =
-    ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Feedbacks =
     FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 
 pub fn build_conversation_service() -> Conversations {
-    ConversationService::new(
-        PgConversationRepository,
-        PgMessageRepository,
-        PgMessageFeedbackRepository,
-    )
+    Chat::build_conversation_service()
 }
 
 pub fn build_feedback_service() -> Feedbacks {
@@ -54,42 +44,6 @@ pub fn build_feedback_service() -> Feedbacks {
         PgMessageRepository,
         PgMessageFeedbackRepository,
     )
-}
-
-pub type Projects = ProjectService<PgProjectRepository, PgConversationRepository>;
-
-pub fn build_project_service() -> Projects {
-    ProjectService::new(PgProjectRepository, PgConversationRepository)
-}
-
-pub fn describe_project(name: &str) -> CreateProject {
-    CreateProject {
-        name: ProjectName::parse(name).unwrap(),
-        description: ProjectDescription::default(),
-        instructions: ProjectInstructions::default(),
-    }
-}
-
-pub async fn create_project(db: &Db, actor: Actor, name: &str) -> ProjectId {
-    let mut tx = db.write(actor).await.unwrap();
-    let id = build_project_service()
-        .create(&mut tx, describe_project(name))
-        .await
-        .unwrap();
-    tx.commit(id).await.unwrap().into_inner()
-}
-
-// Stand-ins for member management and conversation assignment until they have use cases.
-pub async fn add_project_member(db: &Db, project: ProjectId, member: Actor, role: &str) {
-    let mut tx = db.write(Actor::System).await.unwrap();
-    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3::project_role)")
-        .bind(project.0)
-        .bind(member.user_id().unwrap().0)
-        .bind(role)
-        .execute(tx.conn())
-        .await
-        .unwrap();
-    tx.commit(()).await.unwrap().into_inner();
 }
 
 pub async fn link_conversation(db: &Db, project: ProjectId, conversation: ConversationId) {

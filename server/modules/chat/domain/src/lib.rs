@@ -13,12 +13,13 @@ mod title;
 mod tool;
 mod web_search;
 
-pub use conversation::{Conversation, ProjectAccess};
+pub use conversation::{Conversation, JoinOutcome, ProjectAccess};
 pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
-pub use ids::{ConversationId, MessageId};
+pub use ids::MessageId;
 pub use message::{Author, ContentPart, Message, MessageStatus};
 pub use policy::ConversationPolicy;
 pub use reply::{PartIndex, Reply};
+pub use shared_domain::ConversationId;
 pub use text::{MessageText, MessageTextError};
 pub use thread::{Thread, UnknownParent};
 pub use title::{Title, TitleError};

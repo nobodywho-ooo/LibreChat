@@ -21,6 +21,7 @@ path = "src/bin/migrate.rs"
 shared-application.workspace = true
 shared-domain.workspace = true
 shared-infrastructure.workspace = true
+audit-infrastructure = { path = "modules/audit/infrastructure" }
 chat-infrastructure = { path = "modules/chat/infrastructure" }
 projects-infrastructure = { path = "modules/projects/infrastructure" }
 user-management-infrastructure = { path = "modules/user-management/infrastructure" }

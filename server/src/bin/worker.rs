@@ -2,6 +2,7 @@
 //! project's sandbox container, so the API never waits on the container engine.
 
 use anyhow::Context;
+use audit_infrastructure::{Audit, RecordAuditEntryTask};
 use chat_infrastructure::{Chat, RemoveProjectConversationsTask};
 use projects_infrastructure::{EngineSandboxRuntime, SyncProjectSandboxTask};
 use server::Shutdown;
@@ -17,6 +18,7 @@ async fn main() -> anyhow::Result<()> {
         .context("connecting to Postgres")?;
 
     let mut workers = JobWorkers::new(&db);
+    workers.spawn(RecordAuditEntryTask::new(db.clone(), Audit::default()));
     workers.spawn(RemoveProjectConversationsTask::new(
         db.clone(),
         Chat::build_conversation_service(),

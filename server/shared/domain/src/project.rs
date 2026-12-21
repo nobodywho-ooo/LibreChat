@@ -23,6 +23,13 @@ impl fmt::Display for ProjectId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectRole {
+    Admin,
+    Member,
+    Guest,
+}
+
 // What happens to a project's conversations when the project is deleted. Archiving
 // the project together with its conversations is not a deletion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

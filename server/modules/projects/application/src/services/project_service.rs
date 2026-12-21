@@ -3,11 +3,11 @@ use projects_domain::{
     ProjectRole,
 };
 use shared_application::{DbError, Page, PageRequest, Tx};
-use shared_domain::{ConversationsOnProjectDelete, ProjectId, UserId};
+use shared_domain::{AuditEvent, ConversationsOnProjectDelete, ProjectId, UserId};
 
 use crate::{
-    InsertMemberOutcome, InsertProjectOutcome, ProjectJobs, ProjectRepository, ProjectSummaryView,
-    ProjectView, UpdateProjectOutcome,
+    InsertMemberOutcome, InsertProjectOutcome, MemberCandidateView, ProjectJobs, ProjectRepository,
+    ProjectSummaryView, ProjectView, UpdateProjectOutcome,
 };
 
 #[derive(Clone, Default)]
@@ -102,6 +102,16 @@ pub enum AddMemberError {
 }
 
 #[derive(Debug, thiserror::Error)]
+pub enum ListMemberCandidatesError {
+    #[error("not found")]
+    NotFound,
+    #[error("forbidden")]
+    Forbidden,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum ChangeMemberRoleError {
     #[error("not found")]
     NotFound,
@@ -145,6 +155,11 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
         match self.projects.insert(tx, &project).await? {
             InsertProjectOutcome::Inserted => {
                 self.jobs.enqueue_sandbox_sync(tx, project.id()).await?;
+                let event = AuditEvent::ProjectCreated {
+                    project: project.id(),
+                    name: project.name().as_str().to_owned(),
+                };
+                self.jobs.enqueue_audit_entry(tx, event).await?;
                 Ok(project.id())
             }
             InsertProjectOutcome::NameTaken => Err(CreateProjectError::NameTaken),
@@ -208,11 +223,16 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
         let instructions = input
             .instructions
             .unwrap_or_else(|| project.instructions().clone());
-        project
+        let changes = project
             .update_details(input.version, name, description, instructions)
             .map_err(|_| UpdateProjectError::Stale)?;
         match self.projects.update_details(tx, &project).await? {
-            UpdateProjectOutcome::Updated { .. } => Ok(()),
+            UpdateProjectOutcome::Updated { .. } if changes.is_empty() => Ok(()),
+            UpdateProjectOutcome::Updated { .. } => {
+                let event = AuditEvent::ProjectUpdated { project: id, changes };
+                self.jobs.enqueue_audit_entry(tx, event).await?;
+                Ok(())
+            }
             UpdateProjectOutcome::Stale => Err(UpdateProjectError::Stale),
             UpdateProjectOutcome::NameTaken => Err(UpdateProjectError::NameTaken),
         }
@@ -240,7 +260,32 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
             .enqueue_conversation_removal(tx, id, conversations)
             .await?;
         self.jobs.enqueue_sandbox_sync(tx, id).await?;
+        let event = AuditEvent::ProjectDeleted {
+            project: id,
+            name: project.name().as_str().to_owned(),
+            conversations,
+        };
+        self.jobs.enqueue_audit_entry(tx, event).await?;
         Ok(())
+    }
+
+    pub async fn list_member_candidates(
+        &self,
+        tx: &mut Tx,
+        id: ProjectId,
+    ) -> Result<Vec<MemberCandidateView>, ListMemberCandidatesError> {
+        let project = self
+            .projects
+            .find(tx, id)
+            .await?
+            .ok_or(ListMemberCandidatesError::NotFound)?;
+        if !ProjectPolicy::can_read(tx.actor(), &project) {
+            return Err(ListMemberCandidatesError::NotFound);
+        }
+        if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
+            return Err(ListMemberCandidatesError::Forbidden);
+        }
+        Ok(self.projects.list_member_candidates(tx, id).await?)
     }
 
     pub async fn add_member(
@@ -250,7 +295,12 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
         user: UserId,
         role: ProjectRole,
     ) -> Result<(), AddMemberError> {
-        let mut project = self
+        let project = self.find_for_member_change(tx, id).await?;
+        self.insert_member(tx, project, user, role).await
+    }
+
+    async fn find_for_member_change(&self, tx: &mut Tx, id: ProjectId) -> Result<Project, AddMemberError> {
+        let project = self
             .projects
             .find_for_update(tx, id)
             .await?
@@ -261,11 +311,30 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
         if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
             return Err(AddMemberError::Forbidden);
         }
+        Ok(project)
+    }
+
+    async fn insert_member(
+        &self,
+        tx: &mut Tx,
+        mut project: Project,
+        user: UserId,
+        role: ProjectRole,
+    ) -> Result<(), AddMemberError> {
+        let id = project.id();
         project
             .add_member(user, role)
             .map_err(|_| AddMemberError::AlreadyMember)?;
         match self.projects.insert_member(tx, id, user, role).await? {
-            InsertMemberOutcome::Inserted => Ok(()),
+            InsertMemberOutcome::Inserted => {
+                let event = AuditEvent::ProjectMemberAdded {
+                    project: id,
+                    member: user,
+                    role,
+                };
+                self.jobs.enqueue_audit_entry(tx, event).await?;
+                Ok(())
+            }
             InsertMemberOutcome::UserNotFound => Err(AddMemberError::UserNotFound),
         }
     }
@@ -288,11 +357,21 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
         if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
             return Err(ChangeMemberRoleError::Forbidden);
         }
-        project.change_member_role(user, role).map_err(|err| match err {
+        let previous = project.change_member_role(user, role).map_err(|err| match err {
             MemberChangeError::NotMember => ChangeMemberRoleError::NotMember,
             MemberChangeError::LastAdmin => ChangeMemberRoleError::LastAdmin,
         })?;
+        if previous == role {
+            return Ok(());
+        }
         self.projects.update_member_role(tx, id, user, role).await?;
+        let event = AuditEvent::ProjectMemberRoleChanged {
+            project: id,
+            member: user,
+            old_role: previous,
+            new_role: role,
+        };
+        self.jobs.enqueue_audit_entry(tx, event).await?;
         Ok(())
     }
 
@@ -313,11 +392,17 @@ impl<P: ProjectRepository, J: ProjectJobs> ProjectService<P, J> {
         if !ProjectPolicy::can_manage_members(tx.actor(), &project) {
             return Err(RemoveMemberError::Forbidden);
         }
-        project.remove_member(user).map_err(|err| match err {
+        let previous = project.remove_member(user).map_err(|err| match err {
             MemberChangeError::NotMember => RemoveMemberError::NotMember,
             MemberChangeError::LastAdmin => RemoveMemberError::LastAdmin,
         })?;
         self.projects.delete_member(tx, id, user).await?;
+        let event = AuditEvent::ProjectMemberRemoved {
+            project: id,
+            member: user,
+            role: previous,
+        };
+        self.jobs.enqueue_audit_entry(tx, event).await?;
         Ok(())
     }
 }

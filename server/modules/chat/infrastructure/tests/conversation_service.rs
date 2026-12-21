@@ -4,7 +4,7 @@ mod common;
 
 use chat_application::{
     DeleteConversationError, GetConversationError, MoveConversationError, ProjectFilter,
-    RemoveProjectConversationsError,
+    RemoveProjectConversationsError, StartTurn,
 };
 use chat_domain::{ConversationId, Title};
 use shared_application::{Db, PageRequest};
@@ -12,8 +12,9 @@ use shared_domain::{Actor, ConversationsOnProjectDelete, ProjectId};
 
 use common::{
     FakeModel, build_conversation_service, build_first_message, build_turn_service, create_project_with,
-    create_user, link_conversation, start,
+    create_user, link_conversation, list_audit_events, start,
 };
+use serde_json::json;
 
 #[sqlx::test(migrations = "../../../migrations")]
 async fn lists_own_conversations_newest_first_in_pages(pool: sqlx::PgPool) {
@@ -194,7 +195,7 @@ async fn participants_move_a_conversation_into_projects_they_may_edit(pool: sqlx
 
     let mut tx = db.write(gina).await.unwrap();
     let not_a_participant = conversations.move_to_project(&mut tx, conversation, None).await;
-    assert!(matches!(not_a_participant, Err(MoveConversationError::NotFound)));
+    assert!(matches!(not_a_participant, Err(MoveConversationError::Forbidden)));
     drop(tx);
 
     let mut tx = db.write(alice).await.unwrap();
@@ -204,6 +205,57 @@ async fn participants_move_a_conversation_into_projects_they_may_edit(pool: sqlx
         .unwrap();
     tx.commit(()).await.unwrap().into_inner();
     assert_eq!((out.previous_project, out.project), (Some(launch), None));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn project_members_read_and_join_each_others_conversations(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let marek = create_user(&db).await;
+    let john = create_user(&db).await;
+    let stranger = create_user(&db).await;
+    let science = create_project_with(&db, &[(marek, "admin"), (john, "guest")]).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let first = StartTurn {
+        project: Some(science),
+        ..build_first_message("hi")
+    };
+    let started = start(&db, &turns, marek, first).await;
+    let conversation = started.conversation_id;
+    let conversations = build_conversation_service();
+
+    let in_science = list_with_projects(&db, john, ProjectFilter::Only(science)).await;
+    assert_eq!(in_science, vec![(conversation, Some(science))]);
+    assert!(list_with_projects(&db, john, ProjectFilter::Any).await.is_empty());
+    let mut tx = db.read(john).await.unwrap();
+    conversations.get_detail(&mut tx, conversation).await.unwrap();
+    drop(tx);
+
+    let mut tx = db.read(stranger).await.unwrap();
+    let hidden = conversations.get_detail(&mut tx, conversation).await;
+    assert!(matches!(hidden, Err(GetConversationError::NotFound)));
+    drop(tx);
+    assert!(
+        list_with_projects(&db, stranger, ProjectFilter::Only(science))
+            .await
+            .is_empty()
+    );
+
+    let reply = StartTurn {
+        conversation_id: Some(conversation),
+        parent_id: Some(started.user_message.id()),
+        ..build_first_message("me too")
+    };
+    let joined = start(&db, &turns, john, reply).await;
+    let john_id = john.user_id().unwrap();
+    assert!(joined.participants.contains(&john_id));
+    assert_eq!(
+        list_with_projects(&db, john, ProjectFilter::Any).await,
+        vec![(conversation, Some(science))]
+    );
+
+    let mut tx = db.write(john).await.unwrap();
+    let delete = conversations.delete(&mut tx, conversation).await;
+    assert!(matches!(delete, Err(DeleteConversationError::Forbidden)));
 }
 
 async fn list_with_projects(
@@ -247,5 +299,55 @@ async fn conversations_are_listed_by_project_or_without_one(pool: sqlx::PgPool) 
     assert_eq!(
         list_with_projects(&db, alice, ProjectFilter::Any).await,
         [(outside, None), (inside, Some(project))]
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn conversation_changes_are_published_to_the_audit_log(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let launch = create_project_with(&db, &[(alice, "admin")]).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let mut first = build_first_message("hi");
+    first.project = Some(launch);
+    let id = start(&db, &turns, alice, first).await.conversation_id;
+    let conversations = build_conversation_service();
+
+    let mut tx = db.write(alice).await.unwrap();
+    for _ in 0..2 {
+        conversations
+            .rename(&mut tx, id, Title::parse("Plans").unwrap())
+            .await
+            .unwrap();
+    }
+    conversations.move_to_project(&mut tx, id, None).await.unwrap();
+    conversations.move_to_project(&mut tx, id, None).await.unwrap();
+    conversations.delete(&mut tx, id).await.unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+
+    assert_eq!(
+        list_audit_events(&db).await,
+        vec![
+            json!({ "action": "conversation_created", "conversation_id": id.0, "project_id": launch.0 }),
+            json!({
+                "action": "conversation_renamed",
+                "conversation_id": id.0,
+                "project_id": launch.0,
+                "old_title": null,
+                "new_title": "Plans",
+            }),
+            json!({
+                "action": "conversation_moved",
+                "conversation_id": id.0,
+                "from_project_id": launch.0,
+                "to_project_id": null,
+            }),
+            json!({
+                "action": "conversation_deleted",
+                "conversation_id": id.0,
+                "project_id": null,
+                "title": "Plans",
+            }),
+        ]
     );
 }

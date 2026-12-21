@@ -11,5 +11,4 @@ pub use endpoints::ProjectEndpoints;
 pub use external::EngineSandboxRuntime;
 pub use jobs::{PgProjectJobs, SyncProjectSandboxJob, SyncProjectSandboxTask};
 pub use repositories::PgProjectRepository;
-
 pub type Projects = projects_application::ProjectService<PgProjectRepository, PgProjectJobs>;

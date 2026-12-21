@@ -19,6 +19,7 @@ fn build_app(pool: sqlx::PgPool) -> axum::Router {
         user_management: user_management_infrastructure::Service::default(),
         chat: Chat::new(db, model, None, None),
         projects: projects_infrastructure::Projects::default(),
+        audit: audit_infrastructure::Audit::default(),
     }
     .build_router()
 }

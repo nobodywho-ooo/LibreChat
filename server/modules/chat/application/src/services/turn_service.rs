@@ -1,16 +1,16 @@
 use std::future::Future;
 
 use chat_domain::{
-    Conversation, ConversationId, ConversationPolicy, Message, MessageId, MessageText, PartIndex,
-    ProjectAccess, Reply, Thread, Title, Tool, ToolCall, ToolOutcome, UnknownParent,
+    Conversation, ConversationId, ConversationPolicy, JoinOutcome, Message, MessageId, MessageText,
+    PartIndex, ProjectAccess, Reply, Thread, Title, Tool, ToolCall, ToolOutcome, UnknownParent,
 };
 use futures::StreamExt;
 use shared_application::{DbError, Tx};
-use shared_domain::{ProjectId, UserId};
+use shared_domain::{AuditEvent, ProjectId, UserId};
 
 use crate::{
-    ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError, MessageRepository,
-    ModelEvent, PromptMessage, ToolDefinition, ToolService, TurnPorts,
+    ChatJobs, ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError,
+    MessageRepository, ModelEvent, PromptMessage, ToolDefinition, ToolService, TurnPorts,
 };
 
 const MODEL_FAILED: &str = "The model could not finish this reply.";
@@ -24,6 +24,7 @@ pub struct TurnService<P: TurnPorts> {
     messages: P::Messages,
     model: P::Model,
     tools: ToolService<P::Search, P::Sandbox>,
+    jobs: P::Jobs,
 }
 
 #[derive(Debug, Clone)]
@@ -132,12 +133,14 @@ impl<P: TurnPorts> TurnService<P> {
         messages: P::Messages,
         model: P::Model,
         tools: ToolService<P::Search, P::Sandbox>,
+        jobs: P::Jobs,
     ) -> Self {
         Self {
             conversations,
             messages,
             model,
             tools,
+            jobs,
         }
     }
 
@@ -147,12 +150,19 @@ impl<P: TurnPorts> TurnService<P> {
         };
         let (conversation, mut thread, project) = match input.conversation_id {
             Some(id) => {
-                let conversation = self
+                let access = self
+                    .conversations
+                    .find_access_through_project(tx, id, user)
+                    .await?;
+                let mut conversation = self
                     .conversations
                     .find_for_update(tx, id)
                     .await?
-                    .filter(|c| ConversationPolicy::can_post(tx.actor(), c))
+                    .filter(|c| ConversationPolicy::can_post(tx.actor(), c, access))
                     .ok_or(StartTurnError::NotFound)?;
+                if conversation.join(user) == JoinOutcome::Joined {
+                    self.conversations.insert_participant(tx, id, user).await?;
+                }
                 let thread = self.messages.load_thread(tx, id).await?;
                 let project = self.conversations.find_project(tx, id).await?;
                 (conversation, thread, project)
@@ -177,6 +187,11 @@ impl<P: TurnPorts> TurnService<P> {
                         .set_project(tx, conversation.id(), input.project)
                         .await?;
                 }
+                let event = AuditEvent::ConversationCreated {
+                    conversation: conversation.id(),
+                    project: input.project,
+                };
+                self.jobs.enqueue_audit_entry(tx, event).await?;
                 (conversation, Thread::default(), input.project)
             }
         };

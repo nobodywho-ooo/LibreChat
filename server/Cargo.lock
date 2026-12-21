@@ -48,6 +48,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audit-application"
+version = "0.1.0"
+dependencies = [
+ "audit-domain",
+ "chrono",
+ "shared-application",
+ "shared-domain",
+ "thiserror",
+]
+
+[[package]]
+name = "audit-domain"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "shared-domain",
+ "uuid",
+]
+
+[[package]]
+name = "audit-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "audit-application",
+ "audit-domain",
+ "axum",
+ "chrono",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "shared-application",
+ "shared-domain",
+ "shared-infrastructure",
+ "sqlx",
+ "tokio",
+ "tower",
+ "underway",
+ "uuid",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1821,6 +1862,7 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audit-infrastructure",
  "axum",
  "chat-infrastructure",
  "http-body-util",
@@ -2571,6 +2613,7 @@ dependencies = [
 name = "user-management-application"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "shared-application",
  "shared-domain",
  "thiserror",
@@ -2590,6 +2633,7 @@ name = "user-management-infrastructure"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "chrono",
  "http-body-util",
  "serde",
  "serde_json",

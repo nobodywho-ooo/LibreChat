@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.name, u.email FROM users u\n             WHERE NOT EXISTS (\n                 SELECT 1 FROM project_members m WHERE m.project_id = $1 AND m.user_id = u.id\n             )\n             ORDER BY lower(u.name), lower(u.email)\n             LIMIT 500",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "email",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": [false, false, false]
+  },
+  "hash": "1509451340b68a692537633f4613676e0c3a52ca91db37796af3a603d2e54478"
+}

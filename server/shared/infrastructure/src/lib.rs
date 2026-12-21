@@ -15,7 +15,10 @@ pub mod telemetry;
 pub use auth::{Authenticator, CurrentActor};
 pub use config::{Config, SandboxConfig, WebSearchConfig};
 pub use error::ApiError;
-pub use jobs::{JobPayload, JobQueue, JobWorkers, ProjectConversationsAction, RemoveProjectConversationsJob};
+pub use jobs::{
+    AuditEventPayload, JobPayload, JobQueue, JobWorkers, ProjectChangePayload, ProjectConversationsAction,
+    ProjectRolePayload, RecordAuditEntryJob, RemoveProjectConversationsJob,
+};
 pub use kratos::KratosClient;
 pub use kratos::proxy::KratosProxy;
 pub use pagination::{PageQuery, PageToken};

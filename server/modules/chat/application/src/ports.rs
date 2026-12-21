@@ -6,7 +6,7 @@ use chat_domain::{
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
-use shared_domain::{ProjectId, UserId};
+use shared_domain::{AuditEvent, ProjectId, UserId};
 
 use crate::{ConversationView, MessageView, ProjectFilter};
 
@@ -88,16 +88,30 @@ pub trait ConversationRepository: Send + Sync {
         user: UserId,
     ) -> impl Future<Output = Result<ProjectAccess, DbError>> + Send;
 
+    fn find_access_through_project(
+        &self,
+        tx: &mut Tx,
+        conversation: ConversationId,
+        user: UserId,
+    ) -> impl Future<Output = Result<ProjectAccess, DbError>> + Send;
+
+    fn insert_participant(
+        &self,
+        tx: &mut Tx,
+        conversation: ConversationId,
+        user: UserId,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
     fn find_view(
         &self,
         tx: &mut Tx,
         id: ConversationId,
     ) -> impl Future<Output = Result<Option<ConversationView>, DbError>> + Send;
 
-    fn list_by_participant(
+    fn list_visible_to(
         &self,
         tx: &mut Tx,
-        participant: UserId,
+        viewer: UserId,
         filter: ProjectFilter,
         after: Option<PageCursor>,
         limit: u32,
@@ -240,10 +254,26 @@ pub trait CodeSandbox: Send + Sync {
     ) -> impl Future<Output = Result<PythonRun, CodeSandboxError>> + Send;
 }
 
+pub trait ChatJobs: Send + Sync {
+    fn enqueue_audit_entry(
+        &self,
+        tx: &mut Tx,
+        event: AuditEvent,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+}
+
 pub trait TurnPorts: Clone + Send + Sync + 'static {
     type Conversations: ConversationRepository + Clone;
     type Messages: MessageRepository + Clone;
     type Model: LanguageModel + Clone;
     type Search: WebSearch + Clone;
     type Sandbox: CodeSandbox + Clone;
+    type Jobs: ChatJobs + Clone;
+}
+
+pub trait ConversationPorts: Clone + Send + Sync + 'static {
+    type Conversations: ConversationRepository + Clone;
+    type Messages: MessageRepository + Clone;
+    type Feedback: MessageFeedbackRepository + Clone;
+    type Jobs: ChatJobs + Clone;
 }

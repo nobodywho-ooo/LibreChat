@@ -6,6 +6,10 @@ impl UserPolicy {
     pub fn can_map_identities(actor: &Actor) -> bool {
         matches!(actor, Actor::System)
     }
+
+    pub fn can_list_users(actor: &Actor) -> bool {
+        actor.is_admin()
+    }
 }
 
 #[cfg(test)]
@@ -20,5 +24,20 @@ mod tests {
             id: UserId::new(),
             role: Role::Admin
         }));
+    }
+
+    #[test]
+    fn only_admins_list_users() {
+        let admin = Actor::User {
+            id: UserId::new(),
+            role: Role::Admin,
+        };
+        let user = Actor::User {
+            id: UserId::new(),
+            role: Role::User,
+        };
+        assert!(UserPolicy::can_list_users(&admin));
+        assert!(!UserPolicy::can_list_users(&user));
+        assert!(!UserPolicy::can_list_users(&Actor::System));
     }
 }

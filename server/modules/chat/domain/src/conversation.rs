@@ -11,6 +11,12 @@ pub enum ProjectAccess {
     Edit,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinOutcome {
+    Joined,
+    AlreadyParticipant,
+}
+
 #[derive(Debug, Clone)]
 pub struct Conversation {
     id: ConversationId,
@@ -65,6 +71,14 @@ impl Conversation {
 
     pub fn rename(&mut self, title: Title) {
         self.title = Some(title);
+    }
+
+    pub fn join(&mut self, user: UserId) -> JoinOutcome {
+        if self.participants.insert(user) {
+            JoinOutcome::Joined
+        } else {
+            JoinOutcome::AlreadyParticipant
+        }
     }
 
     pub(crate) fn has_participant(&self, user: UserId) -> bool {

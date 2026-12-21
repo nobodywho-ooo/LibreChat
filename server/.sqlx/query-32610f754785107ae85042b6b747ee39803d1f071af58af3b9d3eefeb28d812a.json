@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.occurred_at, e.details,\n                      a.id AS \"actor_id?\", a.name AS \"actor_name?\", a.email AS \"actor_email?\",\n                      m.id AS \"member_id?\", m.name AS \"member_name?\", m.email AS \"member_email?\"\n               FROM audit_entries e\n               LEFT JOIN users a ON a.id = e.actor_user_id\n               LEFT JOIN users m ON m.id = e.member_user_id\n               WHERE e.project_ids @> ARRAY[$1::uuid]\n                 AND ($2::timestamptz IS NULL OR (e.occurred_at, e.id) < ($2, $3::uuid))\n               ORDER BY e.occurred_at DESC, e.id DESC\n               LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "details",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "actor_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "actor_email?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "member_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "member_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "member_email?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Timestamptz", "Uuid", "Int8"]
+    },
+    "nullable": [false, false, false, false, false, false, false, false, false]
+  },
+  "hash": "32610f754785107ae85042b6b747ee39803d1f071af58af3b9d3eefeb28d812a"
+}

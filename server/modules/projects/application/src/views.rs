@@ -47,3 +47,10 @@ pub struct ProjectMemberView {
     pub name: String,
     pub email: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberCandidateView {
+    pub user_id: UserId,
+    pub name: String,
+    pub email: String,
+}

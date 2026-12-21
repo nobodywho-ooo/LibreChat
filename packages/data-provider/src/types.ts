@@ -409,6 +409,95 @@ export type TChatProjectMember = {
   email: string;
 };
 
+export type TAddChatProjectMemberRequest = {
+  projectId: string;
+  userId: string;
+  role: TChatProjectRole;
+};
+
+export type TChatProjectMemberCandidate = {
+  userId: string;
+  name: string;
+  email: string;
+};
+
+export type TChangeChatProjectMemberRoleRequest = {
+  projectId: string;
+  userId: string;
+  role: TChatProjectRole;
+};
+
+export type TRemoveChatProjectMemberRequest = {
+  projectId: string;
+  userId: string;
+};
+
+export type TProjectAuditUser = {
+  id: string;
+  name: string;
+  email: string;
+};
+
+export type TProjectChange =
+  | { field: 'name'; old: string; new: string }
+  | { field: 'description'; old: string; new: string }
+  | { field: 'instructions'; old: string; new: string };
+
+export type TProjectAuditEvent =
+  | { action: 'project_created'; projectId: string; name: string }
+  | { action: 'project_updated'; projectId: string; changes: TProjectChange[] }
+  | {
+      action: 'project_deleted';
+      projectId: string;
+      name: string;
+      conversations: 'delete' | 'archive';
+    }
+  | {
+      action: 'project_member_added';
+      projectId: string;
+      member: TProjectAuditUser | null;
+      role: TChatProjectRole;
+    }
+  | {
+      action: 'project_member_role_changed';
+      projectId: string;
+      member: TProjectAuditUser | null;
+      oldRole: TChatProjectRole;
+      newRole: TChatProjectRole;
+    }
+  | {
+      action: 'project_member_removed';
+      projectId: string;
+      member: TProjectAuditUser | null;
+      role: TChatProjectRole;
+    }
+  | { action: 'conversation_created'; conversationId: string; projectId: string | null }
+  | {
+      action: 'conversation_renamed';
+      conversationId: string;
+      projectId: string | null;
+      oldTitle: string | null;
+      newTitle: string;
+    }
+  | {
+      action: 'conversation_deleted';
+      conversationId: string;
+      projectId: string | null;
+      title: string | null;
+    }
+  | {
+      action: 'conversation_moved';
+      conversationId: string;
+      fromProjectId: string | null;
+      toProjectId: string | null;
+    };
+
+export type TProjectAuditEntry = TProjectAuditEvent & {
+  id: string;
+  occurredAt: string;
+  actor: TProjectAuditUser | null;
+};
+
 export type TChatProject = {
   _id: string;
   name: string;

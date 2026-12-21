@@ -107,6 +107,10 @@ export const router = createBrowserRouter(
                   path: 'projects/:projectId',
                   lazy: loadProjectWorkspace,
                 },
+                {
+                  path: 'projects/:projectId/settings',
+                  lazy: loadProjectWorkspace,
+                },
               ],
             },
           ],

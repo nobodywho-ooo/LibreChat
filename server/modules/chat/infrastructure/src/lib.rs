@@ -13,12 +13,12 @@ mod repositories;
 mod serializers;
 mod user_events;
 
-pub use chat::{Chat, ChatTurnPorts, Conversations, Feedbacks, Runner, Turns};
+pub use chat::{Chat, ChatConversationPorts, ChatTurnPorts, Conversations, Feedbacks, Runner, Turns};
 pub use endpoints::ChatEndpoints;
 pub use external::{EngineCodeSandbox, VllmClient, WebSearchClient};
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};
-pub use jobs::RemoveProjectConversationsTask;
+pub use jobs::{PgChatJobs, RemoveProjectConversationsTask};
 pub use repositories::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
 pub use serializers::{Frame, FrameEvent};
 pub use user_events::{UserEvent, UserEvents};

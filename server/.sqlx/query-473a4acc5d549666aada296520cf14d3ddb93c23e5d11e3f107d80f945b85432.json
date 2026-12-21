@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,\n                      pc.project_id AS \"project_id?\"\n               FROM conversations c\n               LEFT JOIN project_conversations pc ON pc.conversation_id = c.id\n               WHERE (\n                   EXISTS (\n                       SELECT 1 FROM conversation_participants p\n                       WHERE p.conversation_id = c.id AND p.user_id = $1\n                   )\n                   -- Project members see the project's chats in the project, not in\n                   -- their own list until they join by posting.\n                   OR ($5::uuid IS NOT NULL AND EXISTS (\n                       SELECT 1 FROM project_members m\n                       WHERE m.project_id = $5 AND m.user_id = $1\n                   ))\n               )\n                 AND ($2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid))\n                 AND ($5::uuid IS NULL OR pc.project_id = $5)\n                 AND (NOT $6::boolean OR pc.project_id IS NULL)\n               ORDER BY c.last_message_at DESC, c.id DESC\n               LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_message_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "project_id?",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Timestamptz", "Uuid", "Int8", "Uuid", "Bool"]
+    },
+    "nullable": [false, true, false, false, false, false]
+  },
+  "hash": "473a4acc5d549666aada296520cf14d3ddb93c23e5d11e3f107d80f945b85432"
+}

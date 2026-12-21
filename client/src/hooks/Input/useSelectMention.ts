@@ -16,6 +16,7 @@ import {
   getModelSpecIconURL,
   getConvoSwitchLogic,
   logger,
+  isChatProjectId,
 } from '~/utils';
 import { useDefaultConvo } from '~/hooks';
 import store from '~/store';
@@ -48,7 +49,7 @@ export default function useSelectMention({
    */
   const routeChatProjectId = useMemo(() => {
     const projectId = searchParams.get('projectId');
-    return projectId != null && /^[a-f\d]{24}$/i.test(projectId) ? projectId : null;
+    return isChatProjectId(projectId) ? projectId : null;
   }, [searchParams]);
 
   const onSelectSpec = useCallback(

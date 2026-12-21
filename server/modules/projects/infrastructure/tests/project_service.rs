@@ -4,7 +4,7 @@ mod common;
 
 use projects_application::{
     AddMemberError, ChangeMemberRoleError, CreateProjectError, DeleteProjectError, GetProjectError,
-    ProjectMemberView, RemoveMemberError, UpdateProject, UpdateProjectError,
+    ListMemberCandidatesError, ProjectMemberView, RemoveMemberError, UpdateProject, UpdateProjectError,
 };
 use projects_domain::{ProjectInstructions, ProjectName, ProjectRole};
 use serde_json::json;
@@ -247,6 +247,34 @@ async fn creating_and_deleting_a_project_each_queue_a_sandbox_sync(pool: sqlx::P
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
+async fn admins_see_who_can_still_join(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_named_user(&db, "Alice").await;
+    let bob = create_named_user(&db, "Bob").await;
+    let erin = create_named_user(&db, "Erin").await;
+    let mallory = create_named_user(&db, "Mallory").await;
+    let id = create_project(&db, alice, "Launch").await;
+    add_project_member(&db, alice, id, bob, ProjectRole::Member).await;
+    let projects = build_project_service();
+
+    let mut tx = db.read(alice).await.unwrap();
+    let candidates = projects.list_member_candidates(&mut tx, id).await.unwrap();
+    let emails: Vec<_> = candidates.iter().map(|c| c.email.as_str()).collect();
+    assert_eq!(emails, vec!["erin@example.com", "mallory@example.com"]);
+    assert_eq!(candidates[0].user_id, erin.user_id().unwrap());
+    drop(tx);
+
+    let mut tx = db.read(bob).await.unwrap();
+    let member = projects.list_member_candidates(&mut tx, id).await;
+    assert!(matches!(member, Err(ListMemberCandidatesError::Forbidden)));
+    drop(tx);
+
+    let mut tx = db.read(mallory).await.unwrap();
+    let stranger = projects.list_member_candidates(&mut tx, id).await;
+    assert!(matches!(stranger, Err(ListMemberCandidatesError::NotFound)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
 async fn only_admins_manage_members_and_a_project_keeps_an_admin(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
@@ -327,4 +355,74 @@ async fn only_admins_manage_members_and_a_project_keeps_an_admin(pool: sqlx::PgP
     let mut tx = db.read(alice).await.unwrap();
     let gone = projects.get_detail(&mut tx, id).await;
     assert!(matches!(gone, Err(GetProjectError::NotFound)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn project_changes_are_published_to_the_audit_log(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let bob = create_user(&db).await;
+    let id = create_project(&db, alice, "Launch").await;
+    let projects = build_project_service();
+    let bob_id = bob.user_id().unwrap();
+
+    let mut tx = db.write(alice).await.unwrap();
+    projects
+        .update(&mut tx, id, rename_to(1, "Launch"))
+        .await
+        .unwrap();
+    let edit = UpdateProject {
+        version: 1,
+        name: Some(ProjectName::parse("Relaunch").unwrap()),
+        description: None,
+        instructions: Some(ProjectInstructions::parse("Answer in Czech.").unwrap()),
+    };
+    projects.update(&mut tx, id, edit).await.unwrap();
+    projects
+        .add_member(&mut tx, id, bob_id, ProjectRole::Guest)
+        .await
+        .unwrap();
+    projects
+        .change_member_role(&mut tx, id, bob_id, ProjectRole::Guest)
+        .await
+        .unwrap();
+    projects
+        .change_member_role(&mut tx, id, bob_id, ProjectRole::Member)
+        .await
+        .unwrap();
+    projects.remove_member(&mut tx, id, bob_id).await.unwrap();
+    projects
+        .delete(&mut tx, id, ConversationsOnProjectDelete::Archive)
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+
+    let alice_id = alice.user_id().unwrap().0;
+    let jobs = list_queued_jobs(&db, "audit_record_entry").await;
+    assert!(jobs.iter().all(|job| job["on_behalf_of"] == json!(alice_id)));
+    let events: Vec<_> = jobs.into_iter().map(|job| job["event"].clone()).collect();
+    assert_eq!(
+        events,
+        vec![
+            json!({ "action": "project_created", "project_id": id.0, "name": "Launch" }),
+            json!({
+                "action": "project_updated",
+                "project_id": id.0,
+                "changes": [
+                    { "field": "name", "old": "Launch", "new": "Relaunch" },
+                    { "field": "instructions", "old": "", "new": "Answer in Czech." },
+                ],
+            }),
+            json!({ "action": "project_member_added", "project_id": id.0, "member_id": bob_id.0, "role": "guest" }),
+            json!({
+                "action": "project_member_role_changed",
+                "project_id": id.0,
+                "member_id": bob_id.0,
+                "old_role": "guest",
+                "new_role": "member",
+            }),
+            json!({ "action": "project_member_removed", "project_id": id.0, "member_id": bob_id.0, "role": "member" }),
+            json!({ "action": "project_deleted", "project_id": id.0, "name": "Relaunch", "conversations": "archive" }),
+        ]
+    );
 }

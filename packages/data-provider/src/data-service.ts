@@ -1210,6 +1210,46 @@ export async function deleteProject(payload: t.TDeleteChatProjectRequest): Promi
   );
 }
 
+export async function addProjectMember(
+  payload: t.TAddChatProjectMemberRequest,
+): Promise<t.TChatProject> {
+  return toChatProjectDetail(
+    await request.post(endpoints.projectMembers(payload.projectId), {
+      userId: payload.userId,
+      role: payload.role,
+    }),
+  );
+}
+
+export function listProjectMemberCandidates(
+  projectId: string,
+): Promise<t.TChatProjectMemberCandidate[]> {
+  return request.get(endpoints.projectMemberCandidates(projectId));
+}
+
+export async function changeProjectMemberRole(
+  payload: t.TChangeChatProjectMemberRoleRequest,
+): Promise<t.TChatProject> {
+  return toChatProjectDetail(
+    await request.patch(endpoints.projectMember(payload.projectId, payload.userId), {
+      role: payload.role,
+    }),
+  );
+}
+
+export async function removeProjectMember(
+  payload: t.TRemoveChatProjectMemberRequest,
+): Promise<void> {
+  await request.delete(endpoints.projectMember(payload.projectId, payload.userId));
+}
+
+export function listProjectAuditLog(
+  projectId: string,
+  params: q.ProjectAuditLogParams = {},
+): Promise<q.ProjectAuditLogResponse> {
+  return request.get(endpoints.projectAuditLog(projectId, params));
+}
+
 export function getProjectFiles(projectId: string): Promise<t.TChatProjectFile[]> {
   return request.get(endpoints.projectFiles(projectId));
 }

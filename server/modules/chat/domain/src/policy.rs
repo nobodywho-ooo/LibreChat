@@ -9,20 +9,20 @@ impl ConversationPolicy {
         actor.user_id().is_some()
     }
 
-    pub fn can_read(actor: &Actor, conversation: &Conversation) -> bool {
-        Self::is_participant(actor, conversation)
+    pub fn can_read(actor: &Actor, conversation: &Conversation, project: ProjectAccess) -> bool {
+        Self::is_participant(actor, conversation) || Self::is_project_member(actor, project)
     }
 
-    pub fn can_post(actor: &Actor, conversation: &Conversation) -> bool {
-        Self::is_participant(actor, conversation)
+    pub fn can_post(actor: &Actor, conversation: &Conversation, project: ProjectAccess) -> bool {
+        Self::can_read(actor, conversation, project)
     }
 
-    pub fn can_rename(actor: &Actor, conversation: &Conversation) -> bool {
-        Self::is_participant(actor, conversation)
+    pub fn can_rename(actor: &Actor, conversation: &Conversation, project: ProjectAccess) -> bool {
+        Self::can_read(actor, conversation, project)
     }
 
-    pub fn can_rate_messages(actor: &Actor, conversation: &Conversation) -> bool {
-        Self::is_participant(actor, conversation)
+    pub fn can_rate_messages(actor: &Actor, conversation: &Conversation, project: ProjectAccess) -> bool {
+        Self::can_read(actor, conversation, project)
     }
 
     pub fn can_delete(actor: &Actor, conversation: &Conversation) -> bool {
@@ -46,6 +46,10 @@ impl ConversationPolicy {
         matches!(actor, Actor::System)
     }
 
+    fn is_project_member(actor: &Actor, project: ProjectAccess) -> bool {
+        actor.user_id().is_some() && project != ProjectAccess::None
+    }
+
     fn is_participant(actor: &Actor, conversation: &Conversation) -> bool {
         actor
             .user_id()
@@ -60,7 +64,7 @@ mod tests {
     use shared_domain::{Role, UserId};
 
     use super::*;
-    use crate::ConversationId;
+    use crate::{ConversationId, JoinOutcome};
 
     fn act_as(id: UserId) -> Actor {
         Actor::User { id, role: Role::User }
@@ -78,24 +82,39 @@ mod tests {
             BTreeSet::from([creator, member]),
         );
 
+        let outside = ProjectAccess::None;
         for actor in [act_as(creator), act_as(member)] {
-            assert!(ConversationPolicy::can_read(&actor, &conversation));
-            assert!(ConversationPolicy::can_post(&actor, &conversation));
-            assert!(ConversationPolicy::can_rename(&actor, &conversation));
-            assert!(ConversationPolicy::can_rate_messages(&actor, &conversation));
+            assert!(ConversationPolicy::can_read(&actor, &conversation, outside));
+            assert!(ConversationPolicy::can_post(&actor, &conversation, outside));
+            assert!(ConversationPolicy::can_rename(&actor, &conversation, outside));
+            assert!(ConversationPolicy::can_rate_messages(
+                &actor,
+                &conversation,
+                outside
+            ));
         }
         assert!(ConversationPolicy::can_delete(&act_as(creator), &conversation));
         assert!(!ConversationPolicy::can_delete(&act_as(member), &conversation));
 
-        assert!(!ConversationPolicy::can_read(&act_as(stranger), &conversation));
+        assert!(!ConversationPolicy::can_read(
+            &act_as(stranger),
+            &conversation,
+            outside
+        ));
         assert!(!ConversationPolicy::can_rate_messages(
             &act_as(stranger),
-            &conversation
+            &conversation,
+            outside
         ));
-        assert!(!ConversationPolicy::can_read(&Actor::System, &conversation));
-        assert!(!ConversationPolicy::can_rate_messages(
+        assert!(!ConversationPolicy::can_read(
             &Actor::System,
-            &conversation
+            &conversation,
+            outside
+        ));
+        assert!(!ConversationPolicy::can_read(
+            &Actor::System,
+            &conversation,
+            ProjectAccess::Edit
         ));
         assert!(!ConversationPolicy::can_start_conversation(&Actor::System));
         let can_move =
@@ -107,5 +126,55 @@ mod tests {
         assert!(!can_move(&act_as(stranger), Some(ProjectAccess::Edit)));
         assert!(ConversationPolicy::can_remove_by_project(&Actor::System));
         assert!(!ConversationPolicy::can_remove_by_project(&act_as(creator)));
+    }
+
+    #[test]
+    fn every_project_member_reads_and_posts_in_project_conversations() {
+        let creator = UserId::new();
+        let colleague = UserId::new();
+        let conversation =
+            Conversation::restore(ConversationId::new(), creator, None, BTreeSet::from([creator]));
+
+        for access in [ProjectAccess::Read, ProjectAccess::Edit] {
+            assert!(ConversationPolicy::can_read(
+                &act_as(colleague),
+                &conversation,
+                access
+            ));
+            assert!(ConversationPolicy::can_post(
+                &act_as(colleague),
+                &conversation,
+                access
+            ));
+            assert!(ConversationPolicy::can_rename(
+                &act_as(colleague),
+                &conversation,
+                access
+            ));
+            assert!(ConversationPolicy::can_rate_messages(
+                &act_as(colleague),
+                &conversation,
+                access
+            ));
+        }
+        assert!(!ConversationPolicy::can_delete(&act_as(colleague), &conversation));
+        assert!(!ConversationPolicy::can_move_to_project(
+            &act_as(colleague),
+            &conversation,
+            None
+        ));
+    }
+
+    #[test]
+    fn joining_adds_a_participant_once() {
+        let creator = UserId::new();
+        let colleague = UserId::new();
+        let mut conversation =
+            Conversation::restore(ConversationId::new(), creator, None, BTreeSet::from([creator]));
+
+        assert_eq!(conversation.join(creator), JoinOutcome::AlreadyParticipant);
+        assert_eq!(conversation.join(colleague), JoinOutcome::Joined);
+        assert_eq!(conversation.join(colleague), JoinOutcome::AlreadyParticipant);
+        assert_eq!(conversation.participants().count(), 2);
     }
 }

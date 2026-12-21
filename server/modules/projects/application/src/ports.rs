@@ -2,9 +2,9 @@ use std::future::Future;
 
 use projects_domain::{Project, ProjectRole};
 use shared_application::{DbError, PageCursor, Tx};
-use shared_domain::{ConversationsOnProjectDelete, ProjectId, UserId};
+use shared_domain::{AuditEvent, ConversationsOnProjectDelete, ProjectId, UserId};
 
-use crate::{ProjectSummaryView, ProjectView};
+use crate::{MemberCandidateView, ProjectSummaryView, ProjectView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InsertProjectOutcome {
@@ -60,6 +60,12 @@ pub trait ProjectRepository: Send + Sync {
         role: ProjectRole,
     ) -> impl Future<Output = Result<InsertMemberOutcome, DbError>> + Send;
 
+    fn list_member_candidates(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> impl Future<Output = Result<Vec<MemberCandidateView>, DbError>> + Send;
+
     fn update_member_role(
         &self,
         tx: &mut Tx,
@@ -102,6 +108,12 @@ pub trait ProjectJobs: Send + Sync {
         tx: &mut Tx,
         project: ProjectId,
         choice: ConversationsOnProjectDelete,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn enqueue_audit_entry(
+        &self,
+        tx: &mut Tx,
+        event: AuditEvent,
     ) -> impl Future<Output = Result<(), DbError>> + Send;
 }
 

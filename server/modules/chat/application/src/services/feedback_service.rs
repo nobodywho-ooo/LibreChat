@@ -63,7 +63,11 @@ where
             .find(tx, message.conversation_id())
             .await?
             .ok_or(SetFeedbackError::NotFound)?;
-        if !ConversationPolicy::can_rate_messages(tx.actor(), &conversation) {
+        let access = self
+            .conversations
+            .find_access_through_project(tx, conversation.id(), user)
+            .await?;
+        if !ConversationPolicy::can_rate_messages(tx.actor(), &conversation, access) {
             return Err(SetFeedbackError::NotFound);
         }
         if !message.accepts_feedback() {

@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use projects_application::{ProjectDetail, ProjectMemberView, ProjectSummaryView};
+use projects_application::{MemberCandidateView, ProjectDetail, ProjectMemberView, ProjectSummaryView};
 use projects_domain::ProjectRole;
 use serde::{Deserialize, Serialize};
 use shared_application::Page;
@@ -111,6 +111,24 @@ impl From<ProjectMemberView> for MemberJson {
             role: member.role.into(),
             name: member.name,
             email: member.email,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MemberCandidateJson {
+    user_id: String,
+    name: String,
+    email: String,
+}
+
+impl From<MemberCandidateView> for MemberCandidateJson {
+    fn from(candidate: MemberCandidateView) -> Self {
+        Self {
+            user_id: candidate.user_id.to_string(),
+            name: candidate.name,
+            email: candidate.email,
         }
     }
 }

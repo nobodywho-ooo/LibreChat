@@ -256,6 +256,17 @@ export const projects = (params: q.ProjectListParams = {}) => {
 
 export const projectById = (id: string) => `${projectsRoot}/${encodeURIComponent(id)}`;
 
+export const projectMembers = (projectId: string) => `${projectById(projectId)}/members`;
+
+export const projectMemberCandidates = (projectId: string) =>
+  `${projectById(projectId)}/member-candidates`;
+
+export const projectMember = (projectId: string, userId: string) =>
+  `${projectById(projectId)}/members/${encodeURIComponent(userId)}`;
+
+export const projectAuditLog = (projectId: string, params: q.ProjectAuditLogParams = {}) =>
+  `${projectById(projectId)}/audit-log${buildQuery(params)}`;
+
 export const projectFiles = (projectId: string) => `${projectById(projectId)}/files`;
 export const projectAvailableFiles = (
   projectId: string,

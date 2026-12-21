@@ -4,7 +4,8 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use projects_application::{
     AddMemberError, ChangeMemberRoleError, CreateProject, CreateProjectError, DeleteProjectError,
-    GetProjectError, ListProjectsError, ProjectDetail, RemoveMemberError, UpdateProject, UpdateProjectError,
+    GetProjectError, ListMemberCandidatesError, ListProjectsError, ProjectDetail, RemoveMemberError,
+    UpdateProject, UpdateProjectError,
 };
 use projects_domain::{ProjectDescription, ProjectDetailsError, ProjectInstructions, ProjectName};
 use serde::Deserialize;
@@ -14,7 +15,7 @@ use shared_infrastructure::{ApiError, Authenticator, CurrentActor, PageQuery};
 use uuid::Uuid;
 
 use crate::Projects;
-use crate::project_json::{ProjectDetailJson, ProjectPageJson, RoleJson};
+use crate::project_json::{MemberCandidateJson, ProjectDetailJson, ProjectPageJson, RoleJson};
 
 pub struct ProjectEndpoints;
 
@@ -68,6 +69,10 @@ impl ProjectEndpoints {
                     .delete(Self::delete_project),
             )
             .route("/projects/{id}/members", post(Self::add_member))
+            .route(
+                "/projects/{id}/member-candidates",
+                get(Self::list_member_candidates),
+            )
             .route(
                 "/projects/{id}/members/{user_id}",
                 patch(Self::change_member_role).delete(Self::remove_member),
@@ -198,6 +203,25 @@ impl ProjectEndpoints {
                 DeleteProjectError::Database(err) => err.into(),
             })?;
         Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+    }
+
+    async fn list_member_candidates(
+        State(db): State<Db>,
+        State(projects): State<Projects>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path(id): Path<Uuid>,
+    ) -> Result<Committed<Json<Vec<MemberCandidateJson>>>, ApiError> {
+        let mut tx = db.read(actor).await?;
+        let candidates = projects
+            .list_member_candidates(&mut tx, ProjectId(id))
+            .await
+            .map_err(|err| match err {
+                ListMemberCandidatesError::NotFound => ApiError::NotFound,
+                ListMemberCandidatesError::Forbidden => ApiError::Forbidden,
+                ListMemberCandidatesError::Database(err) => err.into(),
+            })?;
+        let candidates = candidates.into_iter().map(MemberCandidateJson::from).collect();
+        Ok(tx.commit(Json(candidates)).await?)
     }
 
     async fn add_member(

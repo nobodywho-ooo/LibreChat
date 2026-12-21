@@ -69,6 +69,7 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: jest.fn() }),
 }));
 jest.mock('~/utils', () => ({
+  isChatProjectId: jest.requireActual('~/utils/convos').isChatProjectId,
   defaultSpecAwaitsAgents: () => false,
   processValidSettings: () => ({}),
   getDefaultModelSpec: () => ({}),

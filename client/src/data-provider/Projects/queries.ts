@@ -2,12 +2,14 @@ import { useContext } from 'react';
 import { dataService, QueryKeys } from 'librechat-data-provider';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
+  ProjectAuditLogResponse,
   ProjectAvailableFilesParams,
   ProjectAvailableFilesResponse,
   ProjectListParams,
   ProjectListResponse,
   TChatProject,
   TChatProjectFile,
+  TChatProjectMemberCandidate,
 } from 'librechat-data-provider';
 import type {
   UseInfiniteQueryOptions,
@@ -96,4 +98,35 @@ export const useProjectAvailableFilesInfiniteQuery = (
     refetchOnWindowFocus: false,
     ...config,
   });
+};
+
+export const useProjectAuditLogInfiniteQuery = (
+  projectId?: string | null,
+  config?: UseInfiniteQueryOptions<ProjectAuditLogResponse, unknown>,
+) => {
+  return useInfiniteQuery<ProjectAuditLogResponse>({
+    queryKey: [QueryKeys.projectAuditLog, projectId],
+    queryFn: ({ pageParam }) =>
+      dataService.listProjectAuditLog(projectId ?? '', { cursor: pageParam?.toString() }),
+    getNextPageParam: (lastPage) => lastPage?.nextCursor ?? undefined,
+    enabled: Boolean(projectId),
+    refetchOnWindowFocus: false,
+    ...config,
+  });
+};
+
+export const useProjectMemberCandidatesQuery = (
+  projectId: string,
+  config?: UseQueryOptions<TChatProjectMemberCandidate[]>,
+): QueryObserverResult<TChatProjectMemberCandidate[]> => {
+  return useQuery<TChatProjectMemberCandidate[]>(
+    [QueryKeys.projectMemberCandidates, projectId],
+    () => dataService.listProjectMemberCandidates(projectId),
+    {
+      enabled: Boolean(projectId),
+      retry: 1,
+      refetchOnWindowFocus: false,
+      ...config,
+    },
+  );
 };

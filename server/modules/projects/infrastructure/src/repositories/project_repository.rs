@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use projects_application::{
-    InsertMemberOutcome, InsertProjectOutcome, ProjectMemberView, ProjectRepository, ProjectSummaryView,
-    ProjectView, UpdateProjectOutcome,
+    InsertMemberOutcome, InsertProjectOutcome, MemberCandidateView, ProjectMemberView, ProjectRepository,
+    ProjectSummaryView, ProjectView, UpdateProjectOutcome,
 };
 use projects_domain::{
     Project, ProjectDescription, ProjectDetailsError, ProjectInstructions, ProjectName, ProjectRole,
@@ -223,6 +223,32 @@ impl ProjectRepository for PgProjectRepository {
             0 => InsertMemberOutcome::UserNotFound,
             _ => InsertMemberOutcome::Inserted,
         })
+    }
+
+    async fn list_member_candidates(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> Result<Vec<MemberCandidateView>, DbError> {
+        let rows = sqlx::query!(
+            "SELECT u.id, u.name, u.email FROM users u
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM project_members m WHERE m.project_id = $1 AND m.user_id = u.id
+             )
+             ORDER BY lower(u.name), lower(u.email)
+             LIMIT 500",
+            project.0,
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| MemberCandidateView {
+                user_id: UserId(row.id),
+                name: row.name,
+                email: row.email,
+            })
+            .collect())
     }
 
     async fn update_member_role(

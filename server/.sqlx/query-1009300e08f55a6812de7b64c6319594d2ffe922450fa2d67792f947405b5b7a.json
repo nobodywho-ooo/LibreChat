@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"total!\" FROM users\n               WHERE ($1::text IS NULL OR name ILIKE $1 OR email ILIKE $1)\n                 AND ($2::text IS NULL OR role = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": ["Text", "Text"]
+    },
+    "nullable": [null]
+  },
+  "hash": "1009300e08f55a6812de7b64c6319594d2ffe922450fa2d67792f947405b5b7a"
+}

@@ -1,8 +1,10 @@
-use chat_application::{ConversationService, FeedbackService, ToolService, TurnPorts, TurnService};
+use chat_application::{
+    ConversationPorts, ConversationService, FeedbackService, ToolService, TurnPorts, TurnService,
+};
 use shared_application::Db;
 
 use crate::{
-    EngineCodeSandbox, Generations, PgConversationRepository, PgMessageFeedbackRepository,
+    EngineCodeSandbox, Generations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
     PgMessageRepository, TurnRunner, UserEvents, VllmClient, WebSearchClient,
 };
 
@@ -15,10 +17,20 @@ impl TurnPorts for ChatTurnPorts {
     type Model = VllmClient;
     type Search = WebSearchClient;
     type Sandbox = EngineCodeSandbox;
+    type Jobs = PgChatJobs;
 }
 
-pub type Conversations =
-    ConversationService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
+#[derive(Clone)]
+pub struct ChatConversationPorts;
+
+impl ConversationPorts for ChatConversationPorts {
+    type Conversations = PgConversationRepository;
+    type Messages = PgMessageRepository;
+    type Feedback = PgMessageFeedbackRepository;
+    type Jobs = PgChatJobs;
+}
+
+pub type Conversations = ConversationService<ChatConversationPorts>;
 pub type Feedbacks =
     FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Turns = TurnService<ChatTurnPorts>;
@@ -46,15 +58,12 @@ impl Chat {
             PgMessageRepository,
             model,
             ToolService::new(web_search, sandbox),
+            PgChatJobs,
         );
         let generations = Generations::default();
         let events = UserEvents::default();
         Self {
-            conversations: ConversationService::new(
-                PgConversationRepository,
-                PgMessageRepository,
-                PgMessageFeedbackRepository,
-            ),
+            conversations: Self::build_conversation_service(),
             feedback: FeedbackService::new(
                 PgConversationRepository,
                 PgMessageRepository,
@@ -74,6 +83,7 @@ impl Chat {
             PgConversationRepository,
             PgMessageRepository,
             PgMessageFeedbackRepository,
+            PgChatJobs,
         )
     }
 }

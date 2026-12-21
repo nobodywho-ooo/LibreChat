@@ -12,7 +12,8 @@ use chat_application::{
 };
 use chat_domain::{ConversationId, MessageId, MessageText, PythonRun, WebSource};
 use chat_infrastructure::{
-    Chat, Conversations, PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository,
+    Chat, Conversations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
+    PgMessageRepository,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -29,6 +30,7 @@ impl TurnPorts for TestTurnPorts {
     type Model = FakeModel;
     type Search = FakeWebSearch;
     type Sandbox = FakeSandbox;
+    type Jobs = PgChatJobs;
 }
 
 pub type Turns = TurnService<TestTurnPorts>;
@@ -59,12 +61,25 @@ pub async fn link_conversation(db: &Db, project: ProjectId, conversation: Conver
     tx.commit(()).await.unwrap().into_inner();
 }
 
+pub async fn list_audit_events(db: &Db) -> Vec<serde_json::Value> {
+    let mut tx = db.read(Actor::System).await.unwrap();
+    let events: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT input->'event' FROM underway.task
+         WHERE task_queue_name = 'audit_record_entry' ORDER BY id",
+    )
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
+    tx.commit(events).await.unwrap().into_inner()
+}
+
 pub fn build_turn_service(model: FakeModel) -> Turns {
     Turns::new(
         PgConversationRepository,
         PgMessageRepository,
         model,
         ToolService::new(None, None),
+        PgChatJobs,
     )
 }
 
@@ -74,6 +89,7 @@ pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearc
         PgMessageRepository,
         model,
         ToolService::new(Some(web_search), None),
+        PgChatJobs,
     )
 }
 
@@ -255,6 +271,7 @@ pub fn build_turn_service_with_sandbox(model: FakeModel, sandbox: FakeSandbox) -
         PgMessageRepository,
         model,
         ToolService::new(None, Some(sandbox)),
+        PgChatJobs,
     )
 }
 

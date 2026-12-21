@@ -7,6 +7,9 @@ import type {
   TCreateChatProjectRequest,
   TDeleteChatProjectRequest,
   TUpdateChatProjectRequest,
+  TAddChatProjectMemberRequest,
+  TChangeChatProjectMemberRoleRequest,
+  TRemoveChatProjectMemberRequest,
   TAssignConversationToProjectRequest,
   TAssignConversationToProjectResponse,
 } from 'librechat-data-provider';
@@ -40,8 +43,68 @@ export const useUpdateProjectMutation = (): UseMutationResult<
     onSuccess: (project) => {
       queryClient.setQueryData([QueryKeys.project, project._id], project);
       queryClient.invalidateQueries([QueryKeys.projects]);
+      queryClient.invalidateQueries([QueryKeys.projectAuditLog, project._id]);
     },
   });
+};
+
+export const useAddProjectMemberMutation = (): UseMutationResult<
+  TChatProject,
+  unknown,
+  TAddChatProjectMemberRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload: TAddChatProjectMemberRequest) => dataService.addProjectMember(payload),
+    {
+      onSuccess: (project) => {
+        queryClient.setQueryData([QueryKeys.project, project._id], project);
+        queryClient.invalidateQueries([QueryKeys.projects]);
+        queryClient.invalidateQueries([QueryKeys.projectAuditLog, project._id]);
+        queryClient.invalidateQueries([QueryKeys.projectMemberCandidates, project._id]);
+      },
+    },
+  );
+};
+
+export const useChangeProjectMemberRoleMutation = (): UseMutationResult<
+  TChatProject,
+  unknown,
+  TChangeChatProjectMemberRoleRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload: TChangeChatProjectMemberRoleRequest) => dataService.changeProjectMemberRole(payload),
+    {
+      onSuccess: (project) => {
+        queryClient.setQueryData([QueryKeys.project, project._id], project);
+        queryClient.invalidateQueries([QueryKeys.projects]);
+        queryClient.invalidateQueries([QueryKeys.projectAuditLog, project._id]);
+      },
+    },
+  );
+};
+
+export const useRemoveProjectMemberMutation = (): UseMutationResult<
+  void,
+  unknown,
+  TRemoveChatProjectMemberRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload: TRemoveChatProjectMemberRequest) => dataService.removeProjectMember(payload),
+    {
+      onSuccess: (_result, { projectId }) => {
+        queryClient.invalidateQueries([QueryKeys.projectMemberCandidates, projectId]);
+        queryClient.invalidateQueries([QueryKeys.project, projectId]);
+        queryClient.invalidateQueries([QueryKeys.projects]);
+        queryClient.invalidateQueries([QueryKeys.projectAuditLog, projectId]);
+      },
+    },
+  );
 };
 
 export const useDeleteProjectMutation = (): UseMutationResult<

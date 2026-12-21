@@ -85,6 +85,14 @@ export type ProjectListResponse = {
 };
 
 export type ProjectData = InfiniteData<ProjectListResponse>;
+export type ProjectAuditLogParams = {
+  cursor?: string;
+  limit?: number;
+};
+export type ProjectAuditLogResponse = {
+  entries: t.TProjectAuditEntry[];
+  nextCursor: string | null;
+};
 export type ProjectAvailableFilesParams = {
   cursor?: string;
   limit?: number;

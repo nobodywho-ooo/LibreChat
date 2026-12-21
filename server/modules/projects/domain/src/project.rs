@@ -1,15 +1,8 @@
 use std::collections::BTreeMap;
 
-use shared_domain::{ProjectId, UserId};
+use shared_domain::{ProjectChange, ProjectId, ProjectRole, UserId};
 
 use crate::{ProjectDescription, ProjectInstructions, ProjectName};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProjectRole {
-    Admin,
-    Member,
-    Guest,
-}
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("project was changed since version {expected}")]
@@ -112,16 +105,35 @@ impl Project {
         name: ProjectName,
         description: ProjectDescription,
         instructions: ProjectInstructions,
-    ) -> Result<(), StaleProjectVersion> {
+    ) -> Result<Vec<ProjectChange>, StaleProjectVersion> {
         if expected_version != self.version {
             return Err(StaleProjectVersion {
                 expected: expected_version,
             });
         }
+        let mut changes = Vec::new();
+        if name != self.name {
+            changes.push(ProjectChange::Name {
+                old: self.name.as_str().to_owned(),
+                new: name.as_str().to_owned(),
+            });
+        }
+        if description != self.description {
+            changes.push(ProjectChange::Description {
+                old: self.description.as_str().to_owned(),
+                new: description.as_str().to_owned(),
+            });
+        }
+        if instructions != self.instructions {
+            changes.push(ProjectChange::Instructions {
+                old: self.instructions.as_str().to_owned(),
+                new: instructions.as_str().to_owned(),
+            });
+        }
         self.name = name;
         self.description = description;
         self.instructions = instructions;
-        Ok(())
+        Ok(changes)
     }
 
     pub fn find_role(&self, user: UserId) -> Option<ProjectRole> {
@@ -136,22 +148,26 @@ impl Project {
         Ok(())
     }
 
-    pub fn change_member_role(&mut self, user: UserId, role: ProjectRole) -> Result<(), MemberChangeError> {
-        let current = self.find_role(user).ok_or(MemberChangeError::NotMember)?;
-        if current == ProjectRole::Admin && role != ProjectRole::Admin && self.is_sole_admin(user) {
+    pub fn change_member_role(
+        &mut self,
+        user: UserId,
+        role: ProjectRole,
+    ) -> Result<ProjectRole, MemberChangeError> {
+        let previous = self.find_role(user).ok_or(MemberChangeError::NotMember)?;
+        if previous == ProjectRole::Admin && role != ProjectRole::Admin && self.is_sole_admin(user) {
             return Err(MemberChangeError::LastAdmin);
         }
         self.members.insert(user, role);
-        Ok(())
+        Ok(previous)
     }
 
-    pub fn remove_member(&mut self, user: UserId) -> Result<(), MemberChangeError> {
-        let current = self.find_role(user).ok_or(MemberChangeError::NotMember)?;
-        if current == ProjectRole::Admin && self.is_sole_admin(user) {
+    pub fn remove_member(&mut self, user: UserId) -> Result<ProjectRole, MemberChangeError> {
+        let previous = self.find_role(user).ok_or(MemberChangeError::NotMember)?;
+        if previous == ProjectRole::Admin && self.is_sole_admin(user) {
             return Err(MemberChangeError::LastAdmin);
         }
         self.members.remove(&user);
-        Ok(())
+        Ok(previous)
     }
 
     fn is_sole_admin(&self, user: UserId) -> bool {
@@ -191,9 +207,22 @@ mod tests {
         assert_eq!(project.name().as_str(), "Q3 Launch");
 
         let instructions = ProjectInstructions::parse("Answer in Czech.").unwrap();
-        project
+        let changes = project
             .update_details(1, renamed, ProjectDescription::default(), instructions)
             .unwrap();
+        assert_eq!(
+            changes,
+            vec![
+                ProjectChange::Name {
+                    old: "Q3 Launch".to_owned(),
+                    new: "Q4 Launch".to_owned(),
+                },
+                ProjectChange::Instructions {
+                    old: String::new(),
+                    new: "Answer in Czech.".to_owned(),
+                },
+            ]
+        );
         assert_eq!(project.name().as_str(), "Q4 Launch");
         assert_eq!(project.instructions().as_str(), "Answer in Czech.");
     }
@@ -215,9 +244,15 @@ mod tests {
         assert_eq!(project.remove_member(admin), Err(MemberChangeError::LastAdmin));
         assert_eq!(project.find_role(admin), Some(ProjectRole::Admin));
 
-        project.change_member_role(bob, ProjectRole::Admin).unwrap();
-        project.change_member_role(admin, ProjectRole::Member).unwrap();
-        project.remove_member(admin).unwrap();
+        assert_eq!(
+            project.change_member_role(bob, ProjectRole::Admin),
+            Ok(ProjectRole::Guest)
+        );
+        assert_eq!(
+            project.change_member_role(admin, ProjectRole::Member),
+            Ok(ProjectRole::Admin)
+        );
+        assert_eq!(project.remove_member(admin), Ok(ProjectRole::Member));
         assert_eq!(
             project.members().collect::<Vec<_>>(),
             vec![(bob, ProjectRole::Admin)]

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO audit_entries\n                 (id, occurred_at, actor_user_id, action, member_user_id, project_ids, details)\n             VALUES ($1, $2, $3, $4, $5, $6, $7)\n             ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "audit_action",
+            "kind": {
+              "Enum": [
+                "project_created",
+                "project_updated",
+                "project_deleted",
+                "project_member_added",
+                "project_member_role_changed",
+                "project_member_removed",
+                "conversation_created",
+                "conversation_renamed",
+                "conversation_deleted",
+                "conversation_moved"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "UuidArray",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c45bb3b11b0a160a1ca867e49dbb9d5af370c4ccd522532781f15e5823e7964"
+}

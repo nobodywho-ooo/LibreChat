@@ -13,6 +13,7 @@ user-management-application = { path = "../application" }
 user-management-domain = { path = "../domain" }
 
 axum.workspace = true
+chrono.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 uuid.workspace = true

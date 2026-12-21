@@ -69,6 +69,8 @@ export enum QueryKeys {
   projectFiles = 'projectFiles',
   projectAvailableFiles = 'projectAvailableFiles',
   projectConversations = 'projectConversations',
+  projectAuditLog = 'projectAuditLog',
+  projectMemberCandidates = 'projectMemberCandidates',
   categories = 'categories',
   randomPrompts = 'randomPrompts',
   agentCategories = 'agentCategories',

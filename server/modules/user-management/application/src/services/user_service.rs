@@ -1,7 +1,7 @@
 use shared_application::{DbError, Tx};
 use user_management_domain::{IdentityId, Profile, ProfileUpdate, User, UserPolicy};
 
-use crate::UserRepository;
+use crate::{UserListQuery, UserListView, UserRepository};
 
 #[derive(Clone, Default)]
 pub struct UserService<U: UserRepository> {
@@ -20,6 +20,14 @@ pub enum Resolution {
 pub enum GetCurrentUserError {
     #[error("not found")]
     NotFound,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ListUsersError {
+    #[error("forbidden")]
+    Forbidden,
     #[error(transparent)]
     Database(#[from] DbError),
 }
@@ -53,6 +61,17 @@ impl<U: UserRepository> UserService<U> {
             .find(tx, id)
             .await?
             .ok_or(GetCurrentUserError::NotFound)
+    }
+
+    pub async fn list_users(
+        &self,
+        tx: &mut Tx,
+        query: &UserListQuery,
+    ) -> Result<UserListView, ListUsersError> {
+        if !UserPolicy::can_list_users(tx.actor()) {
+            return Err(ListUsersError::Forbidden);
+        }
+        Ok(self.users.list(tx, query).await?)
     }
 
     pub async fn resolve_user(

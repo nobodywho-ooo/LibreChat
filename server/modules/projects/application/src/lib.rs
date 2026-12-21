@@ -10,4 +10,4 @@ pub use ports::{
     SandboxRuntimeError, UpdateProjectOutcome,
 };
 pub use services::*;
-pub use views::{ProjectMemberView, ProjectSummaryView, ProjectView};
+pub use views::{MemberCandidateView, ProjectMemberView, ProjectSummaryView, ProjectView};

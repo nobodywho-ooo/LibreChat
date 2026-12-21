@@ -4,23 +4,19 @@ use chat_domain::{
     Conversation, ConversationId, ConversationPolicy, Feedback, MessageId, ProjectAccess, Title,
 };
 use shared_application::{DbError, Page, PageRequest, Tx};
-use shared_domain::{ConversationsOnProjectDelete, ProjectId};
+use shared_domain::{AuditEvent, ConversationsOnProjectDelete, ProjectId};
 
 use crate::{
-    ConversationRepository, ConversationView, MessageFeedbackRepository, MessageRepository, MessageView,
-    ProjectFilter,
+    ChatJobs, ConversationPorts, ConversationRepository, ConversationView, MessageFeedbackRepository,
+    MessageRepository, MessageView, ProjectFilter,
 };
 
 #[derive(Clone)]
-pub struct ConversationService<C, M, F>
-where
-    C: ConversationRepository,
-    M: MessageRepository,
-    F: MessageFeedbackRepository,
-{
-    conversations: C,
-    messages: M,
-    feedback: F,
+pub struct ConversationService<P: ConversationPorts> {
+    conversations: P::Conversations,
+    messages: P::Messages,
+    feedback: P::Feedback,
+    jobs: P::Jobs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,17 +85,18 @@ pub enum RemoveProjectConversationsError {
     Database(#[from] DbError),
 }
 
-impl<C, M, F> ConversationService<C, M, F>
-where
-    C: ConversationRepository,
-    M: MessageRepository,
-    F: MessageFeedbackRepository,
-{
-    pub fn new(conversations: C, messages: M, feedback: F) -> Self {
+impl<P: ConversationPorts> ConversationService<P> {
+    pub fn new(
+        conversations: P::Conversations,
+        messages: P::Messages,
+        feedback: P::Feedback,
+        jobs: P::Jobs,
+    ) -> Self {
         Self {
             conversations,
             messages,
             feedback,
+            jobs,
         }
     }
 
@@ -114,7 +111,7 @@ where
         };
         let rows = self
             .conversations
-            .list_by_participant(tx, user, filter, page.after, page.count_rows_to_fetch())
+            .list_visible_to(tx, user, filter, page.after, page.count_rows_to_fetch())
             .await?;
         Ok(Page::from_rows(rows, page, ConversationView::to_cursor))
     }
@@ -155,14 +152,26 @@ where
         id: ConversationId,
         title: Title,
     ) -> Result<Conversation, RenameConversationError> {
+        let access = self.find_access(tx, id).await?;
         let mut conversation = self
             .conversations
             .find_for_update(tx, id)
             .await?
-            .filter(|c| ConversationPolicy::can_rename(tx.actor(), c))
+            .filter(|c| ConversationPolicy::can_rename(tx.actor(), c, access))
             .ok_or(RenameConversationError::NotFound)?;
-        conversation.rename(title);
+        let old_title = conversation.title().cloned();
+        if old_title.as_ref() == Some(&title) {
+            return Ok(conversation);
+        }
+        conversation.rename(title.clone());
         self.conversations.save_title(tx, &conversation).await?;
+        let event = AuditEvent::ConversationRenamed {
+            conversation: id,
+            project: self.conversations.find_project(tx, id).await?,
+            old_title: old_title.map(|t| t.as_str().to_owned()),
+            new_title: title.as_str().to_owned(),
+        };
+        self.jobs.enqueue_audit_entry(tx, event).await?;
         Ok(conversation)
     }
 
@@ -171,16 +180,24 @@ where
         tx: &mut Tx,
         id: ConversationId,
     ) -> Result<Conversation, DeleteConversationError> {
+        let access = self.find_access(tx, id).await?;
         let conversation = self
             .conversations
             .find_for_update(tx, id)
             .await?
-            .filter(|c| ConversationPolicy::can_read(tx.actor(), c))
+            .filter(|c| ConversationPolicy::can_read(tx.actor(), c, access))
             .ok_or(DeleteConversationError::NotFound)?;
         if !ConversationPolicy::can_delete(tx.actor(), &conversation) {
             return Err(DeleteConversationError::Forbidden);
         }
+        let project = self.conversations.find_project(tx, id).await?;
         self.conversations.delete(tx, id).await?;
+        let event = AuditEvent::ConversationDeleted {
+            conversation: id,
+            project,
+            title: conversation.title().map(|t| t.as_str().to_owned()),
+        };
+        self.jobs.enqueue_audit_entry(tx, event).await?;
         Ok(conversation)
     }
 
@@ -190,11 +207,12 @@ where
         id: ConversationId,
         project: Option<ProjectId>,
     ) -> Result<MovedConversation, MoveConversationError> {
+        let access = self.find_access(tx, id).await?;
         let conversation = self
             .conversations
             .find_for_update(tx, id)
             .await?
-            .filter(|c| ConversationPolicy::can_read(tx.actor(), c))
+            .filter(|c| ConversationPolicy::can_read(tx.actor(), c, access))
             .ok_or(MoveConversationError::NotFound)?;
         let target = match (project, tx.actor().user_id()) {
             (Some(project), Some(user)) => {
@@ -208,6 +226,14 @@ where
         }
         let previous_project = self.conversations.find_project(tx, id).await?;
         self.conversations.set_project(tx, id, project).await?;
+        if previous_project != project {
+            let event = AuditEvent::ConversationMoved {
+                conversation: id,
+                from: previous_project,
+                to: project,
+            };
+            self.jobs.enqueue_audit_entry(tx, event).await?;
+        }
         let conversation = self
             .conversations
             .find_view(tx, id)
@@ -241,10 +267,18 @@ where
     }
 
     async fn find_readable(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<Conversation>, DbError> {
+        let access = self.find_access(tx, id).await?;
         Ok(self
             .conversations
             .find(tx, id)
             .await?
-            .filter(|c| ConversationPolicy::can_read(tx.actor(), c)))
+            .filter(|c| ConversationPolicy::can_read(tx.actor(), c, access)))
+    }
+
+    async fn find_access(&self, tx: &mut Tx, id: ConversationId) -> Result<ProjectAccess, DbError> {
+        match tx.actor().user_id() {
+            Some(user) => self.conversations.find_access_through_project(tx, id, user).await,
+            None => Ok(ProjectAccess::None),
+        }
     }
 }

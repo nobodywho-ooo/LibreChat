@@ -216,11 +216,43 @@ impl ConversationRepository for PgConversationRepository {
         )
         .fetch_optional(tx.conn())
         .await?;
-        Ok(match role.as_deref() {
-            Some("admin" | "member") => ProjectAccess::Edit,
-            Some(_) => ProjectAccess::Read,
-            None => ProjectAccess::None,
-        })
+        Ok(PgConversationRepository::to_project_access(role.as_deref()))
+    }
+
+    async fn find_access_through_project(
+        &self,
+        tx: &mut Tx,
+        conversation: ConversationId,
+        user: UserId,
+    ) -> Result<ProjectAccess, DbError> {
+        let role = sqlx::query_scalar!(
+            r#"SELECT m.role::text AS "role!"
+               FROM project_conversations pc
+               JOIN project_members m ON m.project_id = pc.project_id AND m.user_id = $2
+               WHERE pc.conversation_id = $1"#,
+            conversation.0,
+            user.0
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        Ok(PgConversationRepository::to_project_access(role.as_deref()))
+    }
+
+    async fn insert_participant(
+        &self,
+        tx: &mut Tx,
+        conversation: ConversationId,
+        user: UserId,
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            "INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+            conversation.0,
+            user.0,
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
     }
 
     async fn find_view(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<ConversationView>, DbError> {
@@ -238,10 +270,10 @@ impl ConversationRepository for PgConversationRepository {
         Ok(row.map(ConversationView::from))
     }
 
-    async fn list_by_participant(
+    async fn list_visible_to(
         &self,
         tx: &mut Tx,
-        participant: UserId,
+        viewer: UserId,
         filter: ProjectFilter,
         after: Option<PageCursor>,
         limit: u32,
@@ -251,14 +283,25 @@ impl ConversationRepository for PgConversationRepository {
             r#"SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,
                       pc.project_id AS "project_id?"
                FROM conversations c
-               JOIN conversation_participants p ON p.conversation_id = c.id AND p.user_id = $1
                LEFT JOIN project_conversations pc ON pc.conversation_id = c.id
-               WHERE ($2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid))
+               WHERE (
+                   EXISTS (
+                       SELECT 1 FROM conversation_participants p
+                       WHERE p.conversation_id = c.id AND p.user_id = $1
+                   )
+                   -- Project members see the project's chats in the project, not in
+                   -- their own list until they join by posting.
+                   OR ($5::uuid IS NOT NULL AND EXISTS (
+                       SELECT 1 FROM project_members m
+                       WHERE m.project_id = $5 AND m.user_id = $1
+                   ))
+               )
+                 AND ($2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid))
                  AND ($5::uuid IS NULL OR pc.project_id = $5)
                  AND (NOT $6::boolean OR pc.project_id IS NULL)
                ORDER BY c.last_message_at DESC, c.id DESC
                LIMIT $4"#,
-            participant.0,
+            viewer.0,
             after.map(|c| c.at),
             after.map(|c| c.id),
             i64::from(limit),
@@ -275,6 +318,14 @@ impl ConversationRepository for PgConversationRepository {
 }
 
 impl PgConversationRepository {
+    fn to_project_access(role: Option<&str>) -> ProjectAccess {
+        match role {
+            Some("admin" | "member") => ProjectAccess::Edit,
+            Some(_) => ProjectAccess::Read,
+            None => ProjectAccess::None,
+        }
+    }
+
     async fn load_participants(
         tx: &mut Tx,
         row: Option<ConversationRow>,

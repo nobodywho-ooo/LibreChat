@@ -3,6 +3,10 @@
 
 mod ports;
 mod services;
+mod views;
 
 pub use ports::UserRepository;
-pub use services::{GetCurrentUserError, Resolution, ResolveUserError, SyncUserError, UserService};
+pub use services::{
+    GetCurrentUserError, ListUsersError, Resolution, ResolveUserError, SyncUserError, UserService,
+};
+pub use views::{SortDirection, UserListItemView, UserListQuery, UserListView, UserSort};

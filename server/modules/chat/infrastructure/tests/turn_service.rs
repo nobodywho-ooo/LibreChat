@@ -3,8 +3,8 @@
 mod common;
 
 use chat_application::{
-    ConversationRepository, Delta, ModelEvent, PromptMessage, RUN_PYTHON_TOOL, StartTurn, StartTurnError,
-    TurnEvent, WEB_SEARCH_TOOL,
+    ConversationRepository, Delta, ModelEvent, PromptMessage, RUN_BASH_TOOL, RUN_PYTHON_TOOL, StartTurn,
+    StartTurnError, TurnEvent, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
     Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
@@ -430,7 +430,7 @@ fn ask_with_python(conversation: &chat_domain::Message, text: &str) -> StartTurn
         message_id: MessageId::new(),
         parent_id: Some(conversation.id()),
         text: MessageText::parse(text).unwrap(),
-        tools: vec![Tool::RunPython],
+        tools: vec![Tool::RunCode],
         project: None,
     }
 }
@@ -467,7 +467,7 @@ async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx
             ContentPart::ToolCall(ToolCallPart {
                 call: run_python("call_1", "print(6 * 7)"),
                 outcome: Some(ToolOutcome::Succeeded(ToolOutput::RunPython(
-                    chat_domain::PythonRun {
+                    chat_domain::CodeRun {
                         stdout: "42\n".into(),
                         stderr: String::new(),
                         exit_code: Some(0),
@@ -479,7 +479,7 @@ async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx
         ]
     );
     let requests = model.take_requests();
-    assert_eq!(requests[0].tools, [RUN_PYTHON_TOOL]);
+    assert_eq!(requests[0].tools, [RUN_PYTHON_TOOL, RUN_BASH_TOOL]);
     assert_eq!(
         requests[1].prompt.last(),
         Some(&PromptMessage::ToolResult {
@@ -487,6 +487,47 @@ async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx
             content: "Exit code: 0\n\n## Standard output\n\n42\n\n\n## Standard error\n\n".into(),
         })
     );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn bash_runs_in_the_projects_sandbox(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let list_files = ToolCall {
+        id: "call_1".into(),
+        request: ToolRequest::RunBash {
+            command: "ls -R".into(),
+        },
+    };
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(list_files.clone())],
+        vec![ModelEvent::Delta(Delta::Text("One file.".into()))],
+    ]);
+    let sandbox = FakeSandbox::printing("report.pdf\n");
+    let turns = build_turn_service_with_sandbox(model.clone(), sandbox.clone());
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+    let project = ProjectId::new();
+    link_conversation(&db, project, first.conversation_id).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_python(&first.user_message, "What files are there?"),
+    )
+    .await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(sandbox.take_runs(), [(project, "ls -R".to_owned())]);
+    assert!(matches!(
+        &completed.reply.content()[0],
+        ContentPart::ToolCall(ToolCallPart {
+            outcome: Some(ToolOutcome::Succeeded(ToolOutput::RunBash(_))),
+            ..
+        })
+    ));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -519,14 +560,20 @@ async fn a_first_message_in_a_project_starts_a_project_conversation_with_python(
     let model = FakeModel::replying(Vec::new());
     let turns = build_turn_service_with_sandbox(model.clone(), FakeSandbox::printing(""));
     let in_project = || StartTurn {
-        tools: vec![Tool::RunPython],
+        tools: vec![Tool::RunCode],
         project: Some(project),
         ..build_first_message("Hi")
     };
 
     let turn = start(&db, &turns, alice, in_project()).await;
     turns.generate(&turn, |_| {}, std::future::pending()).await;
-    assert_eq!(model.take_requests()[0].tools, [RUN_PYTHON_TOOL]);
+    let request = model.take_requests().remove(0);
+    assert_eq!(request.tools, [RUN_PYTHON_TOOL, RUN_BASH_TOOL]);
+    let Some(PromptMessage::System(brief)) = request.prompt.first() else {
+        panic!("a project conversation starts with the project's brief");
+    };
+    assert!(brief.contains(&format!("project \"{project}\"")));
+    assert!(brief.contains("/workspace"));
     let mut tx = db.read(alice).await.unwrap();
     let linked = PgConversationRepository
         .find_project(&mut tx, turn.conversation_id)

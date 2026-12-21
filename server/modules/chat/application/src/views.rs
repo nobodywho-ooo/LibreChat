@@ -35,3 +35,30 @@ pub struct MessageView {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectBrief {
+    pub name: String,
+    pub instructions: String,
+}
+
+impl ProjectBrief {
+    pub fn to_system_prompt(&self, can_run_code: bool) -> String {
+        let mut prompt = format!("This conversation is part of the project \"{}\".", self.name);
+        prompt.push_str(if can_run_code {
+            "\n\nThe project's members keep shared files in /workspace on the project's sandbox \
+             machine. When a question could concern a document, data or anything else the members \
+             may have provided, look there before answering: list and search the files with \
+             run_bash, and read or process them with run_python. Say which files you used."
+        } else {
+            "\n\nThe project's members keep shared files, but running code is turned off in this \
+             conversation, so you cannot open them. If a question needs them, say so."
+        });
+        let instructions = self.instructions.trim();
+        if !instructions.is_empty() {
+            prompt.push_str("\n\n## Project instructions\n\n");
+            prompt.push_str(instructions);
+        }
+        prompt
+    }
+}

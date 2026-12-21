@@ -3,8 +3,8 @@
 mod common;
 
 use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage, RUN_PYTHON_TOOL, ToolDefinition,
-    WEB_SEARCH_TOOL,
+    Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage, RUN_BASH_TOOL, RUN_PYTHON_TOOL,
+    ToolDefinition, WEB_SEARCH_TOOL,
 };
 use chat_domain::{ToolCall, ToolRequest};
 use chat_infrastructure::VllmClient;
@@ -161,6 +161,25 @@ async fn a_python_call_arrives_with_its_code() {
             request: ToolRequest::RunPython {
                 code: "print(1)".into()
             },
+        })]
+    );
+}
+
+#[tokio::test]
+async fn a_bash_call_arrives_with_its_command() {
+    let reply = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",",
+        "\"function\":{\"name\":\"run_bash\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\"}\"}}]}}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let vllm = FakeVllm::start(None, reply).await;
+    let events = collect_events(&vllm.connect(None), ask("Hi"), &[RUN_BASH_TOOL]).await;
+
+    assert_eq!(
+        events.into_iter().map(Result::unwrap).collect::<Vec<_>>(),
+        [ModelEvent::ToolCall(ToolCall {
+            id: "call_1".into(),
+            request: ToolRequest::RunBash { command: "ls".into() },
         })]
     );
 }

@@ -24,6 +24,6 @@ pub use text::{MessageText, MessageTextError};
 pub use thread::{Thread, UnknownParent};
 pub use title::{Title, TitleError};
 pub use tool::{
-    PendingToolCall, PythonRun, Tool, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
+    CodeRun, PendingToolCall, Tool, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
 };
 pub use web_search::WebSource;

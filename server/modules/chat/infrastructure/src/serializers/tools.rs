@@ -1,6 +1,4 @@
-use chat_domain::{
-    ConversationId, MessageId, PythonRun, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest,
-};
+use chat_domain::{CodeRun, ConversationId, MessageId, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest};
 use serde_json::{Value, json};
 
 const WEB_SEARCH: &str = "web_search";
@@ -16,7 +14,7 @@ impl ToolSerializer {
     pub(crate) fn deserialize(name: &str) -> Result<Tool, UnknownTool> {
         match name {
             WEB_SEARCH => Ok(Tool::WebSearch),
-            EXECUTE_CODE => Ok(Tool::RunPython),
+            EXECUTE_CODE => Ok(Tool::RunCode),
             _ => Err(UnknownTool),
         }
     }
@@ -82,6 +80,7 @@ impl ToolSerializer {
         match request {
             ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
             ToolRequest::RunPython { code } => (EXECUTE_CODE, json!({ "lang": "py", "code": code })),
+            ToolRequest::RunBash { command } => (EXECUTE_CODE, json!({ "lang": "bash", "code": command })),
         }
     }
 
@@ -91,12 +90,14 @@ impl ToolSerializer {
             ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => {
                 format!("Found {} sources.", sources.len())
             }
-            ToolOutcome::Succeeded(ToolOutput::RunPython(run)) => Self::summarize_python_run(run),
+            ToolOutcome::Succeeded(ToolOutput::RunPython(run) | ToolOutput::RunBash(run)) => {
+                Self::summarize_code_run(run)
+            }
             ToolOutcome::Failed => format!("Error processing tool {name}"),
         }
     }
 
-    fn summarize_python_run(run: &PythonRun) -> String {
+    fn summarize_code_run(run: &CodeRun) -> String {
         let mut summary = format!("{}{}", run.stdout, run.stderr);
         if run.timed_out {
             summary.push_str("\nThe run was stopped at the time limit.");

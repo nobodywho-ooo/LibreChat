@@ -1,4 +1,4 @@
-use chat_domain::{PythonRun, Reply, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSource};
+use chat_domain::{CodeRun, Reply, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSource};
 use futures::future;
 use shared_domain::ProjectId;
 
@@ -48,6 +48,24 @@ pub const RUN_PYTHON_TOOL: ToolDefinition = ToolDefinition {
     }],
 };
 
+pub const RUN_BASH_TOOL: ToolDefinition = ToolDefinition {
+    name: "run_bash",
+    description: concat!(
+        "Run a Bash script on the same sandbox machine as run_python, in the working directory ",
+        "/workspace, which holds the project's files. Use it to find and inspect those files: ",
+        "`ls -R`, `find . -name '*.pdf'`, `grep -rn 'term' .`, `head`, `wc`. Tools such as `file` ",
+        "and `pdftotext` are missing; read such files with run_python. The same rules apply as for ",
+        "run_python: you run as an unprivileged user, files members uploaded can be read but not ",
+        "changed except in folders you created, standard output and standard error are returned ",
+        "cut off after 16 KB each, and a run is stopped after a time limit."
+    ),
+    parameters: &[ToolParameter {
+        name: "command",
+        description: "The Bash script to run.",
+        required: true,
+    }],
+};
+
 #[derive(Clone)]
 pub struct ToolService<S: WebSearch, C: CodeSandbox> {
     web_search: Option<S>,
@@ -65,7 +83,7 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
             .copied()
             .filter(|tool| match tool {
                 Tool::WebSearch => self.web_search.is_some(),
-                Tool::RunPython => self.sandbox.is_some() && project.is_some(),
+                Tool::RunCode => self.sandbox.is_some() && project.is_some(),
             })
             .collect()
     }
@@ -73,9 +91,9 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
     pub fn define(&self, tools: &[Tool]) -> Vec<ToolDefinition> {
         tools
             .iter()
-            .map(|tool| match tool {
-                Tool::WebSearch => WEB_SEARCH_TOOL,
-                Tool::RunPython => RUN_PYTHON_TOOL,
+            .flat_map(|tool| match tool {
+                Tool::WebSearch => vec![WEB_SEARCH_TOOL],
+                Tool::RunCode => vec![RUN_PYTHON_TOOL, RUN_BASH_TOOL],
             })
             .collect()
     }
@@ -116,6 +134,7 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
         match request {
             ToolRequest::WebSearch { query } => self.search_web(query).await,
             ToolRequest::RunPython { code } => self.run_python(code, project).await,
+            ToolRequest::RunBash { command } => self.run_bash(command, project).await,
         }
     }
 
@@ -127,6 +146,19 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
             Ok(run) => ToolOutcome::Succeeded(ToolOutput::RunPython(run)),
             Err(err) => {
                 tracing::warn!(error = %err, "running python failed");
+                ToolOutcome::Failed
+            }
+        }
+    }
+
+    async fn run_bash(&self, command: &str, project: Option<ProjectId>) -> ToolOutcome {
+        let (Some(sandbox), Some(project)) = (&self.sandbox, project) else {
+            return ToolOutcome::Failed;
+        };
+        match sandbox.run_bash(project, command).await {
+            Ok(run) => ToolOutcome::Succeeded(ToolOutput::RunBash(run)),
+            Err(err) => {
+                tracing::warn!(error = %err, "running bash failed");
                 ToolOutcome::Failed
             }
         }
@@ -150,7 +182,9 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
             ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => {
                 Self::format_sources(ordinal, sources)
             }
-            ToolOutcome::Succeeded(ToolOutput::RunPython(run)) => Self::format_python_run(run),
+            ToolOutcome::Succeeded(ToolOutput::RunPython(run) | ToolOutput::RunBash(run)) => {
+                Self::format_code_run(run)
+            }
             ToolOutcome::Failed => "The tool call failed.".to_owned(),
         };
         PromptMessage::ToolResult {
@@ -159,7 +193,7 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
         }
     }
 
-    fn format_python_run(run: &PythonRun) -> String {
+    fn format_code_run(run: &CodeRun) -> String {
         let status = match (run.timed_out, run.exit_code) {
             (true, _) => "The run was stopped at the time limit.".to_owned(),
             (false, Some(code)) => format!("Exit code: {code}"),

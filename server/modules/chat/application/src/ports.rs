@@ -1,14 +1,14 @@
 use std::future::Future;
 
 use chat_domain::{
-    Author, Conversation, ConversationId, Feedback, Message, MessageId, ProjectAccess, PythonRun, Thread,
+    Author, CodeRun, Conversation, ConversationId, Feedback, Message, MessageId, ProjectAccess, Thread,
     Title, ToolCall, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{AuditEvent, ProjectId, UserId};
 
-use crate::{ConversationView, MessageView, ProjectFilter};
+use crate::{ConversationView, MessageView, ProjectBrief, ProjectFilter};
 
 pub trait ConversationRepository: Send + Sync {
     fn find(
@@ -73,6 +73,12 @@ pub trait ConversationRepository: Send + Sync {
         tx: &mut Tx,
         id: ConversationId,
     ) -> impl Future<Output = Result<Option<ProjectId>, DbError>> + Send;
+
+    fn find_project_brief(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> impl Future<Output = Result<Option<ProjectBrief>, DbError>> + Send;
 
     fn set_project(
         &self,
@@ -251,7 +257,13 @@ pub trait CodeSandbox: Send + Sync {
         &self,
         project: ProjectId,
         code: &str,
-    ) -> impl Future<Output = Result<PythonRun, CodeSandboxError>> + Send;
+    ) -> impl Future<Output = Result<CodeRun, CodeSandboxError>> + Send;
+
+    fn run_bash(
+        &self,
+        project: ProjectId,
+        command: &str,
+    ) -> impl Future<Output = Result<CodeRun, CodeSandboxError>> + Send;
 }
 
 pub trait ChatJobs: Send + Sync {

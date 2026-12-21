@@ -1,5 +1,5 @@
 use chat_domain::{
-    ContentPart, PythonRun, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource,
+    CodeRun, ContentPart, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,7 @@ pub(crate) enum ContentPartJson {
 pub(crate) enum ToolRequestJson {
     WebSearch { query: String },
     RunPython { code: String },
+    RunBash { command: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +44,12 @@ pub(crate) enum ToolOutputJson {
         sources: Vec<WebSourceJson>,
     },
     RunPython {
+        stdout: String,
+        stderr: String,
+        exit_code: Option<i64>,
+        timed_out: bool,
+    },
+    RunBash {
         stdout: String,
         stderr: String,
         exit_code: Option<i64>,
@@ -95,6 +102,9 @@ impl From<&ToolRequest> for ToolRequestJson {
         match request {
             ToolRequest::WebSearch { query } => Self::WebSearch { query: query.clone() },
             ToolRequest::RunPython { code } => Self::RunPython { code: code.clone() },
+            ToolRequest::RunBash { command } => Self::RunBash {
+                command: command.clone(),
+            },
         }
     }
 }
@@ -104,6 +114,7 @@ impl From<ToolRequestJson> for ToolRequest {
         match request {
             ToolRequestJson::WebSearch { query } => Self::WebSearch { query },
             ToolRequestJson::RunPython { code } => Self::RunPython { code },
+            ToolRequestJson::RunBash { command } => Self::RunBash { command },
         }
     }
 }
@@ -140,6 +151,12 @@ impl From<&ToolOutput> for ToolOutputJson {
                 exit_code: run.exit_code,
                 timed_out: run.timed_out,
             },
+            ToolOutput::RunBash(run) => Self::RunBash {
+                stdout: run.stdout.clone(),
+                stderr: run.stderr.clone(),
+                exit_code: run.exit_code,
+                timed_out: run.timed_out,
+            },
         }
     }
 }
@@ -155,7 +172,18 @@ impl From<ToolOutputJson> for ToolOutput {
                 stderr,
                 exit_code,
                 timed_out,
-            } => Self::RunPython(PythonRun {
+            } => Self::RunPython(CodeRun {
+                stdout,
+                stderr,
+                exit_code,
+                timed_out,
+            }),
+            ToolOutputJson::RunBash {
+                stdout,
+                stderr,
+                exit_code,
+                timed_out,
+            } => Self::RunBash(CodeRun {
                 stdout,
                 stderr,
                 exit_code,

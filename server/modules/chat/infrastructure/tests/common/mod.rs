@@ -10,7 +10,7 @@ use chat_application::{
     ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts,
     TurnService, WebSearch, WebSearchError,
 };
-use chat_domain::{ConversationId, MessageId, MessageText, PythonRun, WebSource};
+use chat_domain::{CodeRun, ConversationId, MessageId, MessageText, WebSource};
 use chat_infrastructure::{
     Chat, Conversations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
     PgMessageRepository,
@@ -277,14 +277,14 @@ pub fn build_turn_service_with_sandbox(model: FakeModel, sandbox: FakeSandbox) -
 
 #[derive(Clone)]
 pub struct FakeSandbox {
-    run: PythonRun,
+    run: CodeRun,
     runs: Arc<Mutex<Vec<(ProjectId, String)>>>,
 }
 
 impl FakeSandbox {
     pub fn printing(stdout: &str) -> Self {
         Self {
-            run: PythonRun {
+            run: CodeRun {
                 stdout: stdout.to_owned(),
                 stderr: String::new(),
                 exit_code: Some(0),
@@ -300,8 +300,13 @@ impl FakeSandbox {
 }
 
 impl CodeSandbox for FakeSandbox {
-    async fn run_python(&self, project: ProjectId, code: &str) -> Result<PythonRun, CodeSandboxError> {
+    async fn run_python(&self, project: ProjectId, code: &str) -> Result<CodeRun, CodeSandboxError> {
         self.runs.lock().unwrap().push((project, code.to_owned()));
+        Ok(self.run.clone())
+    }
+
+    async fn run_bash(&self, project: ProjectId, command: &str) -> Result<CodeRun, CodeSandboxError> {
+        self.runs.lock().unwrap().push((project, command.to_owned()));
         Ok(self.run.clone())
     }
 }

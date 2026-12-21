@@ -213,11 +213,21 @@ impl<P: TurnPorts> TurnService<P> {
             .update_last_message_at(tx, conversation.id())
             .await?;
 
-        let prompt = thread
-            .collect_branch_to(user_message.id())
-            .into_iter()
-            .map(PromptMessage::from_message)
-            .collect();
+        let tools = self.tools.select_available(&input.tools, project);
+        let mut prompt = Vec::new();
+        if let Some(project) = project
+            && let Some(brief) = self.conversations.find_project_brief(tx, project).await?
+        {
+            prompt.push(PromptMessage::System(
+                brief.to_system_prompt(tools.contains(&Tool::RunCode)),
+            ));
+        }
+        prompt.extend(
+            thread
+                .collect_branch_to(user_message.id())
+                .into_iter()
+                .map(PromptMessage::from_message),
+        );
 
         Ok(StartedTurn {
             conversation_id: conversation.id(),
@@ -227,7 +237,7 @@ impl<P: TurnPorts> TurnService<P> {
             reply_id: MessageId::new(),
             prompt,
             project,
-            tools: self.tools.select_available(&input.tools, project),
+            tools,
             needs_title: conversation.needs_title(),
         })
     }

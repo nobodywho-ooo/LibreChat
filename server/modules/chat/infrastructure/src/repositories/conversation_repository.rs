@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use chat_application::{ConversationRepository, ConversationView, ProjectFilter};
+use chat_application::{ConversationRepository, ConversationView, ProjectBrief, ProjectFilter};
 use chat_domain::{Conversation, ConversationId, ProjectAccess, Title};
 use chrono::{DateTime, Utc};
 use shared_application::{DbError, PageCursor, Tx};
@@ -167,6 +167,20 @@ impl ConversationRepository for PgConversationRepository {
         .execute(tx.conn())
         .await?;
         Ok(())
+    }
+
+    async fn find_project_brief(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> Result<Option<ProjectBrief>, DbError> {
+        let row = sqlx::query!("SELECT name, instructions FROM projects WHERE id = $1", project.0)
+            .fetch_optional(tx.conn())
+            .await?;
+        Ok(row.map(|row| ProjectBrief {
+            name: row.name,
+            instructions: row.instructions,
+        }))
     }
 
     async fn find_project(&self, tx: &mut Tx, id: ConversationId) -> Result<Option<ProjectId>, DbError> {

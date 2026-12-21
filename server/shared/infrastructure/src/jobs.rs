@@ -233,6 +233,20 @@ pub enum AuditEventPayload {
         from_project_id: Option<Uuid>,
         to_project_id: Option<Uuid>,
     },
+    ProjectFileUploaded {
+        project_id: Uuid,
+        path: String,
+        size: u64,
+    },
+    ProjectFileMoved {
+        project_id: Uuid,
+        from: String,
+        to: String,
+    },
+    ProjectFileRemoved {
+        project_id: Uuid,
+        path: String,
+    },
 }
 
 impl From<AuditEvent> for AuditEventPayload {
@@ -319,6 +333,20 @@ impl From<AuditEvent> for AuditEventPayload {
                 conversation_id: conversation.0,
                 from_project_id: from.map(|p| p.0),
                 to_project_id: to.map(|p| p.0),
+            },
+            AuditEvent::ProjectFileUploaded { project, path, size } => Self::ProjectFileUploaded {
+                project_id: project.0,
+                path,
+                size,
+            },
+            AuditEvent::ProjectFileMoved { project, from, to } => Self::ProjectFileMoved {
+                project_id: project.0,
+                from,
+                to,
+            },
+            AuditEvent::ProjectFileRemoved { project, path } => Self::ProjectFileRemoved {
+                project_id: project.0,
+                path,
             },
         }
     }
@@ -408,6 +436,24 @@ impl From<AuditEventPayload> for AuditEvent {
                 conversation: ConversationId(conversation_id),
                 from: from_project_id.map(ProjectId),
                 to: to_project_id.map(ProjectId),
+            },
+            AuditEventPayload::ProjectFileUploaded {
+                project_id,
+                path,
+                size,
+            } => Self::ProjectFileUploaded {
+                project: ProjectId(project_id),
+                path,
+                size,
+            },
+            AuditEventPayload::ProjectFileMoved { project_id, from, to } => Self::ProjectFileMoved {
+                project: ProjectId(project_id),
+                from,
+                to,
+            },
+            AuditEventPayload::ProjectFileRemoved { project_id, path } => Self::ProjectFileRemoved {
+                project: ProjectId(project_id),
+                path,
             },
         }
     }

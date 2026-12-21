@@ -51,7 +51,10 @@ impl AuditEntry {
             | AuditEvent::ProjectDeleted { project, .. }
             | AuditEvent::ProjectMemberAdded { project, .. }
             | AuditEvent::ProjectMemberRoleChanged { project, .. }
-            | AuditEvent::ProjectMemberRemoved { project, .. } => vec![*project],
+            | AuditEvent::ProjectMemberRemoved { project, .. }
+            | AuditEvent::ProjectFileUploaded { project, .. }
+            | AuditEvent::ProjectFileMoved { project, .. }
+            | AuditEvent::ProjectFileRemoved { project, .. } => vec![*project],
             AuditEvent::ConversationCreated { project, .. }
             | AuditEvent::ConversationRenamed { project, .. }
             | AuditEvent::ConversationDeleted { project, .. } => project.iter().copied().collect(),

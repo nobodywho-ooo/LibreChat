@@ -76,6 +76,20 @@ enum EventJson {
         from_project_id: Option<String>,
         to_project_id: Option<String>,
     },
+    ProjectFileUploaded {
+        project_id: String,
+        path: String,
+        size: u64,
+    },
+    ProjectFileMoved {
+        project_id: String,
+        from: String,
+        to: String,
+    },
+    ProjectFileRemoved {
+        project_id: String,
+        path: String,
+    },
 }
 
 impl EventJson {
@@ -156,6 +170,20 @@ impl EventJson {
                 conversation_id: conversation.to_string(),
                 from_project_id: format_project(from),
                 to_project_id: format_project(to),
+            },
+            AuditEvent::ProjectFileUploaded { project, path, size } => Self::ProjectFileUploaded {
+                project_id: project.to_string(),
+                path,
+                size,
+            },
+            AuditEvent::ProjectFileMoved { project, from, to } => Self::ProjectFileMoved {
+                project_id: project.to_string(),
+                from,
+                to,
+            },
+            AuditEvent::ProjectFileRemoved { project, path } => Self::ProjectFileRemoved {
+                project_id: project.to_string(),
+                path,
             },
         }
     }

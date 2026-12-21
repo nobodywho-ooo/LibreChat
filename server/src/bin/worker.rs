@@ -7,7 +7,7 @@ use chat_infrastructure::{Chat, RemoveProjectConversationsTask};
 use projects_infrastructure::{EngineSandboxRuntime, SyncProjectSandboxTask};
 use server::Shutdown;
 use shared_application::Db;
-use shared_infrastructure::{Config, JobWorkers, SandboxEngine, Telemetry};
+use shared_infrastructure::{Config, JobWorkers, SandboxEngine, SandboxWorkspaces, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -25,7 +25,9 @@ async fn main() -> anyhow::Result<()> {
     ));
     match config.sandbox {
         Some(sandbox) => {
-            let engine = SandboxEngine::connect(sandbox)
+            let workspaces = SandboxWorkspaces::open(&config.workspaces)
+                .with_context(|| format!("opening {}", config.workspaces.dir.display()))?;
+            let engine = SandboxEngine::connect(sandbox, workspaces)
                 .await
                 .context("connecting to the container engine")?;
             workers.spawn(SyncProjectSandboxTask::new(db, EngineSandboxRuntime::new(engine)));

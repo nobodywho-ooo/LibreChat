@@ -1,8 +1,11 @@
 use anyhow::Context;
 use chat_infrastructure::{Chat, EngineCodeSandbox, VllmClient, WebSearchClient};
+use files_infrastructure::{
+    Files, HostProjectWorkspace, PgFileJobs, PgProjectMemberRepository, PgUserNameRepository,
+};
 use server::{AppState, Shutdown};
 use shared_application::Db;
-use shared_infrastructure::{Config, KratosClient, SandboxEngine, Telemetry};
+use shared_infrastructure::{Config, KratosClient, SandboxEngine, SandboxWorkspaces, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -19,9 +22,11 @@ async fn main() -> anyhow::Result<()> {
         &config.vllm_model,
     )?;
     let web_search = config.web_search.as_ref().map(WebSearchClient::new).transpose()?;
+    let workspaces = SandboxWorkspaces::open(&config.workspaces)
+        .with_context(|| format!("opening {}", config.workspaces.dir.display()))?;
     let sandbox = match config.sandbox.clone() {
         Some(sandbox) => Some(EngineCodeSandbox::new(
-            SandboxEngine::connect(sandbox)
+            SandboxEngine::connect(sandbox, workspaces.clone())
                 .await
                 .context("connecting to the container engine")?,
         )),
@@ -41,6 +46,12 @@ async fn main() -> anyhow::Result<()> {
             user_management: user_management_infrastructure::Service::default(),
             chat: Chat::new(db.clone(), model, web_search, sandbox),
             projects: projects_infrastructure::Projects::default(),
+            files: Files::new(
+                PgProjectMemberRepository,
+                PgUserNameRepository,
+                HostProjectWorkspace::new(workspaces, config.workspaces.max_upload_bytes),
+                PgFileJobs,
+            ),
             audit: audit_infrastructure::Audit::default(),
         }
         .build_router(),

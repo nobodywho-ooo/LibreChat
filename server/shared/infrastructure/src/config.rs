@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -20,7 +21,14 @@ pub struct Config {
     pub vllm_api_key: Option<String>,
     pub vllm_model: String,
     pub web_search: Option<WebSearchConfig>,
+    pub workspaces: WorkspacesConfig,
     pub sandbox: Option<SandboxConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkspacesConfig {
+    pub dir: PathBuf,
+    pub max_upload_bytes: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +53,7 @@ pub struct SandboxConfig {
     pub pids_limit: i64,
     pub python_package: String,
     pub run_timeout_secs: u64,
+    pub workspaces_host_dir: Option<PathBuf>,
 }
 
 impl SandboxConfig {
@@ -72,7 +81,24 @@ impl SandboxConfig {
             pids_limit,
             python_package: Config::read_optional("SANDBOX_PYTHON_PACKAGE", "nixpkgs#python3"),
             run_timeout_secs,
+            workspaces_host_dir: Config::read_nonempty("SANDBOX_WORKSPACES_HOST_DIR").map(PathBuf::from),
         }))
+    }
+}
+
+impl WorkspacesConfig {
+    fn from_env() -> Result<Self, ConfigError> {
+        let max_upload_mib: u64 = Config::read_parsed("FILES_MAX_UPLOAD_MIB", "100")?;
+        if max_upload_mib == 0 {
+            return Err(ConfigError::Invalid {
+                name: "FILES_MAX_UPLOAD_MIB",
+                reason: "must be positive".into(),
+            });
+        }
+        Ok(Self {
+            dir: PathBuf::from(Config::read_optional("WORKSPACES_DIR", "./data/workspaces")),
+            max_upload_bytes: max_upload_mib * 1024 * 1024,
+        })
     }
 }
 
@@ -117,6 +143,7 @@ impl Config {
             vllm_api_key: Self::read_nonempty("VLLM_API_KEY"),
             vllm_model: Self::read_optional("VLLM_MODEL", "default"),
             web_search: WebSearchConfig::from_env()?,
+            workspaces: WorkspacesConfig::from_env()?,
             sandbox: SandboxConfig::from_env()?,
         })
     }

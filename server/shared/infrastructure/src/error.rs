@@ -20,6 +20,8 @@ pub enum ApiError {
     /// The request clashes with the current state: a stale version, a taken name.
     #[error("conflict: {code}")]
     Conflict { code: &'static str },
+    #[error("payload too large: {code}")]
+    PayloadTooLarge { code: &'static str },
     #[error("not implemented")]
     NotImplemented,
     /// A dependency we call (Kratos) is unreachable or answered unexpectedly.
@@ -42,6 +44,7 @@ impl ApiError {
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict { code } => (StatusCode::CONFLICT, code),
+            Self::PayloadTooLarge { code } => (StatusCode::PAYLOAD_TOO_LARGE, code),
             Self::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
             Self::BadGateway => (StatusCode::BAD_GATEWAY, "upstream_unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),

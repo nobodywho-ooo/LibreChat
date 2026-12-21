@@ -31,11 +31,15 @@ pub const RUN_PYTHON_TOOL: ToolDefinition = ToolDefinition {
     name: "run_python",
     description: concat!(
         "Run Python 3 code in this project's sandbox, a Linux machine that keeps its files in ",
-        "the working directory /workspace between runs. Use it for calculations, data processing ",
-        "and anything you would otherwise have to guess. The code runs as a script: print what ",
+        "the working directory /workspace between runs. /workspace holds the project's files, ",
+        "which its members also see in the project's file browser: save there what you make for ",
+        "them. Files members uploaded can be read but not changed, renamed or deleted, except in ",
+        "folders you created; write changed copies under a new name. Use it for calculations, data ",
+        "processing, working with these files and anything you would otherwise have to guess. You ",
+        "run as an unprivileged user. The code runs as a script: print what ",
         "you need to see. Standard output and standard error are returned, each cut off after ",
         "16 KB. A run is stopped after a time limit. The machine can reach the internet, so ",
-        "`pip install` works."
+        "`pip install` works; packages go to your home directory."
     ),
     parameters: &[ToolParameter {
         name: "code",

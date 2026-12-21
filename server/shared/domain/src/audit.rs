@@ -51,6 +51,20 @@ pub enum AuditEvent {
         from: Option<ProjectId>,
         to: Option<ProjectId>,
     },
+    ProjectFileUploaded {
+        project: ProjectId,
+        path: String,
+        size: u64,
+    },
+    ProjectFileMoved {
+        project: ProjectId,
+        from: String,
+        to: String,
+    },
+    ProjectFileRemoved {
+        project: ProjectId,
+        path: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -22,6 +22,9 @@ enum ActionRow {
     ConversationRenamed,
     ConversationDeleted,
     ConversationMoved,
+    ProjectFileUploaded,
+    ProjectFileMoved,
+    ProjectFileRemoved,
 }
 
 impl From<&AuditEvent> for ActionRow {
@@ -37,6 +40,9 @@ impl From<&AuditEvent> for ActionRow {
             AuditEvent::ConversationRenamed { .. } => Self::ConversationRenamed,
             AuditEvent::ConversationDeleted { .. } => Self::ConversationDeleted,
             AuditEvent::ConversationMoved { .. } => Self::ConversationMoved,
+            AuditEvent::ProjectFileUploaded { .. } => Self::ProjectFileUploaded,
+            AuditEvent::ProjectFileMoved { .. } => Self::ProjectFileMoved,
+            AuditEvent::ProjectFileRemoved { .. } => Self::ProjectFileRemoved,
         }
     }
 }

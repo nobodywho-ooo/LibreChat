@@ -3,13 +3,21 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chat_infrastructure::{Chat, VllmClient};
+use files_infrastructure::{
+    Files, HostProjectWorkspace, PgFileJobs, PgProjectMemberRepository, PgUserNameRepository,
+};
 use http_body_util::BodyExt;
 use shared_application::Db;
-use shared_infrastructure::{Config, KratosClient};
+use shared_infrastructure::{Config, KratosClient, SandboxWorkspaces, WorkspacesConfig};
 use tower::ServiceExt;
 
-fn build_app(pool: sqlx::PgPool) -> axum::Router {
+fn build_app(pool: sqlx::PgPool, workspaces_dir: &std::path::Path) -> axum::Router {
     let config = Config::from_env().unwrap();
+    let workspaces = SandboxWorkspaces::open(&WorkspacesConfig {
+        dir: workspaces_dir.to_owned(),
+        max_upload_bytes: 1024,
+    })
+    .unwrap();
     let kratos = KratosClient::new(&config.kratos_public_url).unwrap();
     let model = VllmClient::new(&config.vllm_base_url, None, &config.vllm_model).unwrap();
     let db = Db::from_pool(pool);
@@ -19,6 +27,12 @@ fn build_app(pool: sqlx::PgPool) -> axum::Router {
         user_management: user_management_infrastructure::Service::default(),
         chat: Chat::new(db, model, None, None),
         projects: projects_infrastructure::Projects::default(),
+        files: Files::new(
+            PgProjectMemberRepository,
+            PgUserNameRepository,
+            HostProjectWorkspace::new(workspaces, 1024),
+            PgFileJobs,
+        ),
         audit: audit_infrastructure::Audit::default(),
     }
     .build_router()
@@ -26,7 +40,8 @@ fn build_app(pool: sqlx::PgPool) -> axum::Router {
 
 #[sqlx::test]
 async fn ready_checks_database(pool: sqlx::PgPool) {
-    let res = build_app(pool)
+    let workspaces = tempfile::tempdir().unwrap();
+    let res = build_app(pool, workspaces.path())
         .oneshot(Request::get("/health/ready").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -36,7 +51,8 @@ async fn ready_checks_database(pool: sqlx::PgPool) {
 
 #[sqlx::test]
 async fn unported_api_route_is_501(pool: sqlx::PgPool) {
-    let res = build_app(pool)
+    let workspaces = tempfile::tempdir().unwrap();
+    let res = build_app(pool, workspaces.path())
         .oneshot(Request::get("/api/convos").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -48,7 +64,8 @@ async fn unported_api_route_is_501(pool: sqlx::PgPool) {
 
 #[sqlx::test]
 async fn user_without_session_is_401(pool: sqlx::PgPool) {
-    let res = build_app(pool)
+    let workspaces = tempfile::tempdir().unwrap();
+    let res = build_app(pool, workspaces.path())
         .oneshot(Request::get("/api/user").body(Body::empty()).unwrap())
         .await
         .unwrap();

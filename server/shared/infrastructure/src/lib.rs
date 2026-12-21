@@ -13,7 +13,7 @@ pub mod sandbox;
 pub mod telemetry;
 
 pub use auth::{Authenticator, CurrentActor};
-pub use config::{Config, SandboxConfig, WebSearchConfig};
+pub use config::{Config, SandboxConfig, WebSearchConfig, WorkspacesConfig};
 pub use error::ApiError;
 pub use jobs::{
     AuditEventPayload, JobPayload, JobQueue, JobWorkers, ProjectChangePayload, ProjectConversationsAction,
@@ -22,5 +22,5 @@ pub use jobs::{
 pub use kratos::KratosClient;
 pub use kratos::proxy::KratosProxy;
 pub use pagination::{PageQuery, PageToken};
-pub use sandbox::{ExecOutput, SandboxEngine, SandboxEngineError};
+pub use sandbox::{ExecOutput, SandboxEngine, SandboxEngineError, SandboxWorkspaces};
 pub use telemetry::Telemetry;

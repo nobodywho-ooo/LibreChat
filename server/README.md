@@ -32,6 +32,13 @@ answer `501 {"code":"not_implemented"}`.
     cargo run --bin api                          # http://127.0.0.1:3180
     cargo run --bin worker                       # jobs; set SANDBOX_SOCKET for project sandboxes
 
+Project files are host directories under `WORKSPACES_DIR`, bind-mounted into
+each project's container, where the agent runs as uid 1000. Ownership protects
+what members upload, so in production that uid must map to a host user other
+than the one the api runs as, and the api needs `CAP_DAC_OVERRIDE` and
+`CAP_FOWNER` to manage the agent's files. The directory should sit on a
+filesystem mounted `nosuid,nodev`, with `fs.protected_hardlinks` enabled.
+
 Point the Vite dev server at it:
 
     BACKEND_PORT=3180 npm run frontend:dev

@@ -23,6 +23,7 @@ pub struct AppState {
     pub user_management: user_management_infrastructure::Service,
     pub chat: chat_infrastructure::Chat,
     pub projects: projects_infrastructure::Projects,
+    pub files: files_infrastructure::Files,
     pub audit: audit_infrastructure::Audit,
 }
 
@@ -56,6 +57,12 @@ impl FromRef<AppState> for projects_infrastructure::Projects {
     }
 }
 
+impl FromRef<AppState> for files_infrastructure::Files {
+    fn from_ref(state: &AppState) -> Self {
+        state.files.clone()
+    }
+}
+
 impl FromRef<AppState> for audit_infrastructure::Audit {
     fn from_ref(state: &AppState) -> Self {
         state.audit.clone()
@@ -85,6 +92,7 @@ impl AppState {
             .merge(user_management_infrastructure::UserEndpoints::build_router())
             .merge(chat_infrastructure::ChatEndpoints::build_router())
             .merge(projects_infrastructure::ProjectEndpoints::build_router())
+            .merge(files_infrastructure::FileEndpoints::build_router())
             .merge(audit_infrastructure::AuditEndpoints::build_router())
             .nest("/identity", KratosProxy::build_router())
             .fallback(Self::respond_not_implemented);

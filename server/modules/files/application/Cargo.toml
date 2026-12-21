@@ -1,0 +1,16 @@
+[package]
+name = "files-application"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+files-domain = { path = "../domain" }
+shared-application.workspace = true
+shared-domain.workspace = true
+
+thiserror.workspace = true
+
+[lints]
+workspace = true

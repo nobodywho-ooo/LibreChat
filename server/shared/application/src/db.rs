@@ -83,6 +83,13 @@ impl<T> Committed<T> {
     pub fn into_inner(self) -> T {
         self.0
     }
+
+    pub async fn try_map<U, E, F>(self, f: impl FnOnce(T) -> F) -> Result<Committed<U>, E>
+    where
+        F: Future<Output = Result<U, E>>,
+    {
+        Ok(Committed(f(self.0).await?))
+    }
 }
 
 #[cfg(feature = "http")]

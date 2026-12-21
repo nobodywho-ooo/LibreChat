@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use bollard::errors::Error as DockerError;
@@ -15,15 +16,24 @@ use futures::{StreamExt, TryStreamExt};
 use shared_domain::ProjectId;
 use tokio::io::AsyncWriteExt;
 
+use super::SandboxWorkspaces;
 use crate::SandboxConfig;
 
 const REQUEST_TIMEOUT_SECS: u64 = 120;
 const PROJECT_LABEL: &str = "librechat.project_id";
 const WORKSPACE: &str = "/workspace";
+const AGENT_USER: &str = "1000:1000";
+const AGENT_HOME: &str = "/home/agent";
 const TOOLS_PROFILE: &str = "/nix/var/nix/profiles/sandbox";
 const IMAGE_PATH: &str =
     "/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/nix/var/nix/profiles/default/sbin";
 const MAX_OUTPUT_BYTES: usize = 16 * 1024;
+
+#[derive(Debug, Clone, Copy)]
+enum ExecUser {
+    Root,
+    Agent,
+}
 
 #[derive(Debug, thiserror::Error)]
 #[error("sandbox engine: {0}")]
@@ -41,10 +51,15 @@ pub struct ExecOutput {
 pub struct SandboxEngine {
     docker: Docker,
     config: SandboxConfig,
+    workspaces: SandboxWorkspaces,
+    host_workspaces: SandboxWorkspaces,
 }
 
 impl SandboxEngine {
-    pub async fn connect(config: SandboxConfig) -> Result<Self, SandboxEngineError> {
+    pub async fn connect(
+        config: SandboxConfig,
+        workspaces: SandboxWorkspaces,
+    ) -> Result<Self, SandboxEngineError> {
         // bollard speaks a newer API version than Podman's compat API (and many Docker
         // daemons) accept; negotiating drops to the engine's maximum.
         let docker = Docker::connect_with_socket(&config.socket, REQUEST_TIMEOUT_SECS, API_DEFAULT_VERSION)
@@ -52,11 +67,24 @@ impl SandboxEngine {
             .negotiate_version()
             .await
             .map_err(Self::to_engine_error)?;
-        Ok(Self { docker, config })
+        let host_workspaces = match &config.workspaces_host_dir {
+            Some(dir) => SandboxWorkspaces::from_host_dir(dir.clone()),
+            None => workspaces.clone(),
+        };
+        Ok(Self {
+            docker,
+            config,
+            workspaces,
+            host_workspaces,
+        })
     }
 
     pub async fn ensure_running(&self, project: ProjectId) -> Result<(), SandboxEngineError> {
         let name = Self::format_resource_name(project);
+        self.workspaces
+            .ensure_project_dirs(project)
+            .await
+            .map_err(|err| SandboxEngineError(err.to_string()))?;
         match self.docker.inspect_container(&name, None).await {
             Ok(_) => {}
             Err(err) if Self::is_status(&err, 404) => {
@@ -66,7 +94,7 @@ impl SandboxEngine {
                 let options = CreateContainerOptionsBuilder::default().name(&name).build();
                 let created = self
                     .docker
-                    .create_container(Some(options), self.build_container_body(project, &name))
+                    .create_container(Some(options), self.build_container_body(project))
                     .await;
                 match created {
                     Ok(_) => {}
@@ -96,9 +124,13 @@ impl SandboxEngine {
             .remove_volume(&name, None::<RemoveVolumeOptions>)
             .await
         {
-            Err(err) if !Self::is_status(&err, 404) => Err(Self::to_engine_error(err)),
-            _ => Ok(()),
+            Err(err) if !Self::is_status(&err, 404) => return Err(Self::to_engine_error(err)),
+            _ => {}
         }
+        self.workspaces
+            .remove_project_dirs(project)
+            .await
+            .map_err(|err| SandboxEngineError(err.to_string()))
     }
 
     pub async fn execute(
@@ -111,7 +143,7 @@ impl SandboxEngine {
         let limit = self.config.run_timeout_secs.to_string();
         let mut cmd = vec!["timeout", "--kill-after=5", limit.as_str()];
         cmd.extend_from_slice(command);
-        let run = self.run_exec(&name, &cmd, stdin);
+        let run = self.run_exec(&name, &cmd, stdin, ExecUser::Agent);
         // `timeout` inside the container ends the command; this only guards against an
         // engine that stops answering.
         let grace = Duration::from_secs(self.config.run_timeout_secs + 30);
@@ -128,7 +160,12 @@ impl SandboxEngine {
         name: &str,
         command: &[&str],
         stdin: &str,
+        user: ExecUser,
     ) -> Result<ExecOutput, SandboxEngineError> {
+        let (user, env) = match user {
+            ExecUser::Root => ("0:0".to_owned(), None),
+            ExecUser::Agent => (AGENT_USER.to_owned(), Some(Self::build_agent_env())),
+        };
         let exec = self
             .docker
             .create_exec(
@@ -139,6 +176,8 @@ impl SandboxEngine {
                     attach_stdout: Some(true),
                     attach_stderr: Some(true),
                     working_dir: Some(WORKSPACE.to_owned()),
+                    user: Some(user),
+                    env,
                     ..Default::default()
                 },
             )
@@ -192,11 +231,14 @@ impl SandboxEngine {
 
     async fn install_tools_if_missing(&self, name: &str) -> Result<(), SandboxEngineError> {
         let script = format!(
-            "test -x {TOOLS_PROFILE}/bin/python3 || nix --extra-experimental-features 'nix-command flakes' \
-             profile install --profile {TOOLS_PROFILE} {}",
+            "mkdir -p {AGENT_HOME} && chown {AGENT_USER} {AGENT_HOME} && \
+             {{ test -x {TOOLS_PROFILE}/bin/python3 || nix --extra-experimental-features 'nix-command flakes' \
+             profile install --profile {TOOLS_PROFILE} {}; }}",
             self.config.python_package
         );
-        let output = self.run_exec(name, &["sh", "-c", &script], "").await?;
+        let output = self
+            .run_exec(name, &["sh", "-c", &script], "", ExecUser::Root)
+            .await?;
         if output.exit_code != Some(0) {
             return Err(SandboxEngineError(format!(
                 "installing Python failed: {}",
@@ -204,6 +246,14 @@ impl SandboxEngine {
             )));
         }
         Ok(())
+    }
+
+    fn build_agent_env() -> Vec<String> {
+        vec![
+            format!("HOME={AGENT_HOME}"),
+            format!("PATH={AGENT_HOME}/.local/bin:{TOOLS_PROFILE}/bin:{IMAGE_PATH}"),
+            "PIP_USER=1".to_owned(),
+        ]
     }
 
     fn append_capped(buffer: &mut Vec<u8>, message: &[u8]) {
@@ -234,7 +284,7 @@ impl SandboxEngine {
         Ok(())
     }
 
-    fn build_container_body(&self, project: ProjectId, name: &str) -> ContainerCreateBody {
+    fn build_container_body(&self, project: ProjectId) -> ContainerCreateBody {
         ContainerCreateBody {
             image: Some(self.config.image.clone()),
             cmd: Some(vec!["sleep".to_owned(), "infinity".to_owned()]),
@@ -262,14 +312,20 @@ impl SandboxEngine {
                 }),
                 mounts: Some(vec![Mount {
                     target: Some(WORKSPACE.to_owned()),
-                    source: Some(name.to_owned()),
-                    typ: Some(MountType::VOLUME),
+                    source: Some(Self::format_host_path(
+                        self.host_workspaces.locate_files_dir(project),
+                    )),
+                    typ: Some(MountType::BIND),
                     ..Default::default()
                 }]),
                 ..Default::default()
             }),
             ..Default::default()
         }
+    }
+
+    fn format_host_path(path: PathBuf) -> String {
+        path.to_string_lossy().into_owned()
     }
 
     fn is_status(err: &DockerError, status: u16) -> bool {

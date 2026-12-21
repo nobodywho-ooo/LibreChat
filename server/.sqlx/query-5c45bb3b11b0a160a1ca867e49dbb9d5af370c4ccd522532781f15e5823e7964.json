@@ -22,7 +22,10 @@
                 "conversation_created",
                 "conversation_renamed",
                 "conversation_deleted",
-                "conversation_moved"
+                "conversation_moved",
+                "project_file_uploaded",
+                "project_file_moved",
+                "project_file_removed"
               ]
             }
           }

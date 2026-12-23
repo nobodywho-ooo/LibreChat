@@ -83,6 +83,7 @@ export {
   sharedFileDownload,
   buildLoginRedirectUrl,
   projectFileContent,
+  projectFileView,
 } from './api-endpoints';
 export { default as request } from './request';
 export { dataService };

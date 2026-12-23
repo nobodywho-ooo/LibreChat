@@ -113,6 +113,16 @@ impl TestApp {
         self.router.clone().oneshot(request).await.unwrap()
     }
 
+    async fn fetch_range(&self, uri: &str, token: &str, range: &str) -> Response {
+        let request = Request::builder()
+            .uri(uri)
+            .header("x-session-token", token)
+            .header("range", range)
+            .body(Body::empty())
+            .unwrap();
+        self.router.clone().oneshot(request).await.unwrap()
+    }
+
     async fn call(&self, method: Method, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
@@ -189,6 +199,7 @@ async fn files_are_uploaded_listed_downloaded_moved_and_removed(pool: sqlx::PgPo
     assert_eq!(status, StatusCode::OK);
     assert_eq!(root["entries"][0]["name"], "plán Q3.txt");
     assert_eq!(root["entries"][0]["kind"], "file");
+    assert_eq!(root["entries"][0]["opensInBrowser"], true);
     assert_eq!(root["truncated"], false);
     assert_eq!(root["protectsUploads"], true);
 
@@ -209,6 +220,40 @@ async fn files_are_uploaded_listed_downloaded_moved_and_removed(pool: sqlx::PgPo
         &download.into_body().collect().await.unwrap().to_bytes()[..],
         b"hello"
     );
+
+    let shown = app
+        .send_bytes(
+            Method::GET,
+            &format!("{content}?path=plán%20Q3.txt&inline=true"),
+            "gus",
+            b"",
+        )
+        .await;
+    let headers = shown.headers();
+    assert_eq!(headers["content-type"], "text/plain; charset=utf-8");
+    assert_eq!(headers["content-security-policy"], "sandbox");
+    assert!(
+        headers["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("inline; ")
+    );
+    let part = app
+        .fetch_range(
+            &format!("{content}?path=plán%20Q3.txt&inline=true"),
+            "gus",
+            "bytes=1-3",
+        )
+        .await;
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()["content-range"], "bytes 1-3/5");
+    assert_eq!(part.headers()["content-length"], "3");
+    assert_eq!(&part.into_body().collect().await.unwrap().to_bytes()[..], b"ell");
+    let beyond = app
+        .fetch_range(&format!("{content}?path=plán%20Q3.txt"), "gus", "bytes=9-")
+        .await;
+    assert_eq!(beyond.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(beyond.headers()["content-range"], "bytes */5");
 
     let (status, dir) = app
         .call(

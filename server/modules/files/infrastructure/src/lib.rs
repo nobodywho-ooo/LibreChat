@@ -1,5 +1,6 @@
 mod endpoints;
 mod external;
+mod file_delivery;
 mod file_json;
 mod jobs;
 mod repositories;

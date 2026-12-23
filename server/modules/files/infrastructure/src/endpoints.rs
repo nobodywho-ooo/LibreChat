@@ -1,6 +1,6 @@
 use axum::body::Body;
 use axum::extract::{FromRef, Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,10 +14,12 @@ use serde::Deserialize;
 use shared_application::{Committed, Db};
 use shared_domain::{Actor, ProjectId};
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use crate::Files;
+use crate::file_delivery::{BrowserMedia, ByteRange, UnsatisfiableRange};
 use crate::file_json::{EntryJson, FolderSizesJson, ListingJson};
 
 pub struct FileEndpoints;
@@ -30,6 +32,13 @@ struct ListQuery {
 #[derive(Deserialize)]
 struct PathQuery {
     path: String,
+}
+
+#[derive(Deserialize)]
+struct DownloadQuery {
+    path: String,
+    #[serde(default)]
+    inline: bool,
 }
 
 #[derive(Deserialize)]
@@ -124,26 +133,77 @@ impl FileEndpoints {
         State(files): State<Files>,
         CurrentActor { actor, .. }: CurrentActor,
         Path(id): Path<Uuid>,
-        Query(query): Query<PathQuery>,
+        Query(query): Query<DownloadQuery>,
+        headers: HeaderMap,
     ) -> Result<Committed<Response>, ApiError> {
         let path = Self::parse_path(&query.path)?;
         Self::authorize_read(&db, &files, actor, id)
             .await?
             .try_map(|access| async move {
-                let download = files.download(&access, path).await.map_err(|err| match err {
+                let mut download = files.download(&access, path).await.map_err(|err| match err {
                     DownloadFileError::Workspace(err) => Self::reject_workspace_error(err),
                 })?;
-                Response::builder()
-                    .header(header::CONTENT_TYPE, "application/octet-stream")
-                    .header(header::CONTENT_LENGTH, download.len)
+                let media_type = query
+                    .inline
+                    .then(|| BrowserMedia::find_media_type(&download.name))
+                    .flatten();
+                let requested = headers.get(header::RANGE).and_then(|value| value.to_str().ok());
+                let range = match requested.map(|value| ByteRange::parse(value, download.len)) {
+                    None => None,
+                    Some(Ok(range)) => range,
+                    Some(Err(UnsatisfiableRange)) => {
+                        return Response::builder()
+                            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                            .header(header::CONTENT_RANGE, format!("bytes */{}", download.len))
+                            .body(Body::empty())
+                            .map_err(|err| ApiError::Internal(err.into()));
+                    }
+                };
+                let mut response = Response::builder()
+                    .header(
+                        header::CONTENT_TYPE,
+                        media_type.unwrap_or("application/octet-stream"),
+                    )
                     .header(
                         header::CONTENT_DISPOSITION,
-                        Self::format_content_disposition(&download.name),
+                        Self::format_content_disposition(
+                            if media_type.is_some() {
+                                "inline"
+                            } else {
+                                "attachment"
+                            },
+                            &download.name,
+                        ),
                     )
-                    .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-                    .header(header::CONTENT_SECURITY_POLICY, "sandbox")
-                    .body(Body::from_stream(ReaderStream::new(download.file)))
-                    .map_err(|err| ApiError::Internal(err.into()))
+                    .header(header::ACCEPT_RANGES, "bytes")
+                    .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+                // Browsers refuse to show a PDF in a sandboxed document. Their PDF viewers run
+                // the file's scripts, if at all, apart from our origin.
+                if !media_type.is_some_and(BrowserMedia::is_pdf) {
+                    response = response.header(header::CONTENT_SECURITY_POLICY, "sandbox");
+                }
+                let body = match range {
+                    Some(range) => {
+                        download
+                            .file
+                            .seek(std::io::SeekFrom::Start(range.start))
+                            .await
+                            .map_err(|err| ApiError::Internal(err.into()))?;
+                        response = response
+                            .status(StatusCode::PARTIAL_CONTENT)
+                            .header(header::CONTENT_LENGTH, range.len())
+                            .header(
+                                header::CONTENT_RANGE,
+                                format!("bytes {}-{}/{}", range.start, range.end, download.len),
+                            );
+                        Body::from_stream(ReaderStream::new(download.file.take(range.len())))
+                    }
+                    None => {
+                        response = response.header(header::CONTENT_LENGTH, download.len);
+                        Body::from_stream(ReaderStream::new(download.file))
+                    }
+                };
+                response.body(body).map_err(|err| ApiError::Internal(err.into()))
             })
             .await
     }
@@ -268,7 +328,7 @@ impl FileEndpoints {
         WorkspacePath::parse(raw).map_err(|_| ApiError::BadRequest { code: "invalid_path" })
     }
 
-    fn format_content_disposition(name: &str) -> String {
+    fn format_content_disposition(disposition: &str, name: &str) -> String {
         let fallback: String = name
             .chars()
             .map(|c| match c {
@@ -285,7 +345,7 @@ impl FileEndpoints {
                 _ => format!("%{byte:02X}"),
             })
             .collect();
-        format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
+        format!("{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
     }
 
     fn reject_unauthorized(err: AuthorizeFilesError) -> ApiError {

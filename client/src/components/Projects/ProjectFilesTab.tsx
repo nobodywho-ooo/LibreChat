@@ -1,21 +1,31 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useSearchParams } from 'react-router-dom';
-import { projectFileContent } from 'librechat-data-provider';
+import { projectFileContent, projectFileView } from 'librechat-data-provider';
 import { Button, DropdownPopup, Input, Skeleton, buttonVariants } from '@librechat/client';
 import {
   Download,
   Ellipsis,
   File,
+  FileArchive,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FileJson,
   FilePen,
+  FileSpreadsheet,
+  FileText,
+  FileVideo,
   Folder,
   FolderPlus,
   Link2,
   Plus,
+  Presentation,
   Trash2,
   X,
 } from 'lucide-react';
 import type { TChatProject, TFolderSize, TWorkspaceEntry } from 'librechat-data-provider';
+import type { LucideIcon } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
 import type { MenuItemProps } from '~/common';
 import {
@@ -102,6 +112,32 @@ function downloadEntry(projectId: string, entry: TWorkspaceEntry) {
   link.click();
 }
 
+const FILE_ICONS: [LucideIcon, string][] = [
+  [FileText, 'pdf doc docx odt rtf txt md markdown log'],
+  [FileSpreadsheet, 'xls xlsx xlsm ods csv tsv'],
+  [Presentation, 'ppt pptx odp key'],
+  [FileImage, 'png jpg jpeg gif webp svg bmp tif tiff heic avif ico'],
+  [FileVideo, 'mp4 mov webm mkv avi m4v'],
+  [FileAudio, 'mp3 wav ogg flac m4a aac opus'],
+  [FileArchive, 'zip tar gz tgz bz2 xz 7z rar'],
+  [FileJson, 'json jsonl yaml yml toml xml'],
+  [FileCode, 'py js jsx ts tsx rs go java c h cpp rb php sh sql html css ipynb r'],
+];
+
+const ICONS_BY_EXTENSION = new Map(
+  FILE_ICONS.flatMap(([icon, extensions]) =>
+    extensions.split(' ').map((extension) => [extension, icon] as const),
+  ),
+);
+
+function findFileIcon(name: string): LucideIcon {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) {
+    return File;
+  }
+  return ICONS_BY_EXTENSION.get(name.slice(dot + 1).toLowerCase()) ?? File;
+}
+
 function EntryIcon({ entry }: { entry: TWorkspaceEntry }) {
   const className = 'text-text-secondary size-3.5 shrink-0';
   if (entry.kind === 'directory') {
@@ -110,7 +146,58 @@ function EntryIcon({ entry }: { entry: TWorkspaceEntry }) {
   if (entry.kind === 'symlink') {
     return <Link2 className={className} aria-hidden="true" />;
   }
-  return <File className={className} aria-hidden="true" />;
+  const Icon = findFileIcon(entry.name);
+  return <Icon className={className} aria-hidden="true" />;
+}
+
+const ENTRY_LINK_CLASS =
+  'focus-visible:ring-text-primary flex min-w-0 items-center gap-2 text-start focus-visible:ring-2 focus-visible:outline-hidden';
+
+function EntryName({
+  projectId,
+  entry,
+  onOpenDir,
+}: {
+  projectId: string;
+  entry: TWorkspaceEntry;
+  onOpenDir: (path: string) => void;
+}) {
+  const localize = useLocalize();
+  if (entry.kind === 'directory') {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenDir(entry.path)}
+        aria-label={localize('com_ui_project_files_open_folder', { name: entry.name })}
+        className={ENTRY_LINK_CLASS}
+      >
+        <EntryIcon entry={entry} />
+        <span className="truncate font-medium">{entry.name}</span>
+      </button>
+    );
+  }
+  if (entry.opensInBrowser) {
+    return (
+      <a
+        href={projectFileView(projectId, entry.path)}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={entry.name}
+        className={cn(ENTRY_LINK_CLASS, 'hover:underline')}
+      >
+        <EntryIcon entry={entry} />
+        <span className="truncate font-medium">{entry.name}</span>
+      </a>
+    );
+  }
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <EntryIcon entry={entry} />
+      <span className="truncate font-medium" title={entry.name}>
+        {entry.name}
+      </span>
+    </span>
+  );
 }
 
 function EntryOptions({
@@ -582,26 +669,7 @@ export default function ProjectFilesTab({ project }: { project: TChatProject }) 
                   >
                     <td className="max-w-0 px-3.5">
                       <div className="flex items-center gap-2">
-                        {entry.kind === 'directory' ? (
-                          <button
-                            type="button"
-                            onClick={() => openDir(entry.path)}
-                            aria-label={localize('com_ui_project_files_open_folder', {
-                              name: entry.name,
-                            })}
-                            className="focus-visible:ring-text-primary flex min-w-0 items-center gap-2 text-start focus-visible:ring-2 focus-visible:outline-hidden"
-                          >
-                            <EntryIcon entry={entry} />
-                            <span className="truncate font-medium">{entry.name}</span>
-                          </button>
-                        ) : (
-                          <span className="flex min-w-0 items-center gap-2">
-                            <EntryIcon entry={entry} />
-                            <span className="truncate font-medium" title={entry.name}>
-                              {entry.name}
-                            </span>
-                          </span>
-                        )}
+                        <EntryName projectId={project._id} entry={entry} onOpenDir={openDir} />
                       </div>
                     </td>
                     <td className="text-text-secondary text-2xs px-3.5 text-end tabular-nums">

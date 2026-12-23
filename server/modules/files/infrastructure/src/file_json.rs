@@ -5,6 +5,8 @@ use files_domain::{FolderSize, WorkspaceEntry, WorkspaceEntryKind, WorkspaceList
 use serde::Serialize;
 use shared_domain::UserId;
 
+use crate::file_delivery::BrowserMedia;
+
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 enum EntryKindJson {
@@ -51,12 +53,15 @@ pub(crate) struct EntryJson {
     modified_at: Option<DateTime<Utc>>,
     owner: OwnerJson,
     created_by: Option<String>,
+    opens_in_browser: bool,
 }
 
 impl EntryJson {
     pub(crate) fn from_entry(entry: WorkspaceEntry, names: &HashMap<UserId, String>) -> Self {
         Self {
             created_by: entry.created_by.and_then(|author| names.get(&author).cloned()),
+            opens_in_browser: matches!(entry.kind, WorkspaceEntryKind::File)
+                && BrowserMedia::find_media_type(entry.path.file_name()).is_some(),
             name: entry.path.file_name().to_owned(),
             path: entry.path.to_string(),
             kind: entry.kind.into(),

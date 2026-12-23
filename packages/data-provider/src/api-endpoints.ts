@@ -275,6 +275,10 @@ export const projectFileContent = (projectId: string, path: string, overwrite = 
     overwrite ? '&overwrite=true' : ''
   }`;
 
+/** Shown in the browser when it can display the type, downloaded otherwise. */
+export const projectFileView = (projectId: string, path: string) =>
+  `${projectById(projectId)}/files/content?path=${encodeURIComponent(path)}&inline=true`;
+
 export const projectFolderSizes = (projectId: string, path?: string) =>
   `${projectById(projectId)}/files/sizes${path ? `?path=${encodeURIComponent(path)}` : ''}`;
 

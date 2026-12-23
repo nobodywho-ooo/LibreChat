@@ -551,6 +551,8 @@ export type TWorkspaceEntry = {
   owner: TWorkspaceOwner;
   /** Name of the member who uploaded or created it; null for the assistant's entries. */
   createdBy: string | null;
+  /** The browser can show it (PDF, image, video, audio, text): open it instead of downloading. */
+  opensInBrowser: boolean;
 };
 
 export type TWorkspaceListing = {

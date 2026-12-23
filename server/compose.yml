@@ -36,6 +36,13 @@ services:
     command: serve -c /etc/config/kratos/kratos.yml --dev --watch-courier
     environment:
       DSN: postgres://kratos:kratos@postgres:5432/kratos?sslmode=disable
+      SELFSERVICE_METHODS_OIDC_ENABLED: ${MICROSOFT_SSO_ENABLED:-false}
+      SELFSERVICE_METHODS_OIDC_CONFIG_PROVIDERS: >-
+        [{"id": "microsoft", "provider": "microsoft", "label": "Microsoft",
+        "client_id": "${MICROSOFT_CLIENT_ID:-}", "client_secret": "${MICROSOFT_CLIENT_SECRET:-}",
+        "microsoft_tenant": "${MICROSOFT_TENANT_ID:-missing-tenant-id}",
+        "scope": ["openid", "profile", "email", "offline_access"],
+        "mapper_url": "file:///etc/config/kratos/microsoft.jsonnet"}]
     ports:
       - "127.0.0.1:4433:4433" # public
       - "127.0.0.1:4434:4434" # admin

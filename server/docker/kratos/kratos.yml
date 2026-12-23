@@ -1,6 +1,6 @@
 # Development config. Clients reach Kratos only through the Rust server's
 # /api/identity proxy (behind Vite on :3090), so base_url is that public path.
-# Methods beyond password (TOTP, passkeys, OIDC) are added with their UI.
+# Methods beyond password and Microsoft (TOTP, passkeys) are added with their UI.
 version: v1.3.1
 
 serve:
@@ -16,15 +16,20 @@ selfservice:
   methods:
     password:
       enabled: true
+    oidc:
+      enabled: false
   flows:
     error:
       ui_url: http://localhost:3090/auth/error
     login:
       ui_url: http://localhost:3090/login
     registration:
-      # Invite-only: accounts are created through the admin API. The proxy
-      # does not forward registration paths either.
-      enabled: false
+      enabled: true
+      ui_url: http://localhost:3090/login
+      after:
+        oidc:
+          hooks:
+            - hook: session
     settings:
       ui_url: http://localhost:3090/settings
     recovery:

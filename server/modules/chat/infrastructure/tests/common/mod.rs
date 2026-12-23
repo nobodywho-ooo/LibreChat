@@ -300,11 +300,6 @@ impl FakeSandbox {
 }
 
 impl CodeSandbox for FakeSandbox {
-    async fn run_python(&self, project: ProjectId, code: &str) -> Result<CodeRun, CodeSandboxError> {
-        self.runs.lock().unwrap().push((project, code.to_owned()));
-        Ok(self.run.clone())
-    }
-
     async fn run_bash(&self, project: ProjectId, command: &str) -> Result<CodeRun, CodeSandboxError> {
         self.runs.lock().unwrap().push((project, command.to_owned()));
         Ok(self.run.clone())

@@ -31,6 +31,7 @@ answer `501 {"code":"not_implemented"}`.
     cargo run --bin migrate
     cargo run --bin api                          # http://127.0.0.1:3180
     cargo run --bin worker                       # jobs; set SANDBOX_SOCKET for project sandboxes
+    docker build -t librechat-sandbox sandbox    # the image project sandboxes run; tests `doc` while building
 
 Project files are host directories under `WORKSPACES_DIR`, bind-mounted into
 each project's container, where the agent runs as uid 1000. Ownership protects

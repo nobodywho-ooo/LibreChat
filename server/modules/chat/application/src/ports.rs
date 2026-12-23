@@ -253,12 +253,6 @@ pub trait WebSearch: Send + Sync {
 pub struct CodeSandboxError(pub String);
 
 pub trait CodeSandbox: Send + Sync {
-    fn run_python(
-        &self,
-        project: ProjectId,
-        code: &str,
-    ) -> impl Future<Output = Result<CodeRun, CodeSandboxError>> + Send;
-
     fn run_bash(
         &self,
         project: ProjectId,

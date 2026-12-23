@@ -27,37 +27,23 @@ pub const WEB_SEARCH_TOOL: ToolDefinition = ToolDefinition {
     }],
 };
 
-pub const RUN_PYTHON_TOOL: ToolDefinition = ToolDefinition {
-    name: "run_python",
-    description: concat!(
-        "Run Python 3 code in this project's sandbox, a Linux machine that keeps its files in ",
-        "the working directory /workspace between runs. /workspace holds the project's files, ",
-        "which its members also see in the project's file browser: save there what you make for ",
-        "them. Files members uploaded can be read but not changed, renamed or deleted, except in ",
-        "folders you created; write changed copies under a new name. Use it for calculations, data ",
-        "processing, working with these files and anything you would otherwise have to guess. You ",
-        "run as an unprivileged user. The code runs as a script: print what ",
-        "you need to see. Standard output and standard error are returned, each cut off after ",
-        "16 KB. A run is stopped after a time limit. The machine can reach the internet, so ",
-        "`pip install` works; packages go to your home directory."
-    ),
-    parameters: &[ToolParameter {
-        name: "code",
-        description: "The Python source to run.",
-        required: true,
-    }],
-};
-
 pub const RUN_BASH_TOOL: ToolDefinition = ToolDefinition {
     name: "run_bash",
     description: concat!(
-        "Run a Bash script on the same sandbox machine as run_python, in the working directory ",
-        "/workspace, which holds the project's files. Use it to find and inspect those files: ",
-        "`ls -R`, `find . -name '*.pdf'`, `grep -rn 'term' .`, `head`, `wc`. Tools such as `file` ",
-        "and `pdftotext` are missing; read such files with run_python. The same rules apply as for ",
-        "run_python: you run as an unprivileged user, files members uploaded can be read but not ",
-        "changed except in folders you created, standard output and standard error are returned ",
-        "cut off after 16 KB each, and a run is stopped after a time limit."
+        "Run a Bash script on this project's sandbox, a Linux machine that keeps its files in the ",
+        "working directory /workspace between runs. /workspace holds the project's files, which its ",
+        "members also see in the project's file browser: save there what you make for them. Files ",
+        "members uploaded can be read but not changed, renamed or deleted, except in folders you ",
+        "created; write changed copies under a new name. Use it to find and inspect files (`ls -R`, ",
+        "`find . -name '*.pdf'`, `grep -rn 'term' .`, `head`, `wc`), for calculations, data ",
+        "processing and anything you would otherwise have to guess. To read a document (PDF, Word, ",
+        "Excel, PowerPoint or text), run `doc read <file>`: it prints the document as Markdown, ",
+        "long ones in parts, and the last line says how to continue; `--pages 3-5` reads only those ",
+        "PDF pages. Python 3 with openpyxl, python-docx and python-pptx is installed: run scripts ",
+        "with `python3 - <<'EOF'` and print what you need to see. You run as an unprivileged user; ",
+        "the machine can reach the internet, and ",
+        "`pip install` puts packages in your home directory. Standard output and standard error ",
+        "are returned, each cut off after 16 KB, and a run is stopped after a time limit."
     ),
     parameters: &[ToolParameter {
         name: "command",
@@ -93,7 +79,7 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
             .iter()
             .flat_map(|tool| match tool {
                 Tool::WebSearch => vec![WEB_SEARCH_TOOL],
-                Tool::RunCode => vec![RUN_PYTHON_TOOL, RUN_BASH_TOOL],
+                Tool::RunCode => vec![RUN_BASH_TOOL],
             })
             .collect()
     }
@@ -133,21 +119,8 @@ impl<S: WebSearch, C: CodeSandbox> ToolService<S, C> {
     async fn run(&self, request: &ToolRequest, project: Option<ProjectId>) -> ToolOutcome {
         match request {
             ToolRequest::WebSearch { query } => self.search_web(query).await,
-            ToolRequest::RunPython { code } => self.run_python(code, project).await,
+            ToolRequest::RunPython { .. } => ToolOutcome::Failed,
             ToolRequest::RunBash { command } => self.run_bash(command, project).await,
-        }
-    }
-
-    async fn run_python(&self, code: &str, project: Option<ProjectId>) -> ToolOutcome {
-        let (Some(sandbox), Some(project)) = (&self.sandbox, project) else {
-            return ToolOutcome::Failed;
-        };
-        match sandbox.run_python(project, code).await {
-            Ok(run) => ToolOutcome::Succeeded(ToolOutput::RunPython(run)),
-            Err(err) => {
-                tracing::warn!(error = %err, "running python failed");
-                ToolOutcome::Failed
-            }
         }
     }
 

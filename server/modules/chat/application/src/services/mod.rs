@@ -9,7 +9,7 @@ pub use conversation_service::{
     RenameConversationError,
 };
 pub use feedback_service::{FeedbackService, RatedMessage, SetFeedbackError};
-pub use tool_service::{RUN_BASH_TOOL, RUN_PYTHON_TOOL, ToolService, WEB_SEARCH_TOOL};
+pub use tool_service::{RUN_BASH_TOOL, ToolService, WEB_SEARCH_TOOL};
 pub use turn_service::{
     CompleteTurnError, CompletedTurn, GeneratedTurn, StartTurn, StartTurnError, StartedTurn, TurnEvent,
     TurnService,

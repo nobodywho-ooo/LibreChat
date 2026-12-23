@@ -51,13 +51,12 @@ pub struct SandboxConfig {
     pub memory_bytes: i64,
     pub nano_cpus: i64,
     pub pids_limit: i64,
-    pub python_package: String,
     pub run_timeout_secs: u64,
     pub workspaces_host_dir: Option<PathBuf>,
 }
 
 impl SandboxConfig {
-    const DEFAULT_IMAGE: &str = "docker.io/nixos/nix:2.31.2";
+    const DEFAULT_IMAGE: &str = "librechat-sandbox";
 
     fn from_env() -> Result<Option<Self>, ConfigError> {
         let Some(socket) = Config::read_nonempty("SANDBOX_SOCKET") else {
@@ -79,7 +78,6 @@ impl SandboxConfig {
             memory_bytes: memory_mib * 1024 * 1024,
             nano_cpus: (cpus * 1e9) as i64,
             pids_limit,
-            python_package: Config::read_optional("SANDBOX_PYTHON_PACKAGE", "nixpkgs#python3"),
             run_timeout_secs,
             workspaces_host_dir: Config::read_nonempty("SANDBOX_WORKSPACES_HOST_DIR").map(PathBuf::from),
         }))

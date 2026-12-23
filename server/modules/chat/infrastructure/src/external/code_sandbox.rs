@@ -16,13 +16,10 @@ impl EngineCodeSandbox {
     fn to_sandbox_error(err: SandboxEngineError) -> CodeSandboxError {
         CodeSandboxError(err.to_string())
     }
+}
 
-    async fn run_script(
-        &self,
-        project: ProjectId,
-        interpreter: &[&str],
-        script: &str,
-    ) -> Result<CodeRun, CodeSandboxError> {
+impl CodeSandbox for EngineCodeSandbox {
+    async fn run_bash(&self, project: ProjectId, command: &str) -> Result<CodeRun, CodeSandboxError> {
         // The container may be stopped, or gone after a host reboot.
         self.engine
             .ensure_running(project)
@@ -30,7 +27,7 @@ impl EngineCodeSandbox {
             .map_err(Self::to_sandbox_error)?;
         let output = self
             .engine
-            .execute(project, interpreter, script)
+            .execute(project, &["bash", "-s"], command)
             .await
             .map_err(Self::to_sandbox_error)?;
         Ok(CodeRun {
@@ -39,15 +36,5 @@ impl EngineCodeSandbox {
             exit_code: output.exit_code,
             timed_out: output.timed_out,
         })
-    }
-}
-
-impl CodeSandbox for EngineCodeSandbox {
-    async fn run_python(&self, project: ProjectId, code: &str) -> Result<CodeRun, CodeSandboxError> {
-        self.run_script(project, &["python3", "-"], code).await
-    }
-
-    async fn run_bash(&self, project: ProjectId, command: &str) -> Result<CodeRun, CodeSandboxError> {
-        self.run_script(project, &["bash", "-s"], command).await
     }
 }

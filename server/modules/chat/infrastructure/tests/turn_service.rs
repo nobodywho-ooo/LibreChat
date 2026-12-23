@@ -3,8 +3,8 @@
 mod common;
 
 use chat_application::{
-    ConversationRepository, Delta, ModelEvent, PromptMessage, RUN_BASH_TOOL, RUN_PYTHON_TOOL, StartTurn,
-    StartTurnError, TurnEvent, WEB_SEARCH_TOOL,
+    ConversationRepository, Delta, ModelEvent, PromptMessage, RUN_BASH_TOOL, StartTurn, StartTurnError,
+    TurnEvent, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
     Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
@@ -417,14 +417,16 @@ async fn a_reply_cancelled_during_a_search_keeps_the_call_without_an_outcome(poo
     );
 }
 
-fn run_python(id: &str, code: &str) -> ToolCall {
+fn run_bash(id: &str, command: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        request: ToolRequest::RunPython { code: code.into() },
+        request: ToolRequest::RunBash {
+            command: command.into(),
+        },
     }
 }
 
-fn ask_with_python(conversation: &chat_domain::Message, text: &str) -> StartTurn {
+fn ask_with_code(conversation: &chat_domain::Message, text: &str) -> StartTurn {
     StartTurn {
         conversation_id: Some(conversation.conversation_id()),
         message_id: MessageId::new(),
@@ -436,11 +438,11 @@ fn ask_with_python(conversation: &chat_domain::Message, text: &str) -> StartTurn
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx::PgPool) {
+async fn bash_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let model = FakeModel::answering_rounds(vec![
-        vec![ModelEvent::ToolCall(run_python("call_1", "print(6 * 7)"))],
+        vec![ModelEvent::ToolCall(run_bash("call_1", "echo $((6 * 7))"))],
         vec![ModelEvent::Delta(Delta::Text("It is 42.".into()))],
     ]);
     let sandbox = FakeSandbox::printing("42\n");
@@ -453,20 +455,20 @@ async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx
         &db,
         &turns,
         alice,
-        ask_with_python(&first.user_message, "What is 6 * 7?"),
+        ask_with_code(&first.user_message, "What is 6 * 7?"),
     )
     .await;
     let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
     let mut tx = db.write(alice).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
 
-    assert_eq!(sandbox.take_runs(), [(project, "print(6 * 7)".to_owned())]);
+    assert_eq!(sandbox.take_runs(), [(project, "echo $((6 * 7))".to_owned())]);
     assert_eq!(
         completed.reply.content(),
         [
             ContentPart::ToolCall(ToolCallPart {
-                call: run_python("call_1", "print(6 * 7)"),
-                outcome: Some(ToolOutcome::Succeeded(ToolOutput::RunPython(
+                call: run_bash("call_1", "echo $((6 * 7))"),
+                outcome: Some(ToolOutcome::Succeeded(ToolOutput::RunBash(
                     chat_domain::CodeRun {
                         stdout: "42\n".into(),
                         stderr: String::new(),
@@ -479,7 +481,7 @@ async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx
         ]
     );
     let requests = model.take_requests();
-    assert_eq!(requests[0].tools, [RUN_PYTHON_TOOL, RUN_BASH_TOOL]);
+    assert_eq!(requests[0].tools, [RUN_BASH_TOOL]);
     assert_eq!(
         requests[1].prompt.last(),
         Some(&PromptMessage::ToolResult {
@@ -490,48 +492,7 @@ async fn python_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn bash_runs_in_the_projects_sandbox(pool: sqlx::PgPool) {
-    let db = Db::from_pool(pool);
-    let alice = create_user(&db).await;
-    let list_files = ToolCall {
-        id: "call_1".into(),
-        request: ToolRequest::RunBash {
-            command: "ls -R".into(),
-        },
-    };
-    let model = FakeModel::answering_rounds(vec![
-        vec![ModelEvent::ToolCall(list_files.clone())],
-        vec![ModelEvent::Delta(Delta::Text("One file.".into()))],
-    ]);
-    let sandbox = FakeSandbox::printing("report.pdf\n");
-    let turns = build_turn_service_with_sandbox(model.clone(), sandbox.clone());
-    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
-    let project = ProjectId::new();
-    link_conversation(&db, project, first.conversation_id).await;
-
-    let turn = start(
-        &db,
-        &turns,
-        alice,
-        ask_with_python(&first.user_message, "What files are there?"),
-    )
-    .await;
-    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
-    let mut tx = db.write(alice).await.unwrap();
-    let completed = turns.complete(&mut tx, generated).await.unwrap();
-
-    assert_eq!(sandbox.take_runs(), [(project, "ls -R".to_owned())]);
-    assert!(matches!(
-        &completed.reply.content()[0],
-        ContentPart::ToolCall(ToolCallPart {
-            outcome: Some(ToolOutcome::Succeeded(ToolOutput::RunBash(_))),
-            ..
-        })
-    ));
-}
-
-#[sqlx::test(migrations = "../../../migrations")]
-async fn python_is_not_offered_outside_a_project(pool: sqlx::PgPool) {
+async fn code_is_not_run_outside_a_project(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let model = FakeModel::replying(Vec::new());
@@ -542,7 +503,7 @@ async fn python_is_not_offered_outside_a_project(pool: sqlx::PgPool) {
         &db,
         &turns,
         alice,
-        ask_with_python(&first.user_message, "Run something"),
+        ask_with_code(&first.user_message, "Run something"),
     )
     .await;
     turns.generate(&turn, |_| {}, std::future::pending()).await;
@@ -551,7 +512,7 @@ async fn python_is_not_offered_outside_a_project(pool: sqlx::PgPool) {
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn a_first_message_in_a_project_starts_a_project_conversation_with_python(pool: sqlx::PgPool) {
+async fn a_first_message_in_a_project_starts_a_project_conversation_with_bash(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let gina = create_user(&db).await;
@@ -568,7 +529,7 @@ async fn a_first_message_in_a_project_starts_a_project_conversation_with_python(
     let turn = start(&db, &turns, alice, in_project()).await;
     turns.generate(&turn, |_| {}, std::future::pending()).await;
     let request = model.take_requests().remove(0);
-    assert_eq!(request.tools, [RUN_PYTHON_TOOL, RUN_BASH_TOOL]);
+    assert_eq!(request.tools, [RUN_BASH_TOOL]);
     let Some(PromptMessage::System(brief)) = request.prompt.first() else {
         panic!("a project conversation starts with the project's brief");
     };

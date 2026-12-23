@@ -47,6 +47,14 @@ async function _put(url: string, data?: any) {
   return response.data;
 }
 
+async function _putBody(url: string, body: Blob, options?: AxiosRequestConfig) {
+  const response = await axios.put(url, body, {
+    ...options,
+    headers: { 'Content-Type': 'application/octet-stream' },
+  });
+  return response.data;
+}
+
 async function _delete<T>(url: string): Promise<T> {
   const response = await axios.delete(url);
   return response.data;
@@ -182,6 +190,7 @@ export default {
   postMultiPart: _postMultiPart,
   postTTS: _postTTS,
   put: _put,
+  putBody: _putBody,
   delete: _delete,
   deleteWithOptions: _deleteWithOptions,
   patch: _patch,

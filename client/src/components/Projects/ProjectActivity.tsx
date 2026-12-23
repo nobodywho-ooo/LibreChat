@@ -13,7 +13,7 @@ import { formatProjectTime } from './time';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-type ActivityKind = 'chat' | 'project' | 'people';
+type ActivityKind = 'chat' | 'project' | 'people' | 'files';
 type ActivityFilter = 'all' | ActivityKind;
 
 const FILTERS: { value: ActivityFilter; label: TranslationKeys }[] = [
@@ -21,12 +21,14 @@ const FILTERS: { value: ActivityFilter; label: TranslationKeys }[] = [
   { value: 'chat', label: 'com_ui_project_activity_filter_chats' },
   { value: 'project', label: 'com_ui_project_activity_filter_project' },
   { value: 'people', label: 'com_ui_project_activity_filter_people' },
+  { value: 'files', label: 'com_ui_project_activity_filter_files' },
 ];
 
 const KIND_LABELS: Record<ActivityKind, TranslationKeys> = {
   chat: 'com_ui_project_activity_kind_chat',
   project: 'com_ui_project_activity_kind_project',
   people: 'com_ui_project_activity_kind_people',
+  files: 'com_ui_project_activity_kind_files',
 };
 
 export const PROJECT_ROLE_LABELS: Record<TChatProjectRole, TranslationKeys> = {
@@ -47,6 +49,9 @@ function readKind(entry: TProjectAuditEntry): ActivityKind {
   }
   if (entry.action.startsWith('project_member_')) {
     return 'people';
+  }
+  if (entry.action.startsWith('project_file_')) {
+    return 'files';
   }
   return 'project';
 }
@@ -143,6 +148,14 @@ function describeEntry(
         conversationId: movedIn ? entry.conversationId : undefined,
       };
     }
+    case 'project_file_uploaded':
+      return { text: localize('com_ui_project_activity_file_uploaded', { path: entry.path }) };
+    case 'project_file_moved':
+      return {
+        text: localize('com_ui_project_activity_file_moved', { from: entry.from, to: entry.to }),
+      };
+    case 'project_file_removed':
+      return { text: localize('com_ui_project_activity_file_removed', { path: entry.path }) };
   }
 }
 

@@ -1250,29 +1250,50 @@ export function listProjectAuditLog(
   return request.get(endpoints.projectAuditLog(projectId, params));
 }
 
-export function getProjectFiles(projectId: string): Promise<t.TChatProjectFile[]> {
-  return request.get(endpoints.projectFiles(projectId));
+export function listProjectFiles(projectId: string, path?: string): Promise<t.TWorkspaceListing> {
+  return request.get(endpoints.projectFiles(projectId, path));
 }
 
-export function getAvailableProjectFiles(
-  projectId: string,
-  params: q.ProjectAvailableFilesParams = {},
-): Promise<q.ProjectAvailableFilesResponse> {
-  return request.get(endpoints.projectAvailableFiles(projectId, params));
+export function measureProjectFolders(projectId: string, path?: string): Promise<t.TFolderSizes> {
+  return request.get(endpoints.projectFolderSizes(projectId, path));
 }
 
-export function addProjectFile(payload: {
-  projectId: string;
-  file_id: string;
-}): Promise<t.TChatProject> {
-  return request.post(endpoints.projectFiles(payload.projectId), { file_id: payload.file_id });
+export function uploadProjectFile({
+  projectId,
+  path,
+  file,
+  overwrite,
+  onProgress,
+}: t.TUploadProjectFileRequest): Promise<t.TWorkspaceEntry> {
+  return request.putBody(endpoints.projectFileContent(projectId, path, overwrite), file, {
+    onUploadProgress: (event) => {
+      if (onProgress && event.total) {
+        onProgress(event.loaded / event.total);
+      }
+    },
+  });
 }
 
-export function removeProjectFile(payload: {
-  projectId: string;
-  file_id: string;
-}): Promise<t.TChatProject> {
-  return request.delete(endpoints.projectFile(payload.projectId, payload.file_id));
+export function createProjectDirectory({
+  projectId,
+  path,
+}: t.TCreateProjectDirectoryRequest): Promise<t.TWorkspaceEntry> {
+  return request.post(endpoints.projectDirectories(projectId), { path });
+}
+
+export function moveProjectEntry({
+  projectId,
+  from,
+  to,
+}: t.TMoveProjectEntryRequest): Promise<t.TWorkspaceEntry> {
+  return request.post(endpoints.projectFileMoves(projectId), { from, to });
+}
+
+export function removeProjectEntry({
+  projectId,
+  path,
+}: t.TRemoveProjectEntryRequest): Promise<void> {
+  return request.delete(endpoints.projectFiles(projectId, path));
 }
 
 export function assignConversationToProject(

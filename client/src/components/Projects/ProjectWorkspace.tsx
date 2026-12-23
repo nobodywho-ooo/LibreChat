@@ -6,11 +6,22 @@ import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import ProjectSettingsTab from './ProjectSettingsTab';
 import { useProjectQuery } from '~/data-provider';
+import ProjectFilesTab from './ProjectFilesTab';
 import ProjectChatsTab from './ProjectChatsTab';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-type ProjectTab = 'chats' | 'settings';
+type ProjectTab = 'chats' | 'files' | 'settings';
+
+function readProjectTab(pathname: string): ProjectTab {
+  if (pathname.endsWith('/settings')) {
+    return 'settings';
+  }
+  if (pathname.endsWith('/files')) {
+    return 'files';
+  }
+  return 'chats';
+}
 
 function ProjectTabLink({
   to,
@@ -91,6 +102,9 @@ function ProjectHeader({ project, tab }: { project: TChatProject; tab: ProjectTa
             {project.conversationCount}
           </span>
         </ProjectTabLink>
+        <ProjectTabLink to={`${base}/files`} selected={tab === 'files'}>
+          {localize('com_ui_project_tab_files')}
+        </ProjectTabLink>
         <ProjectTabLink to={`${base}/settings`} selected={tab === 'settings'}>
           {localize('com_ui_project_tab_settings')}
         </ProjectTabLink>
@@ -105,7 +119,7 @@ export default function ProjectWorkspace() {
   const { pathname } = useLocation();
   const { projectId = '' } = useParams();
   const { data: project, isLoading } = useProjectQuery(projectId);
-  const tab: ProjectTab = pathname.endsWith('/settings') ? 'settings' : 'chats';
+  const tab = readProjectTab(pathname);
 
   if (isLoading) {
     return (
@@ -130,11 +144,9 @@ export default function ProjectWorkspace() {
     <main className="bg-surface-primary-alt text-text-primary flex h-full min-h-0 min-w-0 flex-col">
       <ProjectHeader project={project} tab={tab} />
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {tab === 'settings' ? (
-          <ProjectSettingsTab key={project._id} project={project} />
-        ) : (
-          <ProjectChatsTab key={project._id} project={project} />
-        )}
+        {tab === 'settings' ? <ProjectSettingsTab key={project._id} project={project} /> : null}
+        {tab === 'files' ? <ProjectFilesTab key={project._id} project={project} /> : null}
+        {tab === 'chats' ? <ProjectChatsTab key={project._id} project={project} /> : null}
       </div>
     </main>
   );

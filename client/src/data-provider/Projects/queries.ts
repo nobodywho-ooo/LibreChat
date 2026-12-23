@@ -3,13 +3,12 @@ import { dataService, QueryKeys } from 'librechat-data-provider';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
   ProjectAuditLogResponse,
-  ProjectAvailableFilesParams,
-  ProjectAvailableFilesResponse,
   ProjectListParams,
   ProjectListResponse,
   TChatProject,
-  TChatProjectFile,
   TChatProjectMemberCandidate,
+  TFolderSizes,
+  TWorkspaceListing,
 } from 'librechat-data-provider';
 import type {
   UseInfiniteQueryOptions,
@@ -65,39 +64,37 @@ export const useProjectName = (projectId?: string | null): string | undefined =>
   });
   return project?.name ?? listedName;
 };
+/** One directory of a project's workspace; `path` undefined is the root. */
 export const useProjectFilesQuery = (
   projectId?: string | null,
-  config?: UseQueryOptions<TChatProjectFile[]>,
-): QueryObserverResult<TChatProjectFile[], unknown> => {
-  return useQuery<TChatProjectFile[]>(
-    [QueryKeys.projectFiles, projectId],
-    () => dataService.getProjectFiles(projectId ?? ''),
+  path?: string,
+  config?: UseQueryOptions<TWorkspaceListing>,
+): QueryObserverResult<TWorkspaceListing, unknown> => {
+  return useQuery<TWorkspaceListing>(
+    [QueryKeys.projectFiles, projectId, path ?? ''],
+    () => dataService.listProjectFiles(projectId ?? '', path),
     {
       enabled: Boolean(projectId),
-      refetchOnWindowFocus: false,
+      keepPreviousData: true,
       ...config,
     },
   );
 };
-export const useProjectAvailableFilesInfiniteQuery = (
-  projectId?: string | null,
-  params: ProjectAvailableFilesParams = {},
-  config?: UseInfiniteQueryOptions<ProjectAvailableFilesResponse, unknown>,
-) => {
-  const queryParams = { limit: params.limit, search: params.search };
 
-  return useInfiniteQuery<ProjectAvailableFilesResponse>({
-    queryKey: [QueryKeys.projectAvailableFiles, projectId, queryParams],
-    queryFn: ({ pageParam }) =>
-      dataService.getAvailableProjectFiles(projectId ?? '', {
-        ...queryParams,
-        cursor: pageParam?.toString(),
-      }),
-    getNextPageParam: (lastPage) => lastPage?.nextCursor ?? undefined,
-    enabled: Boolean(projectId),
-    refetchOnWindowFocus: false,
-    ...config,
-  });
+/** Sizes of the folders in one directory, counted separately so the listing stays fast. */
+export const useProjectFolderSizesQuery = (
+  projectId?: string | null,
+  path?: string,
+  config?: UseQueryOptions<TFolderSizes>,
+): QueryObserverResult<TFolderSizes, unknown> => {
+  return useQuery<TFolderSizes>(
+    [QueryKeys.projectFiles, projectId, path ?? '', 'sizes'],
+    () => dataService.measureProjectFolders(projectId ?? '', path),
+    {
+      enabled: Boolean(projectId),
+      ...config,
+    },
+  );
 };
 
 export const useProjectAuditLogInfiniteQuery = (

@@ -12,6 +12,11 @@ import type {
   TRemoveChatProjectMemberRequest,
   TAssignConversationToProjectRequest,
   TAssignConversationToProjectResponse,
+  TWorkspaceEntry,
+  TUploadProjectFileRequest,
+  TCreateProjectDirectoryRequest,
+  TMoveProjectEntryRequest,
+  TRemoveProjectEntryRequest,
 } from 'librechat-data-provider';
 import type { QueryClient, UseMutationResult } from '@tanstack/react-query';
 import { enqueue, updateConvoInAllQueries, invalidateConversationLists } from '~/utils';
@@ -284,49 +289,66 @@ export const useAssignConversationToProjectMutation = (): UseMutationResult<
   );
 };
 
-export type ProjectFileMutationVariables = {
-  projectId: string;
-  file_id: string;
-};
-
+/** A change to the workspace changes its listings and adds an entry to the activity log. */
 const invalidateProjectFiles = (queryClient: QueryClient, projectId: string): void => {
-  queryClient.invalidateQueries({
-    queryKey: [QueryKeys.project, projectId],
-    refetchType: 'all',
-  });
   queryClient.invalidateQueries([QueryKeys.projectFiles, projectId]);
-  queryClient.invalidateQueries([QueryKeys.projectAvailableFiles, projectId]);
-  queryClient.invalidateQueries([QueryKeys.projects]);
+  queryClient.invalidateQueries([QueryKeys.projectAuditLog, projectId]);
 };
 
-export const useAddProjectFileMutation = (): UseMutationResult<
-  TChatProject,
+export const useUploadProjectFileMutation = (): UseMutationResult<
+  TWorkspaceEntry,
   unknown,
-  ProjectFileMutationVariables,
+  TUploadProjectFileRequest,
   unknown
 > => {
   const queryClient = useQueryClient();
   return useMutation(
-    ({ projectId, file_id }: ProjectFileMutationVariables) =>
-      dataService.addProjectFile({ projectId, file_id }),
+    (payload: TUploadProjectFileRequest) => dataService.uploadProjectFile(payload),
     {
-      onSuccess: (_project, variables) => invalidateProjectFiles(queryClient, variables.projectId),
+      onSuccess: (_entry, variables) => invalidateProjectFiles(queryClient, variables.projectId),
     },
   );
 };
 
-export const useRemoveProjectFileMutation = (): UseMutationResult<
-  TChatProject,
+export const useCreateProjectDirectoryMutation = (): UseMutationResult<
+  TWorkspaceEntry,
   unknown,
-  ProjectFileMutationVariables,
+  TCreateProjectDirectoryRequest,
   unknown
 > => {
   const queryClient = useQueryClient();
   return useMutation(
-    ({ projectId, file_id }: ProjectFileMutationVariables) =>
-      dataService.removeProjectFile({ projectId, file_id }),
+    (payload: TCreateProjectDirectoryRequest) => dataService.createProjectDirectory(payload),
     {
-      onSuccess: (_project, variables) => invalidateProjectFiles(queryClient, variables.projectId),
+      onSuccess: (_entry, variables) =>
+        queryClient.invalidateQueries([QueryKeys.projectFiles, variables.projectId]),
+    },
+  );
+};
+
+export const useMoveProjectEntryMutation = (): UseMutationResult<
+  TWorkspaceEntry,
+  unknown,
+  TMoveProjectEntryRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation((payload: TMoveProjectEntryRequest) => dataService.moveProjectEntry(payload), {
+    onSuccess: (_entry, variables) => invalidateProjectFiles(queryClient, variables.projectId),
+  });
+};
+
+export const useRemoveProjectEntryMutation = (): UseMutationResult<
+  void,
+  unknown,
+  TRemoveProjectEntryRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload: TRemoveProjectEntryRequest) => dataService.removeProjectEntry(payload),
+    {
+      onSuccess: (_result, variables) => invalidateProjectFiles(queryClient, variables.projectId),
     },
   );
 };

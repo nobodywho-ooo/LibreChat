@@ -490,7 +490,10 @@ export type TProjectAuditEvent =
       conversationId: string;
       fromProjectId: string | null;
       toProjectId: string | null;
-    };
+    }
+  | { action: 'project_file_uploaded'; projectId: string; path: string; size: number }
+  | { action: 'project_file_moved'; projectId: string; from: string; to: string }
+  | { action: 'project_file_removed'; projectId: string; path: string };
 
 export type TProjectAuditEntry = TProjectAuditEvent & {
   id: string;
@@ -532,6 +535,65 @@ export type TChatProjectFile = {
   type?: string;
   bytes?: number;
   availability: 'ready' | 'unavailable';
+};
+
+export type TWorkspaceEntryKind = 'file' | 'directory' | 'symlink' | 'other';
+
+export type TWorkspaceOwner = 'members' | 'agent';
+
+/** An entry in a project's workspace. `path` is relative to the workspace root. */
+export type TWorkspaceEntry = {
+  path: string;
+  name: string;
+  kind: TWorkspaceEntryKind;
+  size: number;
+  modifiedAt: string | null;
+  owner: TWorkspaceOwner;
+  /** Name of the member who uploaded or created it; null for the assistant's entries. */
+  createdBy: string | null;
+};
+
+export type TWorkspaceListing = {
+  entries: TWorkspaceEntry[];
+  /** The directory held more entries than one listing returns. */
+  truncated: boolean;
+  /** Members own this folder, so the assistant can't change files uploaded into it. */
+  protectsUploads: boolean;
+};
+
+export type TFolderSize = {
+  path: string;
+  size: number;
+  /** False when the folder held too many files to count them all. */
+  complete: boolean;
+};
+
+export type TFolderSizes = {
+  folders: TFolderSize[];
+};
+
+export type TUploadProjectFileRequest = {
+  projectId: string;
+  path: string;
+  file: Blob;
+  overwrite?: boolean;
+  onProgress?: (fraction: number) => void;
+};
+
+export type TCreateProjectDirectoryRequest = {
+  projectId: string;
+  path: string;
+};
+
+export type TMoveProjectEntryRequest = {
+  projectId: string;
+  from: string;
+  to: string;
+};
+
+export type TRemoveProjectEntryRequest = {
+  projectId: string;
+  path: string;
 };
 
 export type TDeleteChatProjectRequest = {

@@ -267,14 +267,21 @@ export const projectMember = (projectId: string, userId: string) =>
 export const projectAuditLog = (projectId: string, params: q.ProjectAuditLogParams = {}) =>
   `${projectById(projectId)}/audit-log${buildQuery(params)}`;
 
-export const projectFiles = (projectId: string) => `${projectById(projectId)}/files`;
-export const projectAvailableFiles = (
-  projectId: string,
-  params: q.ProjectAvailableFilesParams = {},
-) => `${projectById(projectId)}/files/available${buildQuery(params)}`;
+export const projectFiles = (projectId: string, path?: string) =>
+  `${projectById(projectId)}/files${path ? `?path=${encodeURIComponent(path)}` : ''}`;
 
-export const projectFile = (projectId: string, fileId: string) =>
-  `${projectFiles(projectId)}/${encodeURIComponent(fileId)}`;
+export const projectFileContent = (projectId: string, path: string, overwrite = false) =>
+  `${projectById(projectId)}/files/content?path=${encodeURIComponent(path)}${
+    overwrite ? '&overwrite=true' : ''
+  }`;
+
+export const projectFolderSizes = (projectId: string, path?: string) =>
+  `${projectById(projectId)}/files/sizes${path ? `?path=${encodeURIComponent(path)}` : ''}`;
+
+export const projectDirectories = (projectId: string) =>
+  `${projectById(projectId)}/files/directories`;
+
+export const projectFileMoves = (projectId: string) => `${projectById(projectId)}/files/moves`;
 
 export const projectConversation = (conversationId: string) =>
   `${projectsRoot}/conversations/${encodeURIComponent(conversationId)}`;

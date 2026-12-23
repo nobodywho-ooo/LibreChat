@@ -1,5 +1,6 @@
 # Local dependencies for the Rust server: Postgres (app + Kratos databases),
-# Kratos and a mail catcher for Kratos' recovery/verification emails.
+# Kratos, a mail catcher for Kratos' recovery/verification emails and the project
+# sandboxes' egress proxy.
 #   docker compose -f server/compose.yml up -d
 name: librechat-server
 
@@ -48,6 +49,22 @@ services:
     image: axllent/mailpit:v1.27
     ports:
       - "127.0.0.1:8025:8025" # web UI
+
+  sandbox-proxy:
+    image: ubuntu/squid:7.2-26.04
+    volumes:
+      - ./docker/sandbox-proxy/squid.conf:/etc/squid/squid.conf:ro
+    networks:
+      - sandbox
+      - egress
+
+networks:
+  # Project sandboxes join only this network. It has no route out, so they reach the
+  # internet through sandbox-proxy, which refuses local addresses.
+  sandbox:
+    name: librechat-sandbox
+    internal: true
+  egress: {}
 
 volumes:
   postgres:

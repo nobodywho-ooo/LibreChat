@@ -249,6 +249,7 @@ impl SandboxEngine {
             working_dir: Some(WORKSPACE.to_owned()),
             labels: Some(HashMap::from([(PROJECT_LABEL.to_owned(), project.to_string())])),
             host_config: Some(HostConfig {
+                network_mode: Some(self.config.network.clone()),
                 memory: Some(self.config.memory_bytes),
                 // Equal to `memory`: no swap on top of the limit.
                 memory_swap: Some(self.config.memory_bytes),

@@ -40,9 +40,10 @@ pub const RUN_BASH_TOOL: ToolDefinition = ToolDefinition {
         "Excel, PowerPoint or text), run `doc read <file>`: it prints the document as Markdown, ",
         "long ones in parts, and the last line says how to continue; `--pages 3-5` reads only those ",
         "PDF pages. Python 3 with openpyxl, python-docx and python-pptx is installed: run scripts ",
-        "with `python3 - <<'EOF'` and print what you need to see. You run as an unprivileged user; ",
-        "the machine can reach the internet, and ",
-        "`pip install` puts packages in your home directory. Standard output and standard error ",
+        "with `python3 - <<'EOF'` and print what you need to see. You run as an unprivileged user. ",
+        "The machine reaches public websites over HTTP and HTTPS only, not local or private ",
+        "addresses: download a file with `curl -fL -o <name> <url>`, and `pip install` puts ",
+        "packages in your home directory. Standard output and standard error ",
         "are returned, each cut off after 16 KB, and a run is stopped after a time limit."
     ),
     parameters: &[ToolParameter {

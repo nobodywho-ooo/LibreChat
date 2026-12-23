@@ -36,7 +36,11 @@ RUN printf '#!/bin/sh\nexec /nix/var/nix/profiles/sandbox/bin/python3 /opt/doc/d
     && chown -R 1000:1000 /home/agent
 
 ENV PATH=/home/agent/.venv/bin:/usr/local/bin:/nix/var/nix/profiles/sandbox/bin:/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/nix/var/nix/profiles/default/sbin \
-    HOME=/home/agent
+    HOME=/home/agent \
+    HTTP_PROXY=http://sandbox-proxy:3128 \
+    HTTPS_PROXY=http://sandbox-proxy:3128 \
+    http_proxy=http://sandbox-proxy:3128 \
+    https_proxy=http://sandbox-proxy:3128
 
 USER 1000:1000
 WORKDIR /workspace

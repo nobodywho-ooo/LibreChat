@@ -48,6 +48,7 @@ pub struct WebSearchConfig {
 pub struct SandboxConfig {
     pub socket: String,
     pub image: String,
+    pub network: String,
     pub memory_bytes: i64,
     pub nano_cpus: i64,
     pub pids_limit: i64,
@@ -57,6 +58,7 @@ pub struct SandboxConfig {
 
 impl SandboxConfig {
     const DEFAULT_IMAGE: &str = "librechat-sandbox";
+    const DEFAULT_NETWORK: &str = "librechat-sandbox";
 
     fn from_env() -> Result<Option<Self>, ConfigError> {
         let Some(socket) = Config::read_nonempty("SANDBOX_SOCKET") else {
@@ -75,6 +77,7 @@ impl SandboxConfig {
         Ok(Some(Self {
             socket,
             image: Config::read_optional("SANDBOX_IMAGE", Self::DEFAULT_IMAGE),
+            network: Config::read_optional("SANDBOX_NETWORK", Self::DEFAULT_NETWORK),
             memory_bytes: memory_mib * 1024 * 1024,
             nano_cpus: (cpus * 1e9) as i64,
             pids_limit,

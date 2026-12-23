@@ -26,7 +26,7 @@ answer `501 {"code":"not_implemented"}`.
 
 ## Running locally
 
-    docker compose -f server/compose.yml up -d   # Postgres, Kratos, Mailpit
+    docker compose -f server/compose.yml up -d   # Postgres, Kratos, Mailpit, sandbox egress proxy
     cd server && cp .env.example .env
     cargo run --bin migrate
     cargo run --bin api                          # http://127.0.0.1:3180
@@ -39,6 +39,11 @@ what members upload, so in production that uid must map to a host user other
 than the one the api runs as, and the api needs `CAP_DAC_OVERRIDE` and
 `CAP_FOWNER` to manage the agent's files. The directory should sit on a
 filesystem mounted `nosuid,nodev`, with `fs.protected_hardlinks` enabled.
+
+Sandboxes sit on the internal `librechat-sandbox` network and reach the
+internet only through `sandbox-proxy` (`docker/sandbox-proxy/squid.conf`),
+which forwards HTTP and HTTPS to public addresses and refuses local and
+private ones. The image points HTTP clients at the proxy.
 
 Point the Vite dev server at it:
 

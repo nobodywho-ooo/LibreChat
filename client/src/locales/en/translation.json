@@ -2592,6 +2592,7 @@
   "com_ui_project_files_new_folder": "New folder",
   "com_ui_project_files_folder_name": "Folder name",
   "com_ui_project_files_upload_hint": "The assistant can read files you upload here but can't change or delete them.",
+  "com_ui_project_files_missing": "{{name}} is not in the project's files.",
   "com_ui_project_files_agent_folder_hint": "The assistant created this folder, so it can change or delete anything in it, including files you upload.",
   "com_ui_project_files_uploads": "Uploads in progress",
   "com_ui_project_files_drop": "Drop files to upload them into {{folder}}",

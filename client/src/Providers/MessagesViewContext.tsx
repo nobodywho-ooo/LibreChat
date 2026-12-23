@@ -154,6 +154,15 @@ export function useIsMessagesViewReadOnly(): boolean {
   return useContext(MessagesViewContext)?.readOnly ?? true;
 }
 
+/** The project of the conversation shown, when it belongs to one and is not a read-only view. */
+export function useMessagesProjectId(): string | null {
+  const context = useContext(MessagesViewContext);
+  if (!context || context.readOnly) {
+    return null;
+  }
+  return context.conversation?.chatProjectId ?? null;
+}
+
 /** Hook for components that only need conversation data */
 export function useMessagesConversation() {
   const { conversation, conversationId } = useMessagesViewContext();

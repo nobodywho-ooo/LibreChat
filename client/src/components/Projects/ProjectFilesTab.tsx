@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useSearchParams } from 'react-router-dom';
 import { projectFileContent, projectFileView } from 'librechat-data-provider';
@@ -38,6 +38,7 @@ import {
 } from '~/data-provider';
 import { ProjectFileDeleteDialog, ProjectFilePathDialog } from './ProjectFileDialogs';
 import { readProjectFilesErrorCode } from './errors';
+import { HIGHLIGHT_PARAM } from './fileLocation';
 import { formatProjectTime } from './time';
 import { formatFileSize } from '~/utils';
 import { useLocalize } from '~/hooks';
@@ -404,6 +405,8 @@ export default function ProjectFilesTab({ project }: { project: TChatProject }) 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const dir = searchParams.get('path') ?? '';
+  const highlighted = searchParams.get(HIGHLIGHT_PARAM);
+  const highlightedRow = useRef<HTMLTableRowElement>(null);
   const [search, setSearch] = useState('');
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -495,6 +498,15 @@ export default function ProjectFilesTab({ project }: { project: TChatProject }) 
     const needle = search.trim().toLocaleLowerCase();
     return needle ? all.filter((entry) => entry.name.toLocaleLowerCase().includes(needle)) : all;
   }, [data?.entries, search]);
+
+  const isHighlightMissing =
+    highlighted != null &&
+    data != null &&
+    !data.entries.some((entry) => entry.path === highlighted);
+
+  useEffect(() => {
+    highlightedRow.current?.scrollIntoView({ block: 'center' });
+  }, [highlighted, data?.entries]);
 
   const timeLabels = {
     today: localize('com_ui_date_today'),
@@ -608,6 +620,11 @@ export default function ProjectFilesTab({ project }: { project: TChatProject }) 
           )}
         </p>
       ) : null}
+      {isHighlightMissing ? (
+        <p role="status" className="text-text-secondary text-xs">
+          {localize('com_ui_project_files_missing', { name: highlighted })}
+        </p>
+      ) : null}
       <UploadList
         uploads={uploads}
         onReplace={replaceUpload}
@@ -665,7 +682,12 @@ export default function ProjectFilesTab({ project }: { project: TChatProject }) 
               : entries.map((entry) => (
                   <tr
                     key={entry.path}
-                    className="border-border-light hover:bg-surface-hover h-10 border-b last:border-b-0"
+                    ref={entry.path === highlighted ? highlightedRow : undefined}
+                    data-highlighted={entry.path === highlighted || undefined}
+                    className={cn(
+                      'border-border-light hover:bg-surface-hover h-10 border-b last:border-b-0',
+                      entry.path === highlighted && 'bg-surface-active hover:bg-surface-active',
+                    )}
                   >
                     <td className="max-w-0 px-3.5">
                       <div className="flex items-center gap-2">

@@ -1,4 +1,5 @@
 import React, { memo, useMemo, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { strongDirection } from '@librechat/chat';
 import { PermissionTypes, Permissions, apiBaseUrl } from 'librechat-data-provider';
 import type { Element, ElementContent } from 'hast';
@@ -8,9 +9,10 @@ import {
   resolveInlineMedia,
   toAbsoluteFilePath,
 } from '~/utils';
+import { useCodeBlockContext, useMediaContext, useMessagesProjectId } from '~/Providers';
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
+import { buildProjectFileLocation } from '~/components/Projects/fileLocation';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
-import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { useFileDownload } from '~/data-provider';
@@ -114,7 +116,35 @@ type TAnchorProps = {
   children: React.ReactNode;
 };
 
-export const a: React.ElementType = memo(function MarkdownAnchor({ href, children }: TAnchorProps) {
+const WORKSPACE_PREFIX = '/workspace/';
+
+/** The project path of a link the agent wrote to a file in its workspace, as `/workspace/<path>`. */
+function readWorkspacePath(href: string): string | null {
+  if (!href.startsWith(WORKSPACE_PREFIX)) {
+    return null;
+  }
+  let path = href.slice(WORKSPACE_PREFIX.length).replace(/\/+$/, '');
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  return path === '' ? null : path;
+}
+
+function WorkspaceFileLink({ path, children }: { path: string; children: React.ReactNode }) {
+  const projectId = useMessagesProjectId();
+  if (!projectId) {
+    return <span title={path}>{children}</span>;
+  }
+  return (
+    <Link to={buildProjectFileLocation(projectId, path)} title={path}>
+      {children}
+    </Link>
+  );
+}
+
+const MarkdownAnchor = memo(function MarkdownAnchor({ href, children }: TAnchorProps) {
   const { useUser, useToast } = useMessagePartsHost();
   const user = useUser();
   const showToast = useToast();
@@ -184,7 +214,15 @@ export const a: React.ElementType = memo(function MarkdownAnchor({ href, childre
     </a>
   );
 });
-a.displayName = 'MarkdownAnchor';
+export const a: React.ElementType = memo(function MarkdownLink({ href, children }: TAnchorProps) {
+  const workspacePath = readWorkspacePath(href ?? '');
+  if (workspacePath != null) {
+    return <WorkspaceFileLink path={workspacePath}>{children}</WorkspaceFileLink>;
+  }
+  return <MarkdownAnchor href={href}>{children}</MarkdownAnchor>;
+});
+
+a.displayName = 'MarkdownLink';
 
 type TParagraphProps = {
   children: React.ReactNode;

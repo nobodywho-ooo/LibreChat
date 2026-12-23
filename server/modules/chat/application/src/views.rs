@@ -49,7 +49,9 @@ impl ProjectBrief {
             "\n\nThe project's members keep shared files in /workspace on the project's sandbox \
              machine. When a question could concern a document, data or anything else the members \
              may have provided, look there before answering: list and search the files with \
-             run_bash, and read documents with `doc read <file>`. Say which files you used."
+             run_bash, and read documents with `doc read <file>`. Say which files you used. \
+             When you mention a file, link it as [name](</workspace/path/to/file>) so members can \
+             open it."
         } else {
             "\n\nThe project's members keep shared files, but running code is turned off in this \
              conversation, so you cannot open them. If a question needs them, say so."

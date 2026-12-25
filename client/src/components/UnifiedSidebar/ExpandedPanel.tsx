@@ -1,6 +1,5 @@
 import { memo, useCallback, Suspense } from 'react';
 import { SquarePen } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
 import { Skeleton, Sidebar, Button, TooltipAnchor } from '@librechat/client';
 import type { NavLink } from '~/common';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
@@ -8,9 +7,10 @@ import { useActivePanel, resolveActivePanel, DEFAULT_PANEL } from '~/Providers';
 import { CLOSE_SIDEBAR_ID } from '~/components/Chat/Menus/OpenSidebar';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import useNewChat from '~/hooks/Conversations/useNewChat';
+import usePageRouteId from '~/hooks/Nav/usePageRouteId';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import { getPageRouteId } from '~/utils/pageRoutes';
 import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 
 const AccountSettings = lazyWithRecovery(() => import('~/components/Nav/AccountSettings'));
 
@@ -140,10 +140,9 @@ function ExpandedPanel({
 }) {
   const localize = useLocalize();
   const tooltipSide = inlineSide(useDirection(), 'end');
-  const location = useLocation();
   const { active, setActive } = useActivePanel();
   const effectiveActive = resolveActivePanel(active, links);
-  const pageRouteId = getPageRouteId(location.pathname);
+  const pageRouteId = usePageRouteId();
   const isInsightsRoute = pageRouteId != null;
 
   const toggleLabel = expanded ? 'com_nav_close_sidebar' : 'com_nav_open_sidebar';
@@ -152,7 +151,14 @@ function ExpandedPanel({
   const toggleSidebarAriaKey = useShortcutAriaKey('toggleSidebar');
 
   return (
-    <div className="border-border-inset bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-2 py-2">
+    /* Beside a full page the rail stands alone, on the page's own ground rather than the
+       history panel's. */
+    <div
+      className={cn(
+        'border-border-inset flex h-full shrink-0 flex-col gap-2 border-e px-2 py-2',
+        isInsightsRoute ? 'bg-presentation' : 'bg-surface-sidebar',
+      )}
+    >
       <TooltipAnchor
         side={tooltipSide}
         description={toggleSidebarHint}

@@ -1,4 +1,5 @@
 use chat_domain::{Author, ContentPart, Feedback, Message, MessageStatus, ToolOutcome};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::{ENDPOINT, FeedbackSerializer, ToolSerializer};
@@ -8,7 +9,11 @@ const NO_PARENT: &str = "00000000-0000-0000-0000-000000000000";
 pub(crate) struct MessageSerializer;
 
 impl MessageSerializer {
-    pub(crate) fn serialize(message: &Message, feedback: Option<&Feedback>) -> Value {
+    pub(crate) fn serialize(
+        message: &Message,
+        created_at: Option<DateTime<Utc>>,
+        feedback: Option<&Feedback>,
+    ) -> Value {
         let (sender, from_user) = match message.author() {
             Author::User(_) => ("User", true),
             Author::Model => ("Assistant", false),
@@ -45,6 +50,9 @@ impl MessageSerializer {
             "error": message.status() == MessageStatus::Error,
             "unfinished": message.status() == MessageStatus::Unfinished,
         });
+        if let Some(created_at) = created_at {
+            serialized["createdAt"] = json!(created_at);
+        }
         if let Some(feedback) = feedback {
             serialized["feedback"] = FeedbackSerializer::serialize(feedback);
         }

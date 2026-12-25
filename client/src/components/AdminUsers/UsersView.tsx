@@ -3,10 +3,10 @@ import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { SystemRoles } from 'librechat-data-provider';
 import { AlertCircle, ArrowDown, ArrowUp } from 'lucide-react';
-import { Button, Dropdown, FilterInput, Spinner, useMediaQuery } from '@librechat/client';
+import { Button, Dropdown, FilterInput, Spinner } from '@librechat/client';
 import type { TAdminUser, TAdminUsersParams } from 'librechat-data-provider';
 import { useAuthContext, useDocumentTitle, useLocalize } from '~/hooks';
-import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import PageBarContent from '~/components/PageBar/PageBarContent';
 import { useAdminUsersQuery } from '~/data-provider';
 import { cn } from '~/utils';
 
@@ -113,7 +113,6 @@ export default function UsersView() {
   const { i18n } = useTranslation();
   const locale = i18n.language;
   const { user } = useAuthContext();
-  const isSmallScreen = useMediaQuery('(max-width: 768px)');
   const isAdmin = user?.role === SystemRoles.ADMIN;
 
   const [searchInput, setSearchInput] = useState('');
@@ -167,11 +166,11 @@ export default function UsersView() {
 
   return (
     <div className="bg-presentation text-text-primary flex h-full w-full min-w-0 flex-col">
-      <header className="border-border-light bg-presentation z-20 flex min-h-14 w-full flex-shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-5 md:px-6 lg:px-8">
-        {isSmallScreen && <OpenSidebar />}
-        <h1 className="text-base font-semibold">{localize('com_admin_users_title')}</h1>
-        {users.isFetching && <Spinner className="size-4" />}
-      </header>
+      <PageBarContent
+        crumbs={[{ label: localize('com_admin_users_title') }]}
+        actions={users.isFetching ? <Spinner className="size-4" /> : null}
+      />
+      <h1 className="sr-only">{localize('com_admin_users_title')}</h1>
       <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 sm:px-5 md:px-6 lg:px-8">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

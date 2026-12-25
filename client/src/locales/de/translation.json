@@ -3268,7 +3268,6 @@
   "com_ui_project_no_eligible_files": "Keine durchsuchbaren Dateien verfügbar. Lade eine Datei hoch, um sie hier hinzuzufügen.",
   "com_ui_project_no_files": "Füge Dokumente hinzu, auf die sich deine Chats beziehen können.",
   "com_ui_project_no_instructions": "Füge Präferenzen oder Hintergrundinformationen für Chats in diesem Projekt hinzu.",
-  "com_ui_project_open_workspace": "Arbeitsbereich {{name}} öffnen",
   "com_ui_project_options": "Projektoptionen",
   "com_ui_project_remove_file": "{{name}} aus dem Projekt entfernen",
   "com_ui_project_upload_file": "Vom Gerät hochladen",

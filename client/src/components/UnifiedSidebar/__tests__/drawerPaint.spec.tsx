@@ -35,6 +35,10 @@ jest.mock('~/hooks/Nav/useSidebarToggle', () => ({
   default: () => ({ setSidebarOpen: jest.fn(), toggleSidebar: jest.fn() }),
 }));
 
+jest.mock('~/hooks/Nav/usePageRouteId', () => ({
+  __esModule: true,
+  default: () => undefined,
+}));
 jest.mock('~/hooks/Nav/useUnifiedSidebarLinks', () => ({
   __esModule: true,
   default: () => [],

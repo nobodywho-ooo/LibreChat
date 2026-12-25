@@ -9,6 +9,15 @@ const mockConversation = jest.fn();
 const mockChatFormProps = jest.fn();
 const mockAskHostSaveDrafts = jest.fn();
 
+jest.mock('~/components/PageBar/PageBarContent', () => ({
+  __esModule: true,
+  default: ({ crumbs, actions }: { crumbs: Array<{ label: string }>; actions?: unknown }) => (
+    <div data-testid="page-bar">
+      {crumbs.map((crumb) => crumb.label).join(' / ')}
+      {actions as React.ReactNode}
+    </div>
+  ),
+}));
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams(),
@@ -77,9 +86,14 @@ jest.mock('../Input/ChatForm', () => ({
   },
 }));
 jest.mock('../Input/ConversationStarters', () => ({ __esModule: true, default: () => <div /> }));
-jest.mock('~/components/Projects/ProjectBadge', () => ({
+jest.mock('~/components/Projects/ProjectChatHeader', () => ({
   __esModule: true,
-  default: ({ projectId }: { projectId: string }) => <div data-testid={`project-${projectId}`} />,
+  default: ({ title }: { title?: string }) => <div data-testid="project-header">{title}</div>,
+}));
+jest.mock('~/components/Projects/useProjectCrumbs', () => ({
+  __esModule: true,
+  default: (projectId?: string) =>
+    projectId ? [{ label: 'Projects' }, { label: `Project ${projectId}` }] : [],
 }));
 
 describe('ChatView page heading', () => {
@@ -276,26 +290,34 @@ describe('ChatView landing footer', () => {
   });
 });
 
-describe('ChatView project badge', () => {
+describe('ChatView project header', () => {
   beforeEach(() => {
     mockParams.mockReturnValue({ conversationId: 'convo-1' });
   });
 
-  test('pins the conversation project above a column that leaves room for it', () => {
-    mockConversation.mockReturnValue({ conversationId: 'convo-1', chatProjectId: 'atlas' });
+  test('puts the project header above a column that fills the rest of the pane', () => {
+    mockConversation.mockReturnValue({
+      conversationId: 'convo-1',
+      chatProjectId: 'atlas',
+      title: 'Citation check',
+    });
 
     const { container } = render(<ChatView />);
 
-    expect(screen.getByTestId('project-atlas')).toBeInTheDocument();
-    expect(container.querySelector('[data-chat-pane="0"]')).toHaveClass('pt-9');
+    expect(screen.getByTestId('project-header')).toHaveTextContent('Citation check');
+    expect(screen.getByTestId('page-bar')).toHaveTextContent('Projects / Project atlas');
+    const column = container.querySelector('[data-chat-pane="0"]');
+    expect(column).toHaveClass('flex-1', 'min-h-0');
+    expect(column).not.toHaveClass('h-full');
   });
 
-  test('leaves the column unpadded for a conversation outside any project', () => {
+  test('keeps the full-height column for a conversation outside any project', () => {
     mockConversation.mockReturnValue({ conversationId: 'convo-1' });
 
     const { container } = render(<ChatView />);
 
-    expect(screen.queryByTestId(/^project-/)).not.toBeInTheDocument();
-    expect(container.querySelector('[data-chat-pane="0"]')).not.toHaveClass('pt-9');
+    expect(screen.queryByTestId('project-header')).not.toBeInTheDocument();
+    expect(screen.getByTestId('page-bar')).toHaveTextContent('com_ui_home');
+    expect(container.querySelector('[data-chat-pane="0"]')).toHaveClass('h-full');
   });
 });

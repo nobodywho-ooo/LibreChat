@@ -1,8 +1,8 @@
 import { useCallback, useState, useEffect, useRef, memo } from 'react';
 import { useAtom } from 'jotai';
 import { useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
 import { ChatProvider } from '@librechat/chat/react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { pxToRem, useRemScale, useMediaQuery } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { ChatFormValues } from '~/common';
@@ -24,8 +24,8 @@ import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
 import { ChatFormProvider, ActivePanelProvider } from '~/Providers';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
+import usePageRouteId from '~/hooks/Nav/usePageRouteId';
 import SidePanelNav from '~/components/SidePanel/Nav';
-import { getPageRouteId } from '~/utils/pageRoutes';
 import { createResizeMeasure } from './resize';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
@@ -61,7 +61,6 @@ function UnifiedSidebar({
   switchToHistory: boolean;
 }) {
   const localize = useLocalize();
-  const location = useLocation();
   const navigate = useNavigate();
   const { isSmallScreen, expanded } = useSidebarState();
   const [showFiles, setShowFiles] = useAtom(showFilesDialogAtom);
@@ -75,7 +74,7 @@ function UnifiedSidebar({
   const resizeHandlers = useRef<{ move: (e: MouseEvent) => void; up: () => void } | null>(null);
 
   const links = useUnifiedSidebarLinks();
-  const pageRouteId = getPageRouteId(location.pathname);
+  const pageRouteId = usePageRouteId();
   const isInsightsRoute = pageRouteId != null;
   const panelExpanded = expanded && !isInsightsRoute;
 

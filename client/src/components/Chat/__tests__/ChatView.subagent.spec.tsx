@@ -4,6 +4,15 @@ import ChatView from '../ChatView';
 
 let mockConversation: Record<string, unknown> | null;
 
+jest.mock('~/components/PageBar/PageBarContent', () => ({
+  __esModule: true,
+  default: ({ crumbs, actions }: { crumbs: Array<{ label: string }>; actions?: unknown }) => (
+    <div data-testid="page-bar">
+      {crumbs.map((crumb) => crumb.label).join(' / ')}
+      {actions as React.ReactNode}
+    </div>
+  ),
+}));
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ conversationId: 'child-thread' }),
 }));

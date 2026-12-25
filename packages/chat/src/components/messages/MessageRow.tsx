@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import { Zap } from 'lucide-react';
 import { cn } from '@librechat/client';
 import { ContentTypes } from 'librechat-data-provider';
@@ -6,6 +7,7 @@ import type { ReactNode, ReactElement } from 'react';
 import { useMessagesHost } from '../../react/messages/host';
 import MessageTimestamp from './MessageTimestamp';
 import { getMessageRowWidthClass } from './width';
+import { MessageLayoutContext } from './layout';
 import HeaderLabel from './HeaderLabel';
 
 type MessageRowProps = {
@@ -37,6 +39,9 @@ type MessageRowProps = {
   outlined?: boolean;
   className?: string;
 };
+
+const rowClasses =
+  'message-render group font-theme-ui duration-theme-normal mx-auto flex min-w-0 flex-1 transition-[max-width] motion-reduce:transition-none focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden';
 
 /** `mb-1` keeps the name off its own first line of body text. Static per side:
  *  every agent row in a thread renders one, so it is never merged at runtime. */
@@ -100,6 +105,7 @@ export default function MessageRow({
   outlined = false,
 }: MessageRowProps): ReactElement {
   const { renderFiles } = useMessagesHost();
+  const layout = useContext(MessageLayoutContext);
   // Same column as ChatForm: max-width plus `sm:px-2`, so the body lines
   // up with the composer surface rather than the form's outer box.
   const widthClass = getMessageRowWidthClass({ fullWidth, hasParallelContent });
@@ -124,18 +130,59 @@ export default function MessageRow({
         message?.manualSkills?.length,
     );
 
+  if (layout === 'cards' && !isSystem && !hasParallelContent) {
+    return (
+      <div
+        id={id}
+        role="group"
+        aria-label={ariaLabel}
+        className={cn(rowClasses, widthClass, className)}
+      >
+        <div
+          className={cn(
+            'border-border-light bg-presentation relative flex min-w-0 flex-1 gap-3 border px-4 py-3.5',
+            isUserSide ? 'user-turn' : 'agent-turn',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="flex size-7 shrink-0 items-center justify-center overflow-hidden"
+          >
+            {icon}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <h2 className="text-text-primary flex min-h-5 items-center gap-1.5 text-xs font-semibold select-none">
+              <span className="sr-only">{headerPrefix}</span>
+              <HeaderLabel label={label} hoverLabel={hoverLabel} />
+              <MessageTimestamp
+                value={timestamp}
+                revealOnHover={false}
+                className="text-text-secondary shrink-0 font-normal"
+              />
+            </h2>
+            {hasFiles && message != null && (
+              <div data-testid="message-attachments" className="flex max-w-full flex-col gap-3">
+                {renderFiles(message)}
+              </div>
+            )}
+            {hasBody && (
+              <div className="flex min-h-5 w-full grow flex-col gap-0" data-testid="message-body">
+                {children}
+              </div>
+            )}
+            <div className="w-full">{footer}</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       id={id}
       role="group"
       aria-label={ariaLabel}
-      className={cn(
-        'message-render group font-theme-ui duration-theme-normal mx-auto flex min-w-0 flex-1 transition-[max-width] motion-reduce:transition-none',
-        'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
-        isUserSide ? 'justify-end' : 'items-start',
-        widthClass,
-        className,
-      )}
+      className={cn(rowClasses, isUserSide ? 'justify-end' : 'items-start', widthClass, className)}
     >
       <div
         data-system-turn={isSystem || undefined}

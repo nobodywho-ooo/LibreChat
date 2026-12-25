@@ -118,6 +118,8 @@ export type {
 
 /** Chat pane: the layout that seats the header, message column and composer band. */
 export { default as ChatPane } from './components/pane/ChatPane';
+export { MessageLayoutContext } from './components/messages/layout';
+export type { MessageLayout } from './components/messages/layout';
 export { getChatPaneView } from './components/pane/view';
 export type { ChatPaneProps } from './components/pane/ChatPane';
 export type { ChatPaneView, ChatPaneColumn } from './components/pane/view';

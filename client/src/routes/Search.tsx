@@ -10,6 +10,7 @@ import type { Index, ListRowProps } from 'react-virtualized';
 import type { TMessage } from 'librechat-data-provider';
 import { useElementSize, useLocalize, useAuthContext } from '~/hooks';
 import SearchMessage from '~/components/Chat/Messages/SearchMessage';
+import PageBarContent from '~/components/PageBar/PageBarContent';
 import { useMessagesInfiniteQuery } from '~/data-provider';
 import { useFileMapContext } from '~/Providers';
 import { fontSizeAtom } from '~/store/fontSize';
@@ -81,7 +82,7 @@ const MeasuredRow: FC<{
 
 MeasuredRow.displayName = 'SearchMeasuredRow';
 
-export default function Search() {
+function SearchResults() {
   const localize = useLocalize();
   const fileMap = useFileMapContext();
   const { showToast } = useToastContext();
@@ -373,5 +374,15 @@ export default function Search() {
       )}
       <div className="from-surface-primary-alt pointer-events-none absolute right-0 bottom-0 left-0 h-[5%] bg-gradient-to-t to-transparent" />
     </div>
+  );
+}
+
+export default function Search() {
+  const localize = useLocalize();
+  return (
+    <>
+      <PageBarContent crumbs={[{ label: localize('com_ui_search') }]} />
+      <SearchResults />
+    </>
   );
 }

@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import { useRecoilValue } from 'recoil';
-import { useLocation } from 'react-router-dom';
 import { EModelEndpoint } from 'librechat-data-provider';
 import type { MCP, Action, TPlugin } from 'librechat-data-provider';
 import type { AgentPanelContextType, MCPServerInfo } from '~/common';
@@ -19,7 +18,7 @@ import {
 } from '~/hooks';
 import { isMCPServerReadyForAgent } from '~/components/MCP/mcpServerUtils';
 import { useMCPRefresh } from '~/hooks/MCP/useMCPRefresh';
-import { getPageRouteId } from '~/utils/pageRoutes';
+import usePageRouteId from '~/hooks/Nav/usePageRouteId';
 import { Panel } from '~/common';
 import store from '~/store';
 
@@ -42,12 +41,12 @@ export function AgentPanelProvider({
   observeToolAuthorization?: boolean;
 }) {
   const localize = useLocalize();
-  const location = useLocation();
   /** The panel stays mounted while the sidebar is hidden (collapsed, mobile
    * drawer, or the insights route collapsing it), so only a visible form
    * releases the MCP catalogs ahead of the background warmup schedule */
   const sidebarExpanded = useRecoilValue(store.sidebarExpanded);
-  const panelVisible = sidebarExpanded && !getPageRouteId(location.pathname);
+  const pageRouteId = usePageRouteId();
+  const panelVisible = sidebarExpanded && !pageRouteId;
   useEffect(() => {
     if (panelVisible) {
       activateCatalog('mcpServers');

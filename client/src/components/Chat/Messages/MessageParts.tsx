@@ -118,7 +118,7 @@ function MessageParts(props: TMessageProps) {
       onWheel={handleScroll}
       onTouchMove={handleScroll}
     >
-      <div className="m-auto justify-center px-4 py-3 sm:px-0">
+      <div className="m-auto justify-center px-4 py-3 in-data-[chat-band]:py-1.5 sm:px-0">
         <MessageRow
           message={message}
           id={messageId ?? ''}

@@ -116,16 +116,25 @@ describe('ChatPane', () => {
     expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
   });
 
-  it('pins the badge below the header only in a conversation', () => {
+  it('stacks the band above a column that fills the rest, only in a conversation', () => {
     const badge = <span>Project Atlas</span>;
     const { container, rerenderPane } = renderPane({ badge });
 
     expect(screen.getByText('Project Atlas')).toBeInTheDocument();
-    expect(paneColumn(container)).toHaveClass('pt-9');
+    expect(paneColumn(container)).toHaveClass('min-h-0', 'flex-1');
+    expect(paneColumn(container)).not.toHaveClass('h-full');
+    expect(paneColumn(container)).toHaveAttribute('data-chat-band');
 
     rerenderPane({ badge, view: LANDING });
     expect(screen.queryByText('Project Atlas')).not.toBeInTheDocument();
-    expect(paneColumn(container)).not.toHaveClass('pt-9');
+    expect(paneColumn(container)).not.toHaveAttribute('data-chat-band');
+  });
+
+  it('keeps the full-height column without a band', () => {
+    const { container } = renderPane({});
+
+    expect(paneColumn(container)).toHaveClass('h-full');
+    expect(paneColumn(container)).not.toHaveAttribute('data-chat-band');
   });
 
   it('lifts the welcome column by the room an open composer popover needs', () => {

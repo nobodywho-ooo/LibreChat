@@ -6,6 +6,7 @@ import type { TMessage } from 'librechat-data-provider';
 import { createMessagesHost } from '../../../__fixtures__/messagesHost';
 import { MessagesHostProvider } from '../../../react/messages/host';
 import { initEnglish } from '../../../__fixtures__/i18n';
+import { MessageLayoutContext } from '../layout';
 import MessageRow from '../MessageRow';
 
 jest.mock('../MessageTimestamp', () => ({
@@ -306,5 +307,44 @@ describe('MessageRow', () => {
     renderRow({ isCreatedByUser: false, fullWidth: true });
 
     expect(screen.getByLabelText('Assistant message')).toHaveClass('max-w-full');
+  });
+});
+
+describe('MessageRow card layout', () => {
+  const renderCard = (isCreatedByUser: boolean) =>
+    render(
+      <MessagesHostProvider host={host}>
+        <MessageLayoutContext.Provider value="cards">
+          <MessageRow
+            id="message-1"
+            label={isCreatedByUser ? 'You' : 'Assistant'}
+            icon={<span data-testid="message-icon" />}
+            footer={<div data-testid="message-actions" />}
+            ariaLabel="Message"
+            headerPrefix="Message from "
+            isCreatedByUser={isCreatedByUser}
+          >
+            <p>{MESSAGE_BODY}</p>
+          </MessageRow>
+        </MessageLayoutContext.Provider>
+      </MessagesHostProvider>,
+    );
+
+  it.each([true, false])('names the author of every turn (user side: %s)', (isCreatedByUser) => {
+    renderCard(isCreatedByUser);
+
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(heading).toHaveTextContent(isCreatedByUser ? 'You' : 'Assistant');
+    expect(screen.getByTestId('message-icon')).toBeInTheDocument();
+    expect(screen.getByTestId('message-timestamp')).toBeInTheDocument();
+  });
+
+  it('draws a user turn as a full-width card, not an end-aligned bubble', () => {
+    renderCard(true);
+
+    const body = screen.getByTestId('message-body');
+    expect(body).toHaveClass('w-full');
+    expect(body).not.toHaveClass('bg-surface-user-message');
+    expect(screen.getByRole('group')).not.toHaveClass('justify-end');
   });
 });

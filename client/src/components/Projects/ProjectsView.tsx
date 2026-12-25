@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Ellipsis, Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import { Ellipsis, Folder, FolderPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, Spinner, Skeleton, DropdownPopup, buttonVariants } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import type { MenuItemProps } from '~/common';
+import PageBarContent from '~/components/PageBar/PageBarContent';
 import { useProjectsInfiniteQuery } from '~/data-provider';
 import ProjectCreateDialog from './ProjectCreateDialog';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
-import ProjectsNavBar from './ProjectsNavBar';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -235,7 +235,22 @@ export default function ProjectsView() {
       ref={scrollRef}
       className="bg-surface-primary-alt text-text-primary flex h-full min-h-0 flex-col overflow-auto"
     >
-      <ProjectsNavBar onCreate={() => setIsCreating(true)} />
+      <PageBarContent
+        crumbs={[{ label: localize('com_ui_projects') }]}
+        actions={
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            shape="round"
+            onClick={() => setIsCreating(true)}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            {localize('com_ui_new_project')}
+          </Button>
+        }
+      />
+      <h1 className="sr-only">{localize('com_ui_projects')}</h1>
 
       <div className="flex w-full flex-1 flex-col px-4 pt-3 pb-10 md:px-6 md:pt-4">
         <div className="flex min-h-8 items-center justify-between gap-3">

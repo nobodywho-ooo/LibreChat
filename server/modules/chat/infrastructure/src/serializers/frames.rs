@@ -41,7 +41,7 @@ impl Frame {
         Frame::encode(&json!({
             "created": true,
             "streamId": user_message.conversation_id().to_string(),
-            "message": MessageSerializer::serialize(user_message, None),
+            "message": MessageSerializer::serialize(user_message, None, None),
         }))
     }
 
@@ -133,8 +133,8 @@ impl Frame {
             "final": true,
             "conversation": ConversationSerializer::serialize(&turn.conversation, false),
             "title": turn.conversation.title,
-            "requestMessage": MessageSerializer::serialize(user_message, None),
-            "responseMessage": MessageSerializer::serialize(&turn.reply, None),
+            "requestMessage": MessageSerializer::serialize(user_message, None, None),
+            "responseMessage": MessageSerializer::serialize(&turn.reply, None, None),
         });
         if turn.reply.status() == MessageStatus::Unfinished {
             frame["aborted"] = json!(true);

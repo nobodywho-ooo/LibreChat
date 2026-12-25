@@ -3283,7 +3283,6 @@
   "com_ui_project_no_eligible_files": "Nav meklēšanai piemērotu failu. Augšupielādējiet failu, lai to pievienotu.",
   "com_ui_project_no_files": "Pievienojiet dokumentus, uz kuriem atsaukties sarunās.",
   "com_ui_project_no_instructions": "Pievienojiet šī projekta sarunu preferences vai kontekstu.",
-  "com_ui_project_open_workspace": "Atvērt {{name}} darbvietu",
   "com_ui_project_options": "Projekta opcijas",
   "com_ui_project_remove_file": "Noņemt {{name}} no projekta",
   "com_ui_project_upload_file": "Augšupielādēt no ierīces",

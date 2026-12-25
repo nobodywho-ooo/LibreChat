@@ -3,6 +3,8 @@ import { useAtomValue } from 'jotai';
 import { cn, Spinner } from '@librechat/client';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import type { ChatPaneColumn, ChatPaneView } from './view';
+import type { MessageLayout } from '../messages/layout';
+import { MessageLayoutContext } from '../messages/layout';
 import { composerLiftFamily } from '../../react/lift';
 
 export type ChatPaneProps = {
@@ -12,11 +14,13 @@ export type ChatPaneProps = {
   view: ChatPaneView;
   /** The page's visually hidden heading: the conversation title or the new-chat label. */
   heading: string;
-  /** The pane's header bar. */
+  /** The pane's header: the app renders it into its page bar, outside the column. */
   header?: ReactNode;
-  /** A strip pinned above the message column, such as the conversation's project. The column
-   *  leaves room for it below the header. */
+  /** A band above the message column, such as the conversation's project header. It takes its
+   *  own height in the pane, and the column fills the rest. */
   badge?: ReactNode;
+  /** How the message list draws its turns; `bubbles` unless set. */
+  messageLayout?: MessageLayout;
   /** The message list, shown when the column is `messages`. */
   messages?: ReactNode;
   /** The welcome screen, shown when the column is `landing`. */
@@ -65,6 +69,7 @@ export default function ChatPane(props: ChatPaneProps): ReactElement {
     heading,
     header,
     badge,
+    messageLayout = 'bubbles',
     renderColumn,
     starters,
     composer,
@@ -90,6 +95,8 @@ export default function ChatPane(props: ChatPaneProps): ReactElement {
       {!isLanding && badge}
       <div
         data-chat-pane={index}
+        /* Lets the rows under a band (a project chat's header) tighten their spacing. */
+        data-chat-band={!isLanding && badge != null ? '' : undefined}
         style={
           isLanding && composerLift > 0
             ? { transform: `translateY(-${composerLift}px)` }
@@ -106,11 +113,14 @@ export default function ChatPane(props: ChatPaneProps): ReactElement {
                  here. Without it the composer lands 4px right of where a conversation puts it
                  and slides sideways on the way in. */
               'scrollbar-gutter-spacer flex-1 items-center justify-end sm:justify-center'
-            : 'h-full overflow-y-auto',
-          !isLanding && badge != null && 'pt-9',
+            : 'overflow-y-auto',
+          !isLanding && badge == null && 'h-full',
+          !isLanding && badge != null && 'min-h-0 flex-1',
         )}
       >
-        {renderColumn ? renderColumn(column) : column}
+        <MessageLayoutContext.Provider value={messageLayout}>
+          {renderColumn ? renderColumn(column) : column}
+        </MessageLayoutContext.Provider>
         {/* Named + opaque so a view transition (the ask_user_question popover and chat-card
             morph) paints the whole composer band over the travelling card instead of letting
             it show through below the composer. The background matches the page, so normal

@@ -51,6 +51,7 @@ import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
 import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
+import { PageBar } from '~/components/PageBar';
 import { Banner } from '~/components/Banners';
 import store from '~/store';
 
@@ -225,7 +226,9 @@ function RootLayout() {
                         ready={isConfigReady && configError == null}
                         userId={user?.id}
                       >
-                        <Outlet />
+                        <PageBar>
+                          <Outlet />
+                        </PageBar>
                       </MCPAppsPolicyProvider>
                     </div>
                     {/* Without the strip the scrim exists only for the travel:

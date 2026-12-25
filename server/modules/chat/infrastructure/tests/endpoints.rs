@@ -287,6 +287,7 @@ async fn a_turn_streams_its_reply_and_lands_in_the_conversation(pool: sqlx::PgPo
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[1]["text"], "Hello there!");
     assert_eq!(messages[1]["parentMessageId"], messages[0]["messageId"]);
+    assert!(messages.iter().all(|m| m["createdAt"].is_string()));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

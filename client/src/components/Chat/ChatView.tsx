@@ -13,13 +13,16 @@ import {
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
 import type { TChatProject, TMessage } from 'librechat-data-provider';
+import type { CSSProperties } from 'react';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
+import ProjectChatHeader from '~/components/Projects/ProjectChatHeader';
+import useProjectCrumbs from '~/components/Projects/useProjectCrumbs';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
+import PageBarContent from '~/components/PageBar/PageBarContent';
 import ConversationStarters from './Input/ConversationStarters';
-import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { useAddedResponse, useLocalize } from '~/hooks';
 import MessagesView from './Messages/MessagesView';
@@ -30,6 +33,8 @@ import Lia from '~/components/Lia';
 import Landing from './Landing';
 import Header from './Header';
 import store from '~/store';
+
+const paperSurface = { '--surface-canvas': 'var(--surface-primary-alt)' } as CSSProperties;
 
 type ChatViewProps = {
   index?: number;
@@ -118,67 +123,108 @@ function ChatViewPane({
    * Human continuation is a separate future fork/promotion flow, never an
    * in-place mutation of this canonical child transcript. */
   const isSubagentThreadReadOnly = activeSubagentThread != null;
+  /** A project conversation opens under the project's band and draws its turns as cards on
+   *  the paper ground the project workspace uses. */
+  const isProjectConversation = chatProjectId != null && !isLandingPage;
+  /** A conversation restored from the route alone may not carry its own creation time. */
+  const firstMessageAt = useMemo(
+    () =>
+      messages?.reduce<string | undefined>(
+        (earliest, message) =>
+          message.createdAt != null && (earliest == null || message.createdAt < earliest)
+            ? message.createdAt
+            : earliest,
+        undefined,
+      ),
+    [messages],
+  );
+  const barProjectId = chatProjectId ?? project?._id;
+  const projectCrumbs = useProjectCrumbs(barProjectId);
 
   return (
     <AskAnswerHostProvider saveDrafts={saveDrafts}>
       <ChatFormProvider {...methods}>
         <AddedChatContext.Provider value={addedChatHelpers}>
           <ApprovalProvider pendingAction={pendingAction}>
-            <Presentation routePending={routePending}>
-              <TraceSurface conversationId={conversationId}>
-                <ChatPane
-                  index={index}
-                  view={view}
-                  heading={pageHeading}
-                  header={
-                    <Header
-                      parentConversationId={parentConversationId}
-                      readOnly={isSubagentThreadReadOnly}
-                    />
-                  }
-                  badge={chatProjectId ? <ProjectBadge projectId={chatProjectId} /> : null}
-                  messages={<MessagesView messagesTree={messagesTree} messages={messages} />}
-                  landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
-                  renderColumn={(column) => (
-                    <OwnerTextProvider
-                      messages={messages}
-                      conversationId={conversationId}
-                      isSubmitting={chat.isSubmitting}
-                    >
-                      {column}
-                    </OwnerTextProvider>
-                  )}
-                  starters={<ConversationStarters />}
-                  readOnlyNote={
-                    isSubagentThreadReadOnly
-                      ? localize('com_ui_subagent_thread_read_only')
-                      : undefined
-                  }
-                  composer={
-                    <ChatForm
-                      index={index}
-                      routePending={routePending}
-                      placeholder={chatFormPlaceholder}
-                      project={isProjectLandingPage ? project : undefined}
-                      isLandingPage={isLandingPage}
-                      enterToSend={enterToSend}
-                      autoSendText={autoSendText}
-                      speechSettingsInitialized={speechSettingsInitialized}
-                      footerBelow={footerBelow}
-                      centerFormOnLanding={centerFormOnLanding}
-                    />
-                  }
-                  /* The generic disclaimer and the policy links are the welcome
+            <div className="contents" style={isProjectConversation ? paperSurface : undefined}>
+              <Presentation routePending={routePending}>
+                <TraceSurface conversationId={conversationId}>
+                  <ChatPane
+                    index={index}
+                    view={view}
+                    heading={pageHeading}
+                    header={
+                      index === 0 ? (
+                        <PageBarContent
+                          crumbs={
+                            barProjectId ? projectCrumbs : [{ label: localize('com_ui_home') }]
+                          }
+                          joined={isProjectConversation}
+                          actions={
+                            /* Marks the controls as this pane's, so a pane-scoped shortcut
+                               pressed from them acts here. */
+                            <div data-chat-pane-portal={index} className="contents">
+                              <Header
+                                parentConversationId={parentConversationId}
+                                readOnly={isSubagentThreadReadOnly}
+                              />
+                            </div>
+                          }
+                        />
+                      ) : null
+                    }
+                    badge={
+                      isProjectConversation ? (
+                        <ProjectChatHeader
+                          title={conversationTitle}
+                          createdAt={activeConversation?.createdAt ?? firstMessageAt}
+                        />
+                      ) : null
+                    }
+                    messageLayout={isProjectConversation ? 'cards' : 'bubbles'}
+                    messages={<MessagesView messagesTree={messagesTree} messages={messages} />}
+                    landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
+                    renderColumn={(column) => (
+                      <OwnerTextProvider
+                        messages={messages}
+                        conversationId={conversationId}
+                        isSubmitting={chat.isSubmitting}
+                      >
+                        {column}
+                      </OwnerTextProvider>
+                    )}
+                    starters={<ConversationStarters />}
+                    readOnlyNote={
+                      isSubagentThreadReadOnly
+                        ? localize('com_ui_subagent_thread_read_only')
+                        : undefined
+                    }
+                    composer={
+                      <ChatForm
+                        index={index}
+                        routePending={routePending}
+                        placeholder={chatFormPlaceholder}
+                        project={isProjectLandingPage ? project : undefined}
+                        isLandingPage={isLandingPage}
+                        enterToSend={enterToSend}
+                        autoSendText={autoSendText}
+                        speechSettingsInitialized={speechSettingsInitialized}
+                        footerBelow={footerBelow}
+                        centerFormOnLanding={centerFormOnLanding}
+                      />
+                    }
+                    /* The generic disclaimer and the policy links are the welcome
                          screen's; a deployment's own footer stays with the
                          conversation that always showed it. */
-                  bandFooter={!fullFooter && configuredFooter ? <Footer configuredOnly /> : null}
-                  footer={fullFooter ? <Footer /> : null}
-                  renderMascot={(bandRef) => (
-                    <Lia bandRef={bandRef} landing={isLandingPage} submission={rootSubmission} />
-                  )}
-                />
-              </TraceSurface>
-            </Presentation>
+                    bandFooter={!fullFooter && configuredFooter ? <Footer configuredOnly /> : null}
+                    footer={fullFooter ? <Footer /> : null}
+                    renderMascot={(bandRef) => (
+                      <Lia bandRef={bandRef} landing={isLandingPage} submission={rootSubmission} />
+                    )}
+                  />
+                </TraceSurface>
+              </Presentation>
+            </div>
           </ApprovalProvider>
         </AddedChatContext.Provider>
       </ChatFormProvider>

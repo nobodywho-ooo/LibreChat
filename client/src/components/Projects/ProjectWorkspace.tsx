@@ -1,9 +1,7 @@
-import { ArrowLeft } from 'lucide-react';
 import { Button, Spinner } from '@librechat/client';
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { TChatProject } from 'librechat-data-provider';
-import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import PageBarContent from '~/components/PageBar/PageBarContent';
 import ProjectSettingsTab from './ProjectSettingsTab';
 import { useProjectQuery } from '~/data-provider';
 import ProjectFilesTab from './ProjectFilesTab';
@@ -53,48 +51,20 @@ function ProjectTabLink({
 
 function ProjectHeader({ project, tab }: { project: TChatProject; tab: ProjectTab }) {
   const localize = useLocalize();
-  const isSmallScreen = useDrawerViewport();
   const base = `/projects/${encodeURIComponent(project._id)}`;
 
   return (
-    <header className="border-border-light bg-presentation flex shrink-0 flex-col border-b ps-3.5 pe-4 pt-4.5 md:pe-7">
-      <div className="flex items-start gap-2.5">
-        {isSmallScreen ? <OpenSidebar className="size-[26px] shrink-0" /> : null}
-        <Link
-          to="/projects"
-          aria-label={localize('com_ui_project_back_to_all')}
-          className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary flex size-[26px] shrink-0 items-center justify-center focus-visible:ring-2 focus-visible:outline-hidden"
-        >
-          <ArrowLeft className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />
-        </Link>
-        <div className="flex min-w-0 flex-col">
-          <nav aria-label={localize('com_ui_breadcrumb')} className="flex h-[26px] items-center">
-            <ol className="m-0 flex list-none items-center gap-1.5 p-0 text-xs">
-              <li>
-                <Link
-                  to="/projects"
-                  className="text-text-secondary hover:text-text-primary no-underline"
-                >
-                  {localize('com_ui_projects')}
-                </Link>
-              </li>
-              <li aria-hidden="true" className="text-text-tertiary">
-                /
-              </li>
-            </ol>
-          </nav>
-          <h1 className="mt-1 text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">
-            {project.name}
-          </h1>
-          {project.description ? (
-            <p className="text-text-secondary mt-2 text-xs wrap-anywhere">{project.description}</p>
-          ) : null}
-        </div>
-      </div>
+    <header className="border-border-light bg-presentation flex shrink-0 flex-col border-b px-4 md:px-6">
+      <h1 className="text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">
+        {project.name}
+      </h1>
+      {project.description ? (
+        <p className="text-text-secondary mt-2 text-xs wrap-anywhere">{project.description}</p>
+      ) : null}
       <div
         role="tablist"
         aria-label={localize('com_ui_project_sections')}
-        className="mt-4 flex gap-7 ps-9"
+        className="mt-4 flex gap-7"
       >
         <ProjectTabLink to={base} selected={tab === 'chats'}>
           {localize('com_ui_chats')}
@@ -120,10 +90,19 @@ export default function ProjectWorkspace() {
   const { projectId = '' } = useParams();
   const { data: project, isLoading } = useProjectQuery(projectId);
   const tab = readProjectTab(pathname);
+  /** The project's name heads the page below, so the bar only leads up to it. */
+  const pageBar = (
+    <PageBarContent
+      crumbs={[{ label: localize('com_ui_projects'), to: '/projects' }]}
+      continues
+      joined
+    />
+  );
 
   if (isLoading) {
     return (
       <div className="bg-surface-primary-alt text-text-primary flex h-full items-center justify-center">
+        {pageBar}
         <Spinner />
       </div>
     );
@@ -132,6 +111,7 @@ export default function ProjectWorkspace() {
   if (!project) {
     return (
       <div className="bg-surface-primary-alt flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+        {pageBar}
         <p className="text-text-secondary text-sm">{localize('com_ui_project_not_found')}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => navigate('/projects')}>
           {localize('com_ui_all_projects')}
@@ -142,6 +122,7 @@ export default function ProjectWorkspace() {
 
   return (
     <main className="bg-surface-primary-alt text-text-primary flex h-full min-h-0 min-w-0 flex-col">
+      {pageBar}
       <ProjectHeader project={project} tab={tab} />
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {tab === 'settings' ? <ProjectSettingsTab key={project._id} project={project} /> : null}

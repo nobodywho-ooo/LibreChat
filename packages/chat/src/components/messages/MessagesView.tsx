@@ -175,7 +175,7 @@ export default function MessagesView({
           onScroll={debouncedHandleScroll}
           ref={scrollableRef}
         >
-          <div ref={contentRef} className="flex flex-col pt-14 pb-9">
+          <div ref={contentRef} className="flex flex-col pt-14 pb-9 in-data-[chat-band]:pt-6">
             {messagesTree === null || messagesTree?.length === 0 ? (
               <div
                 className={cn(

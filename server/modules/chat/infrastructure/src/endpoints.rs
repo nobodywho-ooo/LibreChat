@@ -138,7 +138,13 @@ impl ChatEndpoints {
         let messages: Vec<Value> = detail
             .messages
             .iter()
-            .map(|m| MessageSerializer::serialize(&m.message, detail.feedback.get(&m.message.id())))
+            .map(|m| {
+                MessageSerializer::serialize(
+                    &m.message,
+                    Some(m.created_at),
+                    detail.feedback.get(&m.message.id()),
+                )
+            })
             .collect();
         let body = json!({
             "conversation": ConversationSerializer::serialize(

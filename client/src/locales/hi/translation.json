@@ -2680,7 +2680,6 @@
   "com_ui_project_no_files": "अपनी चैट में संदर्भ के लिए दस्तावेज़ जोड़ें।",
   "com_ui_project_no_instructions": "इस प्रोजेक्ट की चैट के लिए प्राथमिकताएँ या पृष्ठभूमि जोड़ें।",
   "com_ui_project_not_found": "प्रोजेक्ट नहीं मिला",
-  "com_ui_project_open_workspace": "{{name}} वर्कस्पेस खोलें",
   "com_ui_project_options": "प्रोजेक्ट विकल्प",
   "com_ui_project_remove_file": "{{name}} को प्रोजेक्ट से हटाएँ",
   "com_ui_project_rename_error": "प्रोजेक्ट का नाम नहीं बदला जा सका",

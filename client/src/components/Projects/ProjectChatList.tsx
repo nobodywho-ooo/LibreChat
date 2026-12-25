@@ -17,11 +17,12 @@ import type { TConversation } from 'librechat-data-provider';
 import type { MeasuredCellParent } from '~/components/Conversations/Conversations';
 import ConversationEndpointIcon from '~/components/Conversations/ConversationEndpointIcon';
 import { areConversationListItemFieldsEqual } from '~/components/Conversations/utils';
-import { useLocalize, useNavigateToConvo, useClockFormat } from '~/hooks';
 import { DateLabel } from '~/components/Conversations/Conversations';
+import { useLocalize, useNavigateToConvo } from '~/hooks';
 import ProjectChatOptions from './ProjectChatOptions';
 import { cn, groupConversations } from '~/utils';
 import { useActiveJobs } from '~/data-provider';
+import { formatProjectTime } from './time';
 
 type ChatSortField = 'updatedAt' | 'createdAt';
 
@@ -79,19 +80,18 @@ const ConversationRow = memo(
   ({ conversation, isGenerating }: { conversation: TConversation; isGenerating: boolean }) => {
     const { navigateToConvo } = useNavigateToConvo();
     const localize = useLocalize();
-    const hour12 = useClockFormat();
     const conversationId = conversation.conversationId ?? '';
     const title = conversation.title || localize('com_ui_untitled');
-    const updatedAt = conversation.updatedAt || conversation.createdAt;
-    const formattedDate = updatedAt
-      ? new Date(updatedAt).toLocaleString(undefined, { hour12 })
-      : '';
+    const formattedDate = formatProjectTime(conversation.updatedAt || conversation.createdAt, {
+      today: localize('com_ui_date_today'),
+      yesterday: localize('com_ui_date_yesterday'),
+    });
     const [isMenuOpen, setIsMenuOpen] = useState(false);
 
     return (
       <article
         className={cn(
-          'group/project-chat border-border-light bg-surface-secondary mb-2 flex items-center rounded-2xl border',
+          'group/project-chat border-border-light flex items-center border-b',
           'hover:bg-surface-hover transition-colors',
           isMenuOpen && 'bg-surface-hover',
         )}
@@ -103,15 +103,11 @@ const ConversationRow = memo(
           className="min-w-0 flex-1"
           onClick={() => navigateToConvo(conversation)}
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center">
-            <ConversationEndpointIcon conversation={conversation} size={40} context="landing" />
+          <span className="text-text-secondary flex size-5 shrink-0 items-center justify-center">
+            <ConversationEndpointIcon conversation={conversation} size={18} context="landing" />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="text-text-primary block truncate text-sm font-medium">{title}</span>
-            <span className="text-text-secondary block truncate text-xs tabular-nums">
-              {formattedDate}
-            </span>
-          </span>
+          <span className="text-text-primary min-w-0 flex-1 truncate text-sm">{title}</span>
+          <span className="text-text-secondary shrink-0 text-xs tabular-nums">{formattedDate}</span>
           {isGenerating ? (
             <Spinner className="h-4 w-4 shrink-0" aria-label={localize('com_ui_generating')} />
           ) : null}
@@ -220,8 +216,8 @@ const ProjectChatList = ({
       if (item.type === 'date') {
         return (
           <MeasuredRow key={key} {...rowProps}>
-            <div className="pb-3">
-              <DateLabel groupName={item.groupName} />
+            <div className="border-border-light bg-surface-secondary border-b px-2.5 pt-3 pb-1.5">
+              <DateLabel groupName={item.groupName} isFirst={true} />
             </div>
           </MeasuredRow>
         );

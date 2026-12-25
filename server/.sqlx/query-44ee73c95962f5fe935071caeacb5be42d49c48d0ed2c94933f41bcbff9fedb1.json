@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pgp_sym_decrypt(refresh_token, $3) AS \"token!\" FROM oauth_tokens\n               WHERE user_id = $1 AND provider = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "oauth_provider",
+            "kind": {
+              "Enum": ["microsoft"]
+            }
+          }
+        },
+        "Text"
+      ]
+    },
+    "nullable": [null]
+  },
+  "hash": "44ee73c95962f5fe935071caeacb5be42d49c48d0ed2c94933f41bcbff9fedb1"
+}

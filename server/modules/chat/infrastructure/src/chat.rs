@@ -4,8 +4,8 @@ use chat_application::{
 use shared_application::Db;
 
 use crate::{
-    EngineCodeSandbox, Generations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
-    PgMessageRepository, TurnRunner, UserEvents, VllmClient, WebSearchClient,
+    EngineCodeSandbox, Generations, GraphOneDrive, PgChatJobs, PgConversationRepository,
+    PgMessageFeedbackRepository, PgMessageRepository, TurnRunner, UserEvents, VllmClient, WebSearchClient,
 };
 
 #[derive(Clone)]
@@ -17,6 +17,7 @@ impl TurnPorts for ChatTurnPorts {
     type Model = VllmClient;
     type Search = WebSearchClient;
     type Sandbox = EngineCodeSandbox;
+    type Drive = GraphOneDrive;
     type Jobs = PgChatJobs;
 }
 
@@ -52,12 +53,13 @@ impl Chat {
         model: VllmClient,
         web_search: Option<WebSearchClient>,
         sandbox: Option<EngineCodeSandbox>,
+        onedrive: Option<GraphOneDrive>,
     ) -> Self {
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
             model,
-            ToolService::new(web_search, sandbox),
+            ToolService::new(web_search, sandbox, onedrive),
             PgChatJobs,
         );
         let generations = Generations::default();

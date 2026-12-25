@@ -1,5 +1,6 @@
 use chat_domain::{
-    CodeRun, ContentPart, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource,
+    CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, ToolCall, ToolCallPart, ToolOutcome,
+    ToolOutput, ToolRequest, WebSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +29,9 @@ pub(crate) enum ToolRequestJson {
     WebSearch { query: String },
     RunPython { code: String },
     RunBash { command: String },
+    OneDriveSearch { query: String },
+    OneDriveList { folder: Option<String> },
+    OneDriveImport { file: String, path: Option<String> },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +59,37 @@ pub(crate) enum ToolOutputJson {
         exit_code: Option<i64>,
         timed_out: bool,
     },
+    OneDriveItems {
+        items: Vec<DriveItemJson>,
+        truncated: bool,
+    },
+    OneDriveImport {
+        name: String,
+        stdout: String,
+        stderr: String,
+        exit_code: Option<i64>,
+        timed_out: bool,
+    },
+    OneDriveUnavailable {
+        reason: DriveUnavailableJson,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct DriveItemJson {
+    id: String,
+    name: String,
+    location: Option<String>,
+    is_folder: bool,
+    size: Option<i64>,
+    modified_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DriveUnavailableJson {
+    NotConnected,
+    ConsentMissing,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +140,14 @@ impl From<&ToolRequest> for ToolRequestJson {
             ToolRequest::RunBash { command } => Self::RunBash {
                 command: command.clone(),
             },
+            ToolRequest::OneDriveSearch { query } => Self::OneDriveSearch { query: query.clone() },
+            ToolRequest::OneDriveList { folder } => Self::OneDriveList {
+                folder: folder.clone(),
+            },
+            ToolRequest::OneDriveImport { file, path } => Self::OneDriveImport {
+                file: file.clone(),
+                path: path.clone(),
+            },
         }
     }
 }
@@ -115,6 +158,9 @@ impl From<ToolRequestJson> for ToolRequest {
             ToolRequestJson::WebSearch { query } => Self::WebSearch { query },
             ToolRequestJson::RunPython { code } => Self::RunPython { code },
             ToolRequestJson::RunBash { command } => Self::RunBash { command },
+            ToolRequestJson::OneDriveSearch { query } => Self::OneDriveSearch { query },
+            ToolRequestJson::OneDriveList { folder } => Self::OneDriveList { folder },
+            ToolRequestJson::OneDriveImport { file, path } => Self::OneDriveImport { file, path },
         }
     }
 }
@@ -157,6 +203,20 @@ impl From<&ToolOutput> for ToolOutputJson {
                 exit_code: run.exit_code,
                 timed_out: run.timed_out,
             },
+            ToolOutput::OneDriveItems(listing) => Self::OneDriveItems {
+                items: listing.items.iter().map(Into::into).collect(),
+                truncated: listing.truncated,
+            },
+            ToolOutput::OneDriveImport { name, run } => Self::OneDriveImport {
+                name: name.clone(),
+                stdout: run.stdout.clone(),
+                stderr: run.stderr.clone(),
+                exit_code: run.exit_code,
+                timed_out: run.timed_out,
+            },
+            ToolOutput::OneDriveUnavailable(reason) => Self::OneDriveUnavailable {
+                reason: (*reason).into(),
+            },
         }
     }
 }
@@ -189,6 +249,70 @@ impl From<ToolOutputJson> for ToolOutput {
                 exit_code,
                 timed_out,
             }),
+            ToolOutputJson::OneDriveItems { items, truncated } => Self::OneDriveItems(DriveListing {
+                items: items.into_iter().map(Into::into).collect(),
+                truncated,
+            }),
+            ToolOutputJson::OneDriveImport {
+                name,
+                stdout,
+                stderr,
+                exit_code,
+                timed_out,
+            } => Self::OneDriveImport {
+                name,
+                run: CodeRun {
+                    stdout,
+                    stderr,
+                    exit_code,
+                    timed_out,
+                },
+            },
+            ToolOutputJson::OneDriveUnavailable { reason } => Self::OneDriveUnavailable(reason.into()),
+        }
+    }
+}
+
+impl From<&DriveItem> for DriveItemJson {
+    fn from(item: &DriveItem) -> Self {
+        Self {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            location: item.location.clone(),
+            is_folder: item.is_folder,
+            size: item.size,
+            modified_at: item.modified_at.clone(),
+        }
+    }
+}
+
+impl From<DriveItemJson> for DriveItem {
+    fn from(item: DriveItemJson) -> Self {
+        Self {
+            id: item.id,
+            name: item.name,
+            location: item.location,
+            is_folder: item.is_folder,
+            size: item.size,
+            modified_at: item.modified_at,
+        }
+    }
+}
+
+impl From<DriveUnavailable> for DriveUnavailableJson {
+    fn from(reason: DriveUnavailable) -> Self {
+        match reason {
+            DriveUnavailable::NotConnected => Self::NotConnected,
+            DriveUnavailable::ConsentMissing => Self::ConsentMissing,
+        }
+    }
+}
+
+impl From<DriveUnavailableJson> for DriveUnavailable {
+    fn from(reason: DriveUnavailableJson) -> Self {
+        match reason {
+            DriveUnavailableJson::NotConnected => Self::NotConnected,
+            DriveUnavailableJson::ConsentMissing => Self::ConsentMissing,
         }
     }
 }

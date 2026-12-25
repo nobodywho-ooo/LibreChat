@@ -7,9 +7,10 @@ mod services;
 mod views;
 
 pub use ports::{
-    ChatJobs, CodeSandbox, CodeSandboxError, ConversationPorts, ConversationRepository, Delta, LanguageModel,
-    LanguageModelError, MessageFeedbackRepository, MessageRepository, ModelEvent, ModelEventStream,
-    PromptMessage, ToolDefinition, ToolParameter, TurnPorts, WebSearch, WebSearchError,
+    ChatJobs, CodeSandbox, CodeSandboxError, ConversationPorts, ConversationRepository, Delta, DriveDownload,
+    LanguageModel, LanguageModelError, MessageFeedbackRepository, MessageRepository, ModelEvent,
+    ModelEventStream, OneDrive, OneDriveError, PromptMessage, ToolDefinition, ToolParameter, TurnPorts,
+    WebSearch, WebSearchError,
 };
 pub use services::*;
 pub use views::{ConversationView, MessageView, ProjectBrief, ProjectFilter};

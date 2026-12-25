@@ -3,6 +3,9 @@ use serde_json::{Value, json};
 
 const WEB_SEARCH: &str = "web_search";
 const EXECUTE_CODE: &str = "execute_code";
+const ONEDRIVE_SEARCH: &str = "onedrive_search";
+const ONEDRIVE_LIST: &str = "onedrive_list";
+const ONEDRIVE_IMPORT: &str = "onedrive_import";
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown tool")]
@@ -81,6 +84,11 @@ impl ToolSerializer {
             ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
             ToolRequest::RunPython { code } => (EXECUTE_CODE, json!({ "lang": "py", "code": code })),
             ToolRequest::RunBash { command } => (EXECUTE_CODE, json!({ "lang": "bash", "code": command })),
+            ToolRequest::OneDriveSearch { query } => (ONEDRIVE_SEARCH, json!({ "query": query })),
+            ToolRequest::OneDriveList { folder } => (ONEDRIVE_LIST, json!({ "folder": folder })),
+            ToolRequest::OneDriveImport { file, path } => {
+                (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
+            }
         }
     }
 
@@ -92,6 +100,19 @@ impl ToolSerializer {
             }
             ToolOutcome::Succeeded(ToolOutput::RunPython(run) | ToolOutput::RunBash(run)) => {
                 Self::summarize_code_run(run)
+            }
+            ToolOutcome::Succeeded(ToolOutput::OneDriveItems(listing)) => listing
+                .items
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            ToolOutcome::Succeeded(ToolOutput::OneDriveImport { name: file, run }) => match run.exit_code {
+                Some(0) => format!("Saved {file} as {}", run.stdout.trim()),
+                _ => format!("Error processing tool {name}: {}", run.stderr.trim()),
+            },
+            ToolOutcome::Succeeded(ToolOutput::OneDriveUnavailable(_)) => {
+                format!("Error processing tool {name}: OneDrive is not connected")
             }
             ToolOutcome::Failed => format!("Error processing tool {name}"),
         }

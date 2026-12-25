@@ -3,21 +3,22 @@
 mod common;
 
 use chat_application::{
-    ConversationRepository, Delta, ModelEvent, PromptMessage, RUN_BASH_TOOL, StartTurn, StartTurnError,
-    TurnEvent, WEB_SEARCH_TOOL,
+    ConversationRepository, Delta, DriveDownload, ModelEvent, ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL,
+    ONEDRIVE_SEARCH_TOOL, PromptMessage, RUN_BASH_TOOL, StartTurn, StartTurnError, TurnEvent,
+    WEB_SEARCH_TOOL,
 };
 use chat_domain::{
-    Author, ContentPart, MessageId, MessageStatus, MessageText, Title, Tool, ToolCall, ToolCallPart,
-    ToolOutcome, ToolOutput, ToolRequest, WebSource,
+    Author, CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, MessageId, MessageStatus,
+    MessageText, Title, Tool, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource,
 };
 use chat_infrastructure::PgConversationRepository;
 use shared_application::Db;
 use shared_domain::ProjectId;
 
 use common::{
-    FakeModel, FakeSandbox, FakeWebSearch, build_first_message, build_turn_service,
-    build_turn_service_with_sandbox, build_turn_service_with_search, create_project_with, create_user,
-    link_conversation, start,
+    FakeModel, FakeOneDrive, FakeSandbox, FakeWebSearch, build_first_message, build_turn_service,
+    build_turn_service_with_onedrive, build_turn_service_with_sandbox, build_turn_service_with_search,
+    create_project_with, create_user, link_conversation, start,
 };
 
 fn ask_with_search(text: &str) -> StartTurn {
@@ -566,4 +567,200 @@ async fn a_first_message_in_a_project_starts_a_project_conversation_with_bash(po
         .await
         .unwrap();
     assert_eq!(unlinked, None);
+}
+
+fn import_from_onedrive(id: &str, file: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        request: ToolRequest::OneDriveImport {
+            file: file.into(),
+            path: None,
+        },
+    }
+}
+
+fn list_onedrive(id: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        request: ToolRequest::OneDriveList { folder: None },
+    }
+}
+
+fn build_report_drive() -> FakeOneDrive {
+    FakeOneDrive::serving(
+        DriveListing {
+            items: vec![DriveItem {
+                id: "drive:item".into(),
+                name: "report.pdf".into(),
+                location: Some("/Documents".into()),
+                is_folder: false,
+                size: Some(1200),
+                modified_at: None,
+            }],
+            truncated: false,
+        },
+        DriveDownload {
+            name: "report.pdf".into(),
+            url: "https://download.example/report?token=it's".into(),
+        },
+    )
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn onedrive_imports_download_into_the_projects_sandbox_for_the_asking_user(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(import_from_onedrive("call_1", "drive:item"))],
+        vec![ModelEvent::Delta(Delta::Text("Imported.".into()))],
+    ]);
+    let sandbox = FakeSandbox::printing("/workspace/report.pdf\n");
+    let onedrive = build_report_drive();
+    let turns = build_turn_service_with_onedrive(model.clone(), sandbox.clone(), onedrive.clone());
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+    let project = ProjectId::new();
+    link_conversation(&db, project, first.conversation_id).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_code(&first.user_message, "Get the report"),
+    )
+    .await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(onedrive.take_users(), [alice.user_id().unwrap()]);
+    let runs = sandbox.take_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].0, project);
+    assert!(runs[0].1.contains("target='report.pdf'"));
+    assert!(
+        runs[0]
+            .1
+            .contains("'https://download.example/report?token=it'\\''s'")
+    );
+    assert_eq!(
+        completed.reply.content()[0],
+        ContentPart::ToolCall(ToolCallPart {
+            call: import_from_onedrive("call_1", "drive:item"),
+            outcome: Some(ToolOutcome::Succeeded(ToolOutput::OneDriveImport {
+                name: "report.pdf".into(),
+                run: CodeRun {
+                    stdout: "/workspace/report.pdf\n".into(),
+                    stderr: String::new(),
+                    exit_code: Some(0),
+                    timed_out: false,
+                },
+            })),
+        })
+    );
+    let requests = model.take_requests();
+    assert_eq!(
+        requests[0].tools,
+        [
+            RUN_BASH_TOOL,
+            ONEDRIVE_SEARCH_TOOL,
+            ONEDRIVE_LIST_TOOL,
+            ONEDRIVE_IMPORT_TOOL
+        ]
+    );
+    assert_eq!(
+        requests[1].prompt.last(),
+        Some(&PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "Saved report.pdf as /workspace/report.pdf.".into(),
+        })
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn onedrive_listings_name_each_items_id(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(list_onedrive("call_1"))],
+        vec![ModelEvent::Delta(Delta::Text("One file.".into()))],
+    ]);
+    let turns =
+        build_turn_service_with_onedrive(model.clone(), FakeSandbox::printing(""), build_report_drive());
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+    link_conversation(&db, ProjectId::new(), first.conversation_id).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_code(&first.user_message, "What is there?"),
+    )
+    .await;
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    assert_eq!(
+        model.take_requests()[1].prompt.last(),
+        Some(&PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "- File \"report.pdf\" (id: drive:item), in /Documents, 1200 bytes".into(),
+        })
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn onedrive_is_not_offered_to_users_who_have_not_connected_microsoft(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![vec![ModelEvent::Delta(Delta::Text("Hi.".into()))]]);
+    let turns = build_turn_service_with_onedrive(
+        model.clone(),
+        FakeSandbox::printing(""),
+        FakeOneDrive::unavailable(DriveUnavailable::NotConnected),
+    );
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+    link_conversation(&db, ProjectId::new(), first.conversation_id).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_code(&first.user_message, "What is there?"),
+    )
+    .await;
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    let requests = model.take_requests();
+    assert_eq!(requests[0].tools, [RUN_BASH_TOOL]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn onedrive_tells_the_model_when_access_has_not_been_granted(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(list_onedrive("call_1"))],
+        vec![ModelEvent::Delta(Delta::Text("Not granted.".into()))],
+    ]);
+    let turns = build_turn_service_with_onedrive(
+        model.clone(),
+        FakeSandbox::printing(""),
+        FakeOneDrive::unavailable(DriveUnavailable::ConsentMissing),
+    );
+    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
+    link_conversation(&db, ProjectId::new(), first.conversation_id).await;
+
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_with_code(&first.user_message, "What is there?"),
+    )
+    .await;
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    let requests = model.take_requests();
+    let Some(PromptMessage::ToolResult { content, .. }) = requests[1].prompt.last() else {
+        panic!("no tool result");
+    };
+    assert!(content.starts_with("OneDrive access has not been granted"));
 }

@@ -6,11 +6,13 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use chat_application::{
-    CodeSandbox, CodeSandboxError, Delta, FeedbackService, LanguageModel, LanguageModelError, ModelEvent,
-    ModelEventStream, PromptMessage, StartTurn, StartedTurn, ToolDefinition, ToolService, TurnPorts,
-    TurnService, WebSearch, WebSearchError,
+    CodeSandbox, CodeSandboxError, Delta, DriveDownload, FeedbackService, LanguageModel, LanguageModelError,
+    ModelEvent, ModelEventStream, OneDrive, OneDriveError, PromptMessage, StartTurn, StartedTurn,
+    ToolDefinition, ToolService, TurnPorts, TurnService, WebSearch, WebSearchError,
 };
-use chat_domain::{CodeRun, ConversationId, MessageId, MessageText, WebSource};
+use chat_domain::{
+    CodeRun, ConversationId, DriveListing, DriveUnavailable, MessageId, MessageText, WebSource,
+};
 use chat_infrastructure::{
     Chat, Conversations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
     PgMessageRepository,
@@ -30,6 +32,7 @@ impl TurnPorts for TestTurnPorts {
     type Model = FakeModel;
     type Search = FakeWebSearch;
     type Sandbox = FakeSandbox;
+    type Drive = FakeOneDrive;
     type Jobs = PgChatJobs;
 }
 
@@ -78,7 +81,7 @@ pub fn build_turn_service(model: FakeModel) -> Turns {
         PgConversationRepository,
         PgMessageRepository,
         model,
-        ToolService::new(None, None),
+        ToolService::new(None, None, None),
         PgChatJobs,
     )
 }
@@ -88,7 +91,7 @@ pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearc
         PgConversationRepository,
         PgMessageRepository,
         model,
-        ToolService::new(Some(web_search), None),
+        ToolService::new(Some(web_search), None, None),
         PgChatJobs,
     )
 }
@@ -270,7 +273,7 @@ pub fn build_turn_service_with_sandbox(model: FakeModel, sandbox: FakeSandbox) -
         PgConversationRepository,
         PgMessageRepository,
         model,
-        ToolService::new(None, Some(sandbox)),
+        ToolService::new(None, Some(sandbox), None),
         PgChatJobs,
     )
 }
@@ -329,4 +332,83 @@ pub async fn create_project_with(db: &Db, members: &[(Actor, &str)]) -> ProjectI
         .unwrap();
     }
     tx.commit(project).await.unwrap().into_inner()
+}
+
+pub fn build_turn_service_with_onedrive(
+    model: FakeModel,
+    sandbox: FakeSandbox,
+    onedrive: FakeOneDrive,
+) -> Turns {
+    Turns::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        model,
+        ToolService::new(None, Some(sandbox), Some(onedrive)),
+        PgChatJobs,
+    )
+}
+
+#[derive(Clone)]
+pub struct FakeOneDrive {
+    unavailable: Option<DriveUnavailable>,
+    listing: DriveListing,
+    download: DriveDownload,
+    users: Arc<Mutex<Vec<UserId>>>,
+}
+
+impl FakeOneDrive {
+    pub fn serving(listing: DriveListing, download: DriveDownload) -> Self {
+        Self {
+            unavailable: None,
+            listing,
+            download,
+            users: Arc::default(),
+        }
+    }
+
+    pub fn unavailable(reason: DriveUnavailable) -> Self {
+        Self {
+            unavailable: Some(reason),
+            ..Self::serving(
+                DriveListing::default(),
+                DriveDownload {
+                    name: String::new(),
+                    url: String::new(),
+                },
+            )
+        }
+    }
+
+    pub fn take_users(&self) -> Vec<UserId> {
+        std::mem::take(&mut self.users.lock().unwrap())
+    }
+
+    fn record_call(&self, user: UserId) -> Result<(), OneDriveError> {
+        self.users.lock().unwrap().push(user);
+        match self.unavailable {
+            None => Ok(()),
+            Some(reason) => Err(OneDriveError::Unavailable(reason)),
+        }
+    }
+}
+
+impl OneDrive for FakeOneDrive {
+    async fn check_connected(&self, _user: UserId) -> Result<bool, OneDriveError> {
+        Ok(self.unavailable != Some(DriveUnavailable::NotConnected))
+    }
+
+    async fn search(&self, user: UserId, _query: &str) -> Result<DriveListing, OneDriveError> {
+        self.record_call(user)?;
+        Ok(self.listing.clone())
+    }
+
+    async fn list(&self, user: UserId, _folder: Option<&str>) -> Result<DriveListing, OneDriveError> {
+        self.record_call(user)?;
+        Ok(self.listing.clone())
+    }
+
+    async fn find_download(&self, user: UserId, _file: &str) -> Result<DriveDownload, OneDriveError> {
+        self.record_call(user)?;
+        Ok(self.download.clone())
+    }
 }

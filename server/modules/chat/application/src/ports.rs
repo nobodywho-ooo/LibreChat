@@ -1,8 +1,8 @@
 use std::future::Future;
 
 use chat_domain::{
-    Author, CodeRun, Conversation, ConversationId, Feedback, Message, MessageId, ProjectAccess, Thread,
-    Title, ToolCall, WebSource,
+    Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, Message,
+    MessageId, ProjectAccess, Thread, Title, ToolCall, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
@@ -260,6 +260,42 @@ pub trait CodeSandbox: Send + Sync {
     ) -> impl Future<Output = Result<CodeRun, CodeSandboxError>> + Send;
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum OneDriveError {
+    #[error("onedrive unavailable: {0:?}")]
+    Unavailable(DriveUnavailable),
+    #[error("onedrive: {0}")]
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveDownload {
+    pub name: String,
+    pub url: String,
+}
+
+pub trait OneDrive: Send + Sync {
+    fn check_connected(&self, user: UserId) -> impl Future<Output = Result<bool, OneDriveError>> + Send;
+
+    fn search(
+        &self,
+        user: UserId,
+        query: &str,
+    ) -> impl Future<Output = Result<DriveListing, OneDriveError>> + Send;
+
+    fn list(
+        &self,
+        user: UserId,
+        folder: Option<&str>,
+    ) -> impl Future<Output = Result<DriveListing, OneDriveError>> + Send;
+
+    fn find_download(
+        &self,
+        user: UserId,
+        file: &str,
+    ) -> impl Future<Output = Result<DriveDownload, OneDriveError>> + Send;
+}
+
 pub trait ChatJobs: Send + Sync {
     fn enqueue_audit_entry(
         &self,
@@ -274,6 +310,7 @@ pub trait TurnPorts: Clone + Send + Sync + 'static {
     type Model: LanguageModel + Clone;
     type Search: WebSearch + Clone;
     type Sandbox: CodeSandbox + Clone;
+    type Drive: OneDrive + Clone;
     type Jobs: ChatJobs + Clone;
 }
 

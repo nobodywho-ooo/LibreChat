@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, PromptMessage, RUN_BASH_TOOL,
-    ToolDefinition, WEB_SEARCH_TOOL,
+    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, ONEDRIVE_IMPORT_TOOL,
+    ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, PromptMessage, RUN_BASH_TOOL, ToolDefinition, WEB_SEARCH_TOOL,
 };
 use chat_domain::{ToolCall, ToolRequest};
 use futures::StreamExt;
@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 
 const WEB_SEARCH: &str = WEB_SEARCH_TOOL.name;
 const RUN_BASH: &str = RUN_BASH_TOOL.name;
+const ONEDRIVE_SEARCH: &str = ONEDRIVE_SEARCH_TOOL.name;
+const ONEDRIVE_LIST: &str = ONEDRIVE_LIST_TOOL.name;
+const ONEDRIVE_IMPORT: &str = ONEDRIVE_IMPORT_TOOL.name;
 
 #[derive(Clone)]
 pub struct VllmClient {
@@ -80,6 +83,11 @@ impl OpenAiJson {
             ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
             ToolRequest::RunPython { code } => ("run_python", json!({ "code": code })),
             ToolRequest::RunBash { command } => (RUN_BASH, json!({ "command": command })),
+            ToolRequest::OneDriveSearch { query } => (ONEDRIVE_SEARCH, json!({ "query": query })),
+            ToolRequest::OneDriveList { folder } => (ONEDRIVE_LIST, json!({ "folder": folder })),
+            ToolRequest::OneDriveImport { file, path } => {
+                (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
+            }
         };
         json!({
             "id": call.id,
@@ -157,6 +165,17 @@ struct RunBashArguments {
     command: String,
 }
 
+#[derive(Deserialize)]
+struct OneDriveListArguments {
+    folder: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OneDriveImportArguments {
+    file: String,
+    path: Option<String>,
+}
+
 #[derive(Default)]
 struct PendingToolCall {
     id: String,
@@ -190,6 +209,28 @@ impl PendingToolCall {
                     serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)?;
                 ToolRequest::RunBash {
                     command: arguments.command,
+                }
+            }
+            ONEDRIVE_SEARCH => {
+                let arguments: WebSearchArguments =
+                    serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)?;
+                ToolRequest::OneDriveSearch {
+                    query: arguments.query,
+                }
+            }
+            ONEDRIVE_LIST => {
+                let arguments: OneDriveListArguments =
+                    serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)?;
+                ToolRequest::OneDriveList {
+                    folder: arguments.folder,
+                }
+            }
+            ONEDRIVE_IMPORT => {
+                let arguments: OneDriveImportArguments =
+                    serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)?;
+                ToolRequest::OneDriveImport {
+                    file: arguments.file,
+                    path: arguments.path,
                 }
             }
             other => {

@@ -1,9 +1,10 @@
-use crate::{PartIndex, WebSource};
+use crate::{DriveListing, DriveUnavailable, PartIndex, WebSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     WebSearch,
     RunCode,
+    OneDrive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,9 @@ pub enum ToolRequest {
     WebSearch { query: String },
     RunPython { code: String },
     RunBash { command: String },
+    OneDriveSearch { query: String },
+    OneDriveList { folder: Option<String> },
+    OneDriveImport { file: String, path: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +28,9 @@ pub enum ToolOutput {
     WebSearch { sources: Vec<WebSource> },
     RunPython(CodeRun),
     RunBash(CodeRun),
+    OneDriveItems(DriveListing),
+    OneDriveImport { name: String, run: CodeRun },
+    OneDriveUnavailable(DriveUnavailable),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

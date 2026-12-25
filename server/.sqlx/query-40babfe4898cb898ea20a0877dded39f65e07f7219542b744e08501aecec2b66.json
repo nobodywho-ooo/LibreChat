@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO oauth_tokens (user_id, provider, refresh_token) VALUES ($1, $2, pgp_sym_encrypt($3, $4))\n             ON CONFLICT (user_id, provider) DO UPDATE SET refresh_token = EXCLUDED.refresh_token",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "oauth_provider",
+            "kind": {
+              "Enum": ["microsoft"]
+            }
+          }
+        },
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40babfe4898cb898ea20a0877dded39f65e07f7219542b744e08501aecec2b66"
+}

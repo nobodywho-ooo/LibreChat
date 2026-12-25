@@ -16,6 +16,7 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     /// Kratos public API as this server reaches it (whoami, proxied flows).
     pub kratos_public_url: String,
+    pub kratos_admin_url: String,
     pub db_max_connections: u32,
     pub vllm_base_url: String,
     pub vllm_api_key: Option<String>,
@@ -23,6 +24,26 @@ pub struct Config {
     pub web_search: Option<WebSearchConfig>,
     pub workspaces: WorkspacesConfig,
     pub sandbox: Option<SandboxConfig>,
+    pub oauth: Option<OAuthConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OAuthConfig {
+    pub token_key: String,
+    pub microsoft: Option<MicrosoftConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OAuthClientConfig {
+    pub issuer_url: String,
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MicrosoftConfig {
+    pub client: OAuthClientConfig,
+    pub graph_url: String,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +108,45 @@ impl SandboxConfig {
     }
 }
 
+impl OAuthConfig {
+    const MIN_TOKEN_KEY_LEN: usize = 32;
+
+    fn from_env() -> Result<Option<Self>, ConfigError> {
+        let Some(microsoft) = MicrosoftConfig::from_env()? else {
+            return Ok(None);
+        };
+        let token_key = Config::read_required("OAUTH_TOKEN_KEY")?;
+        if token_key.len() < Self::MIN_TOKEN_KEY_LEN {
+            return Err(ConfigError::Invalid {
+                name: "OAUTH_TOKEN_KEY",
+                reason: format!("must be at least {} characters", Self::MIN_TOKEN_KEY_LEN),
+            });
+        }
+        Ok(Some(Self {
+            token_key,
+            microsoft: Some(microsoft),
+        }))
+    }
+}
+
+impl MicrosoftConfig {
+    fn from_env() -> Result<Option<Self>, ConfigError> {
+        if Config::read_optional("MICROSOFT_SSO_ENABLED", "false") != "true" {
+            return Ok(None);
+        }
+        let login_url = Config::read_optional("MICROSOFT_LOGIN_URL", "https://login.microsoftonline.com");
+        let tenant_id = Config::read_required("MICROSOFT_TENANT_ID")?;
+        Ok(Some(Self {
+            client: OAuthClientConfig {
+                issuer_url: format!("{}/{tenant_id}/v2.0", login_url.trim_end_matches('/')),
+                client_id: Config::read_required("MICROSOFT_CLIENT_ID")?,
+                client_secret: Config::read_required("MICROSOFT_CLIENT_SECRET")?,
+            },
+            graph_url: Config::read_optional("MICROSOFT_GRAPH_URL", "https://graph.microsoft.com/v1.0"),
+        }))
+    }
+}
+
 impl WorkspacesConfig {
     fn from_env() -> Result<Self, ConfigError> {
         let max_upload_mib: u64 = Config::read_parsed("FILES_MAX_UPLOAD_MIB", "100")?;
@@ -139,6 +199,7 @@ impl Config {
             database_url: Self::read_required("DATABASE_URL")?,
             bind_addr: Self::read_parsed("BIND_ADDR", "127.0.0.1:3180")?,
             kratos_public_url: Self::read_optional("KRATOS_PUBLIC_URL", "http://localhost:4433"),
+            kratos_admin_url: Self::read_optional("KRATOS_ADMIN_URL", "http://localhost:4434"),
             db_max_connections: Self::read_parsed("DB_MAX_CONNECTIONS", "10")?,
             vllm_base_url: Self::read_optional("VLLM_BASE_URL", "http://localhost:8000"),
             vllm_api_key: Self::read_nonempty("VLLM_API_KEY"),
@@ -146,6 +207,7 @@ impl Config {
             web_search: WebSearchConfig::from_env()?,
             workspaces: WorkspacesConfig::from_env()?,
             sandbox: SandboxConfig::from_env()?,
+            oauth: OAuthConfig::from_env()?,
         })
     }
 

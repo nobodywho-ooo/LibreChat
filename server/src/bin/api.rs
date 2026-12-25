@@ -1,11 +1,13 @@
 use anyhow::Context;
-use chat_infrastructure::{Chat, EngineCodeSandbox, VllmClient, WebSearchClient};
+use chat_infrastructure::{
+    Chat, EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, VllmClient, WebSearchClient,
+};
 use files_infrastructure::{
     Files, HostProjectWorkspace, PgFileJobs, PgProjectMemberRepository, PgUserNameRepository,
 };
 use server::{AppState, Shutdown};
 use shared_application::Db;
-use shared_infrastructure::{Config, KratosClient, SandboxEngine, SandboxWorkspaces, Telemetry};
+use shared_infrastructure::{Config, KratosClient, OAuthConfig, SandboxEngine, SandboxWorkspaces, Telemetry};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -32,6 +34,20 @@ async fn main() -> anyhow::Result<()> {
         )),
         None => None,
     };
+    let onedrive = match &config.oauth {
+        Some(OAuthConfig {
+            token_key,
+            microsoft: Some(microsoft),
+        }) => {
+            let tokens = OAuthTokens::new(db.clone(), token_key, &config.kratos_admin_url)?.register(
+                OAuthProvider::Microsoft,
+                microsoft.client.clone(),
+                Some(GraphOneDrive::REFRESH_SCOPE),
+            );
+            Some(GraphOneDrive::new(&microsoft.graph_url, tokens)?)
+        }
+        _ => None,
+    };
 
     let listener = tokio::net::TcpListener::bind(config.bind_addr)
         .await
@@ -44,7 +60,7 @@ async fn main() -> anyhow::Result<()> {
             db: db.clone(),
             kratos,
             user_management: user_management_infrastructure::Service::default(),
-            chat: Chat::new(db.clone(), model, web_search, sandbox),
+            chat: Chat::new(db.clone(), model, web_search, sandbox, onedrive),
             projects: projects_infrastructure::Projects::default(),
             files: Files::new(
                 PgProjectMemberRepository,

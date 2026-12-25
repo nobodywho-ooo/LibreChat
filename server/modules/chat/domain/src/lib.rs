@@ -2,6 +2,7 @@
 //! and how a streamed reply becomes a message.
 
 mod conversation;
+mod drive;
 mod feedback;
 mod ids;
 mod message;
@@ -14,6 +15,7 @@ mod tool;
 mod web_search;
 
 pub use conversation::{Conversation, JoinOutcome, ProjectAccess};
+pub use drive::{DriveItem, DriveListing, DriveUnavailable};
 pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
 pub use ids::MessageId;
 pub use message::{Author, ContentPart, Message, MessageStatus};

@@ -23,7 +23,7 @@ pub struct TurnService<P: TurnPorts> {
     conversations: P::Conversations,
     messages: P::Messages,
     model: P::Model,
-    tools: ToolService<P::Search, P::Sandbox>,
+    tools: ToolService<P::Search, P::Sandbox, P::Drive>,
     jobs: P::Jobs,
 }
 
@@ -75,6 +75,7 @@ pub struct StartedTurn {
     pub participants: Vec<UserId>,
     pub user_message: Message,
     pub reply_id: MessageId,
+    user: UserId,
     project: Option<ProjectId>,
     prompt: Vec<PromptMessage>,
     tools: Vec<Tool>,
@@ -132,7 +133,7 @@ impl<P: TurnPorts> TurnService<P> {
         conversations: P::Conversations,
         messages: P::Messages,
         model: P::Model,
-        tools: ToolService<P::Search, P::Sandbox>,
+        tools: ToolService<P::Search, P::Sandbox, P::Drive>,
         jobs: P::Jobs,
     ) -> Self {
         Self {
@@ -235,6 +236,7 @@ impl<P: TurnPorts> TurnService<P> {
             participants: conversation.participants().collect(),
             user_message,
             reply_id: MessageId::new(),
+            user,
             prompt,
             project,
             tools,
@@ -315,7 +317,7 @@ impl<P: TurnPorts> TurnService<P> {
         on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
     ) -> Result<(), LanguageModelError> {
         let mut prompt = turn.prompt.clone();
-        let tools = self.tools.define(&turn.tools);
+        let tools = self.tools.define(&turn.tools, turn.user).await;
         loop {
             let round = self.stream_round(prompt.clone(), &tools, reply, on_event).await?;
             if round.tool_calls.is_empty() {
@@ -323,7 +325,7 @@ impl<P: TurnPorts> TurnService<P> {
             }
             let results = self
                 .tools
-                .run_calls(&round.tool_calls, turn.project, reply, on_event)
+                .run_calls(&round.tool_calls, turn.project, turn.user, reply, on_event)
                 .await;
             prompt.push(PromptMessage::Assistant {
                 text: round.text,

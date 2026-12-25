@@ -111,6 +111,7 @@ impl TestApp {
                 vllm.connect(None),
                 Some(Self::build_web_search()),
                 None,
+                None,
             ),
             db,
             kratos: KratosClient::new(&kratos_url).unwrap(),

@@ -27,7 +27,7 @@ import {
   readOwnedThemeCache,
   reconcileThemeCache,
 } from './themeCache';
-import { getThemeFromEnv } from '~/utils/getThemeFromEnv';
+import { getThemeFromEnv, getThemeNameFromEnv } from '~/utils/getThemeFromEnv';
 import { useGetStartupConfig } from '~/data-provider';
 import { bundledThemes } from './bootVersion';
 import store from '~/store';
@@ -221,7 +221,7 @@ export function useDeploymentThemeOverride(ready: boolean, theme: DeploymentThem
 /**
  * Supplies the deployment theme from the startup config to `ThemeProvider`.
  * Precedence: high-contrast modes (inside the provider), then `interface.theme`,
- * then the `REACT_APP_THEME_*` build colors, then the user's stored theme. The
+ * then the bundled theme `VITE_THEME` names, then the `REACT_APP_THEME_*` build colors, then the user's stored theme. The
  * deployment theme is never persisted to the user's theme keys, so the stored theme
  * survives its removal; a separate cache (`./themeCache`) paints it before the
  * config answers on a reload.
@@ -256,7 +256,8 @@ export default function DeploymentTheme({ children }: { children: React.ReactNod
         },
         shell,
       });
-  const configTheme = decision.theme;
+  /** `VITE_THEME` names the build's theme for a backend whose startup config carries none. */
+  const configTheme = decision.theme ?? getThemeNameFromEnv();
   const themeDefinition = useMemo(() => resolveDeploymentTheme(configTheme), [configTheme]);
 
   /** Storage is an external system, so the cache follows the decision after the commit. */

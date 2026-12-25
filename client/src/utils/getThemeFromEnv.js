@@ -25,3 +25,13 @@ export function getThemeFromEnv(env = import.meta.env) {
 
   return Object.keys(theme).length > 0 ? theme : undefined;
 }
+
+/**
+ * Reads the bundled theme a build applies when the startup config names none, from `VITE_THEME`.
+ * @param {Record<string, string | undefined>} [env] Environment source, defaults to the build-time env
+ * @returns {string | undefined}
+ */
+export function getThemeNameFromEnv(env = import.meta.env) {
+  const name = env.VITE_THEME?.trim();
+  return name ? name : undefined;
+}

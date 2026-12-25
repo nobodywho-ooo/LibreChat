@@ -2,6 +2,7 @@ import { bundledThemeNames, themeRoleFingerprint } from 'librechat-data-provider
 import {
   resolveTheme,
   clickHouseTheme,
+  nobodyWhoTheme,
   libreChatTheme,
   describeResolvedTheme,
 } from '@librechat/client';
@@ -17,6 +18,7 @@ export const injectThemeCacheVersion = (html: string): string =>
 export const bundledThemes: Readonly<Record<BundledThemeName, ThemeDefinition>> = {
   librechat: libreChatTheme,
   clickhouse: clickHouseTheme,
+  nobodywho: nobodyWhoTheme,
 };
 
 /**

@@ -25,6 +25,7 @@ import { useGetStartupConfig } from '~/data-provider';
 import store from '~/store';
 
 const mockGetThemeFromEnv = jest.fn();
+const mockGetThemeNameFromEnv = jest.fn();
 
 jest.mock('librechat-data-provider', () => {
   const actual =
@@ -34,6 +35,7 @@ jest.mock('librechat-data-provider', () => {
 
 jest.mock('~/utils/getThemeFromEnv', () => ({
   getThemeFromEnv: () => mockGetThemeFromEnv(),
+  getThemeNameFromEnv: () => mockGetThemeNameFromEnv(),
 }));
 
 type ConfigTheme = NonNullable<TStartupConfig['interface']>['theme'];
@@ -143,6 +145,7 @@ describe('DeploymentTheme', () => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     getStartupConfig = jest.spyOn(dataService, 'getStartupConfig');
     mockGetThemeFromEnv.mockReturnValue(undefined);
+    mockGetThemeNameFromEnv.mockReturnValue(undefined);
     warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
@@ -151,6 +154,7 @@ describe('DeploymentTheme', () => {
     getStartupConfig.mockRestore();
     warn.mockRestore();
     mockGetThemeFromEnv.mockReset();
+    mockGetThemeNameFromEnv.mockReset();
   });
 
   it('resolves a bundled theme name without touching stored preferences', async () => {
@@ -162,6 +166,23 @@ describe('DeploymentTheme', () => {
     expect(root().style.getPropertyValue('--surface-primary')).toBe('255 255 255');
     expect(snapshotStorage()).toEqual(before);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('applies the bundled theme VITE_THEME names when the config names none', async () => {
+    mockGetThemeNameFromEnv.mockReturnValue('nobodywho');
+    serveTheme(undefined);
+    renderTheme(queryClient);
+
+    await waitFor(() => expect(root().dataset.theme).toBe('nobodywho'));
+    expect(root().style.getPropertyValue('--theme-control-radius')).toBe('0px');
+  });
+
+  it('lets interface.theme outrank VITE_THEME', async () => {
+    mockGetThemeNameFromEnv.mockReturnValue('nobodywho');
+    serveTheme('clickhouse');
+    renderTheme(queryClient);
+
+    await waitFor(() => expect(root().dataset.theme).toBe('clickhouse'));
   });
 
   it('applies a valid inline definition without persisting it', async () => {

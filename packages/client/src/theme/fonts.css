@@ -3,7 +3,8 @@
  *
  * `tokens.css` imports this file, so the app and a consumer of `@librechat/client/theme.css` load
  * the same files: Inter for `font-sans` and `font-theme-ui`, Roboto Mono for `font-mono`, and
- * Inconsolata, which the ClickHouse theme opts into. Each `url()` names the file by its package
+ * Inconsolata, which the ClickHouse theme opts into, and Inter Tight and IBM Plex Mono, which the
+ * nobodywho theme opts into. Each `url()` names the file by its package
  * export (`@librechat/client/fonts/*`) rather than by a relative path, and the host's bundler
  * resolves and emits it. A relative path would be read against the wrong file: Vite inlines this
  * stylesheet before Tailwind runs, and Tailwind reports every declaration it emits as coming from
@@ -111,4 +112,28 @@
   font-style: normal;
   font-weight: 700;
   src: url('@librechat/client/fonts/inconsolata-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Inter Tight';
+  font-style: normal;
+  font-weight: 400 700;
+  src: url('@librechat/client/fonts/inter-tight-latin-variable-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  src: url('@librechat/client/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  src: url('@librechat/client/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
 }

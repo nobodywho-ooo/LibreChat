@@ -1,4 +1,4 @@
-import { getThemeFromEnv } from './getThemeFromEnv';
+import { getThemeFromEnv, getThemeNameFromEnv } from './getThemeFromEnv';
 
 describe('getThemeFromEnv', () => {
   it('reads a renamed role from its old variable unless the current one is set', () => {
@@ -88,5 +88,16 @@ describe('getThemeFromEnv', () => {
 
   it('reads the build-time environment when no source is given', () => {
     expect(getThemeFromEnv()).toBeUndefined();
+  });
+});
+
+describe('getThemeNameFromEnv', () => {
+  it('reads the theme name from VITE_THEME', () => {
+    expect(getThemeNameFromEnv({ VITE_THEME: ' nobodywho ' })).toBe('nobodywho');
+  });
+
+  it('returns undefined when VITE_THEME is unset or blank', () => {
+    expect(getThemeNameFromEnv({})).toBeUndefined();
+    expect(getThemeNameFromEnv({ VITE_THEME: '  ' })).toBeUndefined();
   });
 });

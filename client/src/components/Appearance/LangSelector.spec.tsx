@@ -51,11 +51,11 @@ describe('LangSelector', () => {
 
     await clickDropdown(dropdownButton);
 
-    const italianOption = getByRole('option', { name: 'Italiano' });
-    await clickDropdown(italianOption);
+    const danishOption = getByRole('option', { name: 'Dansk' });
+    await clickDropdown(danishOption);
 
     await waitFor(() => {
-      expect(mockOnChange).toHaveBeenCalledWith('it-IT');
+      expect(mockOnChange).toHaveBeenCalledWith('da-DK');
     });
   });
 

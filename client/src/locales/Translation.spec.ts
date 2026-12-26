@@ -8,8 +8,7 @@ import {
   normalizeLocale,
 } from './i18n';
 import English from './en/translation.json';
-import Spanish from './es/translation.json';
-import French from './fr/translation.json';
+import Danish from './da/translation.json';
 import { TranslationKeys } from '~/hooks';
 import i18n from './i18n';
 
@@ -39,14 +38,9 @@ describe('i18next translation tests', () => {
     expect(i18n.t('com_ui_examples')).toBe(English.com_ui_examples);
   });
 
-  it('should return the correct translation for a valid key in French', async () => {
-    await changeLanguageSafely('fr');
-    expect(i18n.t('com_ui_examples')).toBe(French.com_ui_examples);
-  });
-
-  it('should return the correct translation for a valid key in Spanish', async () => {
-    await changeLanguageSafely('es');
-    expect(i18n.t('com_ui_examples')).toBe(Spanish.com_ui_examples);
+  it('should return the correct translation for a valid key in Danish', async () => {
+    await changeLanguageSafely('da');
+    expect(i18n.t('com_ui_examples')).toBe(Danish.com_ui_examples);
   });
 
   it('should fallback to English for an invalid language code', async () => {
@@ -64,139 +58,103 @@ describe('i18next translation tests', () => {
     await changeLanguageSafely('en');
     expect(i18n.t('com_endpoint_default_with_num', { 0: 'John' })).toBe('default: John');
 
-    await changeLanguageSafely('fr');
-    expect(i18n.t('com_endpoint_default_with_num', { 0: 'Marie' })).toBe('par défaut : Marie');
+    await changeLanguageSafely('da');
+    expect(i18n.t('com_endpoint_default_with_num', { 0: 'Marie' })).toBe('standard: Marie');
   });
 
   it('should normalize language selector values to locale files', () => {
     expect(normalizeLocale('en-US')).toBe('en');
-    expect(normalizeLocale('de-DE')).toBe('de');
-    expect(normalizeLocale('fr-FR')).toBe('fr');
-    expect(normalizeLocale('ar-EG')).toBe('ar');
-    expect(normalizeLocale('he-IL')).toBe('he');
-    expect(normalizeLocale('nl-NL')).toBe('nl');
-    expect(normalizeLocale('pl-PL')).toBe('pl');
-    expect(normalizeLocale('uk-UA')).toBe('uk');
-    expect(normalizeLocale('zh-Hans')).toBe('zh-Hans');
-    expect(normalizeLocale('zh-Hant')).toBe('zh-Hant');
-    expect(normalizeLocale('pt-BR')).toBe('pt-BR');
-    expect(normalizeLocale('pt-PT')).toBe('pt-PT');
+    expect(normalizeLocale('en-GB')).toBe('en');
+    expect(normalizeLocale('da-DK')).toBe('da');
+    expect(normalizeLocale('da')).toBe('da');
+  });
+
+  it('should fall back to English for a language this build does not ship', () => {
+    expect(normalizeLocale('de-DE')).toBe('en');
+    expect(normalizeLocale('zh-Hant')).toBe('en');
   });
 
   it('should reuse an in-flight locale load', async () => {
-    __resetLocaleForTests('sv');
+    __resetLocaleForTests('da');
     const pendingLocale = deferred<{ default: TranslationResource }>();
     const loadLocale = jest.fn(() => pendingLocale.promise);
-    const restoreLoader = __setLocaleLoaderForTests('sv', loadLocale);
+    const restoreLoader = __setLocaleLoaderForTests('da', loadLocale);
 
-    const firstLoad = ensureLocale('sv-SE');
-    const secondLoad = ensureLocale('sv-SE');
+    const firstLoad = ensureLocale('da-DK');
+    const secondLoad = ensureLocale('da-DK');
 
     expect(loadLocale).toHaveBeenCalledTimes(1);
 
-    pendingLocale.resolve({ default: { com_ui_examples: 'svenska exempel' } });
+    pendingLocale.resolve({ default: { com_ui_examples: 'danske eksempler' } });
 
-    await expect(Promise.all([firstLoad, secondLoad])).resolves.toEqual(['sv', 'sv']);
-    expect(i18n.getResource('sv', 'translation', 'com_ui_examples')).toBe('svenska exempel');
+    await expect(Promise.all([firstLoad, secondLoad])).resolves.toEqual(['da', 'da']);
+    expect(i18n.getResource('da', 'translation', 'com_ui_examples')).toBe('danske eksempler');
 
     restoreLoader();
-    __resetLocaleForTests('sv');
+    __resetLocaleForTests('da');
   });
 
   it('should retry a locale load after a transient failure', async () => {
-    __resetLocaleForTests('ka');
+    __resetLocaleForTests('da');
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     let callCount = 0;
-    const restoreLoader = __setLocaleLoaderForTests('ka', async () => {
+    const restoreLoader = __setLocaleLoaderForTests('da', async () => {
       callCount += 1;
       if (callCount === 1) {
         throw new Error('temporary chunk failure');
       }
 
-      return { default: { com_ui_examples: 'ქართული მაგალითები' } };
+      return { default: { com_ui_examples: 'danske eksempler' } };
     });
 
-    await expect(ensureLocale('ka-GE')).resolves.toBe('en');
-    await expect(ensureLocale('ka-GE')).resolves.toBe('ka');
+    await expect(ensureLocale('da-DK')).resolves.toBe('en');
+    await expect(ensureLocale('da-DK')).resolves.toBe('da');
 
     expect(callCount).toBe(2);
-    expect(i18n.getResource('ka', 'translation', 'com_ui_examples')).toBe('ქართული მაგალითები');
+    expect(i18n.getResource('da', 'translation', 'com_ui_examples')).toBe('danske eksempler');
 
     restoreLoader();
-    __resetLocaleForTests('ka');
+    __resetLocaleForTests('da');
     consoleErrorSpy.mockRestore();
   });
 
   it('should only apply the newest rapid language switch', async () => {
-    __resetLocaleForTests('sv');
-    __resetLocaleForTests('ka');
-    __resetLocaleForTests('sl');
+    __resetLocaleForTests('da');
+    const daLocale = deferred<{ default: TranslationResource }>();
+    const restoreDa = __setLocaleLoaderForTests('da', () => daLocale.promise);
 
-    const svLocale = deferred<{ default: TranslationResource }>();
-    const kaLocale = deferred<{ default: TranslationResource }>();
-    const slLocale = deferred<{ default: TranslationResource }>();
-    const restoreSv = __setLocaleLoaderForTests('sv', () => svLocale.promise);
-    const restoreKa = __setLocaleLoaderForTests('ka', () => kaLocale.promise);
-    const restoreSl = __setLocaleLoaderForTests('sl', () => slLocale.promise);
+    const firstSwitch = changeLanguageSafely('da-DK');
+    const latestSwitch = changeLanguageSafely('en-US');
 
-    const firstSwitch = changeLanguageSafely('sv-SE');
-    const secondSwitch = changeLanguageSafely('ka-GE');
-    const latestSwitch = changeLanguageSafely('sl');
-
-    svLocale.resolve({ default: { com_ui_examples: 'svenska exempel' } });
+    await expect(latestSwitch).resolves.toBe('en');
+    daLocale.resolve({ default: { com_ui_examples: 'danske eksempler' } });
     await firstSwitch;
-    expect(i18n.language).not.toBe('sv');
+    expect(i18n.language).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
 
-    kaLocale.resolve({ default: { com_ui_examples: 'ქართული მაგალითები' } });
-    await secondSwitch;
-    expect(i18n.language).not.toBe('ka');
-
-    slLocale.resolve({ default: { com_ui_examples: 'slovenski primeri' } });
-    await expect(latestSwitch).resolves.toBe('sl');
-    expect(i18n.language).toBe('sl');
-    expect(document.documentElement.lang).toBe('sl');
-
-    restoreSv();
-    restoreKa();
-    restoreSl();
-    __resetLocaleForTests('sv');
-    __resetLocaleForTests('ka');
-    __resetLocaleForTests('sl');
+    restoreDa();
+    __resetLocaleForTests('da');
   });
 
-  it('should restore the newest language if an older change finishes late', async () => {
-    __resetLocaleForTests('sv');
-    __resetLocaleForTests('sl');
+  it('should apply a slower load when it is the newest request', async () => {
+    __resetLocaleForTests('da');
+    const daLocale = deferred<{ default: TranslationResource }>();
+    const restoreDa = __setLocaleLoaderForTests('da', () => daLocale.promise);
 
-    const svLocale = deferred<{ default: TranslationResource }>();
-    const slLocale = deferred<{ default: TranslationResource }>();
-    const restoreSv = __setLocaleLoaderForTests('sv', () => svLocale.promise);
-    const restoreSl = __setLocaleLoaderForTests('sl', () => slLocale.promise);
-
-    const firstSwitch = changeLanguageSafely('sv-SE');
-    const latestSwitch = changeLanguageSafely('sl');
-
-    slLocale.resolve({ default: { com_ui_examples: 'slovenski primeri' } });
-    await expect(latestSwitch).resolves.toBe('sl');
-    expect(i18n.language).toBe('sl');
-
-    svLocale.resolve({ default: { com_ui_examples: 'svenska exempel' } });
+    const firstSwitch = changeLanguageSafely('en-US');
+    const latestSwitch = changeLanguageSafely('da-DK');
     await firstSwitch;
-    expect(i18n.language).toBe('sl');
-    expect(document.documentElement.lang).toBe('sl');
 
-    restoreSv();
-    restoreSl();
-    __resetLocaleForTests('sv');
-    __resetLocaleForTests('sl');
+    daLocale.resolve({ default: { com_ui_examples: 'danske eksempler' } });
+    await expect(latestSwitch).resolves.toBe('da');
+    expect(i18n.language).toBe('da');
+    expect(document.documentElement.lang).toBe('da');
+
+    restoreDa();
+    __resetLocaleForTests('da');
   });
 });
 
-/**
- * Locize groups keys by their plural suffix and generates every form the target
- * language needs. A family without both English `_one` and `_other`, or with a
- * bare base key beside them, leaves translators blank-source rows.
- */
 describe('English plural key families', () => {
   const keys = new Set(Object.keys(English));
   const pluralSuffix = /_(zero|one|two|few|many|other)$/;
@@ -211,7 +169,7 @@ describe('English plural key families', () => {
     expect(keys.has(base)).toBe(false);
   });
 
-  it('resolves the form from the base key and count, keeping older base translations', async () => {
+  it('resolves the form from the base key and count', async () => {
     await initializeI18n();
     await changeLanguageSafely('en');
     expect(i18n.t('com_ui_tools_count', { count: 1 })).toBe('1 tool');
@@ -222,10 +180,5 @@ describe('English plural key families', () => {
     expect(i18n.t('com_ui_duration_announced_seconds', { count: 1.4, value: '1.4' })).toBe(
       'took 1.4 seconds',
     );
-
-    /** German still carries the pre-rename base key until Locize fills `_other`. */
-    await changeLanguageSafely('de');
-    expect(i18n.t('com_ui_tools_count', { count: 2 })).toBe('2 Tools');
-    await changeLanguageSafely('en');
   });
 });

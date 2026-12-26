@@ -20,12 +20,8 @@ const readStoredLang = () => {
   }
 };
 
-const defaultLang = () => {
-  const userLang =
-    (typeof navigator !== 'undefined' ? navigator.language || navigator.languages?.[0] : null) ??
-    'en';
-  return Cookies.get('lang') || readStoredLang() || userLang;
-};
+/** English unless the user chose otherwise; the browser's language is not a choice. */
+const defaultLang = () => Cookies.get('lang') || readStoredLang() || 'en-US';
 
 const lang = atomWithLocalStorage('lang', defaultLang());
 const languageLoading = atom<boolean>({

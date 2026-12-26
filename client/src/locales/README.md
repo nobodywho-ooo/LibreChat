@@ -1,5 +1,8 @@
 # LibreChat Localization Guide
 
+This build ships English (`en`, the default) and Danish (`da`). English applies until a user
+picks another language; the browser's language is not used.
+
 This guide explains how to add new languages to LibreChat's localization system.
 
 ## Adding a New Language

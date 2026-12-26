@@ -5,52 +5,7 @@ import translationEn from './en/translation.json';
 
 export const defaultNS = 'translation';
 
-export const supportedLocales = [
-  'ar',
-  'bo',
-  'bs',
-  'ca',
-  'cs',
-  'da',
-  'de',
-  'en',
-  'es',
-  'et',
-  'fa',
-  'fi',
-  'fr',
-  'he',
-  'hi',
-  'hu',
-  'hy',
-  'id',
-  'is',
-  'it',
-  'ja',
-  'ka',
-  'ko',
-  'lt',
-  'lv',
-  'mr',
-  'nb',
-  'nl',
-  'nn',
-  'pl',
-  'pt-BR',
-  'pt-PT',
-  'ru',
-  'sk',
-  'sl',
-  'sv',
-  'ta',
-  'th',
-  'tr',
-  'ug',
-  'uk',
-  'vi',
-  'zh-Hans',
-  'zh-Hant',
-] as const;
+export const supportedLocales = ['da', 'en'] as const;
 
 export type SupportedLocale = (typeof supportedLocales)[number];
 export type TranslationResource = Record<string, string>;
@@ -63,49 +18,7 @@ const localeLoaders: Record<
   Exclude<SupportedLocale, 'en'>,
   () => Promise<{ default: TranslationResource }>
 > = {
-  ar: () => import('./ar/translation.json'),
-  bo: () => import('./bo/translation.json'),
-  bs: () => import('./bs/translation.json'),
-  ca: () => import('./ca/translation.json'),
-  cs: () => import('./cs/translation.json'),
   da: () => import('./da/translation.json'),
-  de: () => import('./de/translation.json'),
-  es: () => import('./es/translation.json'),
-  et: () => import('./et/translation.json'),
-  fa: () => import('./fa/translation.json'),
-  fi: () => import('./fi/translation.json'),
-  fr: () => import('./fr/translation.json'),
-  he: () => import('./he/translation.json'),
-  hi: () => import('./hi/translation.json'),
-  hu: () => import('./hu/translation.json'),
-  hy: () => import('./hy/translation.json'),
-  id: () => import('./id/translation.json'),
-  is: () => import('./is/translation.json'),
-  it: () => import('./it/translation.json'),
-  ja: () => import('./ja/translation.json'),
-  ka: () => import('./ka/translation.json'),
-  ko: () => import('./ko/translation.json'),
-  lt: () => import('./lt/translation.json'),
-  lv: () => import('./lv/translation.json'),
-  mr: () => import('./mr/translation.json'),
-  nb: () => import('./nb/translation.json'),
-  nl: () => import('./nl/translation.json'),
-  nn: () => import('./nn/translation.json'),
-  pl: () => import('./pl/translation.json'),
-  'pt-BR': () => import('./pt-BR/translation.json'),
-  'pt-PT': () => import('./pt-PT/translation.json'),
-  ru: () => import('./ru/translation.json'),
-  sk: () => import('./sk/translation.json'),
-  sl: () => import('./sl/translation.json'),
-  sv: () => import('./sv/translation.json'),
-  ta: () => import('./ta/translation.json'),
-  th: () => import('./th/translation.json'),
-  tr: () => import('./tr/translation.json'),
-  ug: () => import('./ug/translation.json'),
-  uk: () => import('./uk/translation.json'),
-  vi: () => import('./vi/translation.json'),
-  'zh-Hans': () => import('./zh-Hans/translation.json'),
-  'zh-Hant': () => import('./zh-Hant/translation.json'),
 };
 
 const localeByLowercase = supportedLocales.reduce<Record<string, SupportedLocale>>(
@@ -117,43 +30,9 @@ const localeByLowercase = supportedLocales.reduce<Record<string, SupportedLocale
 );
 
 const localeAliases: Record<string, SupportedLocale> = {
-  'ar-eg': 'ar',
-  'ca-es': 'ca',
-  'cs-cz': 'cs',
   'da-dk': 'da',
-  'de-de': 'de',
   'en-us': 'en',
-  'es-es': 'es',
-  'et-ee': 'et',
-  'fa-ir': 'fa',
-  'fi-fi': 'fi',
-  'fr-fr': 'fr',
-  'he-he': 'he',
-  'he-il': 'he',
-  'hu-hu': 'hu',
-  'hy-am': 'hy',
-  'id-id': 'id',
-  'it-it': 'it',
-  'ja-jp': 'ja',
-  'ka-ge': 'ka',
-  'ko-kr': 'ko',
-  'lt-lt': 'lt',
-  'lv-lv': 'lv',
-  'nl-nl': 'nl',
-  'pl-pl': 'pl',
-  pt: 'pt-PT',
-  'ru-ru': 'ru',
-  'sv-se': 'sv',
-  'th-th': 'th',
-  'tr-tr': 'tr',
-  'uk-ua': 'uk',
-  'vi-vn': 'vi',
-  zh: 'zh-Hans',
-  'zh-cn': 'zh-Hans',
-  'zh-sg': 'zh-Hans',
-  'zh-tw': 'zh-Hant',
-  'zh-hk': 'zh-Hant',
-  'zh-mo': 'zh-Hant',
+  'en-gb': 'en',
 };
 
 const loadedLocales = new Set<SupportedLocale>(['en']);
@@ -221,10 +100,11 @@ export function normalizeLocale(locale?: string | null): SupportedLocale {
   return localeByLowercase[base] ?? localeAliases[base] ?? 'en';
 }
 
+/** English unless the user chose otherwise; the browser's language is not a choice. */
 export function detectInitialLanguage() {
   const cookieLang = readCookie('lang');
   const storedLang = readStoredLanguage();
-  return normalizeLocale(cookieLang || storedLang || getNavigatorLanguage());
+  return normalizeLocale(cookieLang || storedLang || 'en');
 }
 
 export async function ensureLocale(locale?: string | null): Promise<SupportedLocale> {
@@ -293,12 +173,7 @@ export function syncDocumentLanguage(locale: SupportedLocale) {
 
 export const i18nInitPromise = i18n.use(initReactI18next).init({
   lng: 'en',
-  fallbackLng: {
-    'zh-TW': ['zh-Hant', 'en'],
-    'zh-HK': ['zh-Hant', 'en'],
-    zh: ['zh-Hans', 'en'],
-    default: ['en'],
-  },
+  fallbackLng: 'en',
   fallbackNS: defaultNS,
   ns: [defaultNS],
   debug: false,

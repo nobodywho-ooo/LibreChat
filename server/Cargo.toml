@@ -49,7 +49,7 @@ members = ["shared/*", "modules/*/*"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
@@ -78,6 +78,11 @@ tokio-util = "0.7"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "request-id", "util"] }
 tracing = "0.1"
+temporalio-client = { version = "1.4", default-features = false }
+temporalio-common = { version = "1.4", default-features = false }
+temporalio-macros = "1.4"
+temporalio-sdk = { version = "1.4", default-features = false }
+temporalio-workflow = "1.4"
 underway = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 uuid = { version = "1", features = ["v7", "serde"] }

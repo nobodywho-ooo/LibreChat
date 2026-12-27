@@ -62,13 +62,31 @@ struct StreamedRound {
     tool_calls: Vec<ToolCall>,
 }
 
-enum GenerationEnd {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RoundEnd {
+    ToolsRan,
     Answered,
     Cancelled,
-    Failed(LanguageModelError),
+    Failed,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct TurnProgress {
+    prompt: Vec<PromptMessage>,
+    reply: Reply,
+}
+
+impl TurnProgress {
+    pub fn into_reply(self, end: RoundEnd) -> Message {
+        match end {
+            RoundEnd::Answered => self.reply.finish(),
+            RoundEnd::ToolsRan | RoundEnd::Cancelled => self.reply.abort(),
+            RoundEnd::Failed => self.reply.fail(MODEL_FAILED),
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StartedTurn {
     pub conversation_id: ConversationId,
     pub is_new_conversation: bool,
@@ -84,6 +102,13 @@ pub struct StartedTurn {
 }
 
 impl StartedTurn {
+    pub fn start_progress(&self) -> TurnProgress {
+        TurnProgress {
+            prompt: self.prompt.clone(),
+            reply: Reply::start(self.reply_id, self.conversation_id, self.user_message.id()),
+        }
+    }
+
     fn build_title_prompt(&self) -> Vec<PromptMessage> {
         vec![
             PromptMessage::System(TITLE_INSTRUCTION.to_owned()),
@@ -92,10 +117,16 @@ impl StartedTurn {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedTurn {
     reply: Message,
     title: Option<Title>,
+}
+
+impl GeneratedTurn {
+    pub fn new(reply: Message, title: Option<Title>) -> Self {
+        Self { reply, title }
+    }
 }
 
 #[derive(Debug)]
@@ -254,37 +285,77 @@ impl<P: TurnPorts> TurnService<P> {
         cancelled: impl Future<Output = ()> + Send,
     ) -> GeneratedTurn {
         let reply = async {
-            let mut reply = Reply::start(turn.reply_id, turn.conversation_id, turn.user_message.id());
-            let end = {
-                let rounds = self.run_rounds(turn, &mut reply, &mut on_event);
-                tokio::select! {
-                    () = cancelled => GenerationEnd::Cancelled,
-                    result = rounds => result.map_or_else(GenerationEnd::Failed, |()| GenerationEnd::Answered),
-                }
-            };
-            match end {
-                GenerationEnd::Answered => reply.finish(),
-                GenerationEnd::Cancelled => reply.abort(),
-                GenerationEnd::Failed(err) => {
-                    tracing::warn!(error = %err, "reply generation failed");
-                    reply.fail(MODEL_FAILED)
+            let mut progress = turn.start_progress();
+            tokio::pin!(cancelled);
+            loop {
+                let end = self
+                    .run_round(turn, &mut progress, &mut on_event, cancelled.as_mut())
+                    .await;
+                if end != RoundEnd::ToolsRan {
+                    return progress.into_reply(end);
                 }
             }
         };
-        let title = async {
-            if !turn.needs_title {
-                return None;
-            }
-            match self.model.complete(turn.build_title_prompt()).await {
-                Ok(raw) => Title::parse_generated(&raw).ok(),
-                Err(err) => {
-                    tracing::warn!(error = %err, "title generation failed");
-                    None
-                }
-            }
-        };
-        let (reply, title) = tokio::join!(reply, title);
+        let (reply, title) = tokio::join!(reply, self.generate_title(turn));
         GeneratedTurn { reply, title }
+    }
+
+    pub async fn run_round(
+        &self,
+        turn: &StartedTurn,
+        progress: &mut TurnProgress,
+        on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
+        cancelled: impl Future<Output = ()> + Send,
+    ) -> RoundEnd {
+        let tools = self.tools.define(&turn.tools, turn.user).await;
+        let scope = ToolScope {
+            project: turn.project,
+            user: turn.user,
+            brief: turn.brief.as_deref(),
+            tools: &tools,
+            spawner: turn
+                .tools
+                .contains(&Tool::Subagent)
+                .then_some(&self.tools as &dyn ToolRunner),
+        };
+        let round = async {
+            let round = self
+                .stream_round(progress.prompt.clone(), &tools, &mut progress.reply, on_event)
+                .await?;
+            if round.tool_calls.is_empty() {
+                return Ok(RoundEnd::Answered);
+            }
+            let results = self
+                .tools
+                .run_calls(&round.tool_calls, scope, &mut progress.reply, on_event)
+                .await;
+            progress.prompt.push(PromptMessage::Assistant {
+                text: round.text,
+                tool_calls: round.tool_calls,
+            });
+            progress.prompt.extend(results);
+            Ok::<_, LanguageModelError>(RoundEnd::ToolsRan)
+        };
+        tokio::select! {
+            () = cancelled => RoundEnd::Cancelled,
+            result = round => result.unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "reply generation failed");
+                RoundEnd::Failed
+            }),
+        }
+    }
+
+    pub async fn generate_title(&self, turn: &StartedTurn) -> Option<Title> {
+        if !turn.needs_title {
+            return None;
+        }
+        match self.model.complete(turn.build_title_prompt()).await {
+            Ok(raw) => Title::parse_generated(&raw).ok(),
+            Err(err) => {
+                tracing::warn!(error = %err, "title generation failed");
+                None
+            }
+        }
     }
 
     pub async fn complete(
@@ -311,41 +382,6 @@ impl<P: TurnPorts> TurnService<P> {
             new_title,
             conversation,
         })
-    }
-
-    async fn run_rounds(
-        &self,
-        turn: &StartedTurn,
-        reply: &mut Reply,
-        on_event: &mut (impl FnMut(TurnEvent<'_>) + Send),
-    ) -> Result<(), LanguageModelError> {
-        let mut prompt = turn.prompt.clone();
-        let tools = self.tools.define(&turn.tools, turn.user).await;
-        let scope = ToolScope {
-            project: turn.project,
-            user: turn.user,
-            brief: turn.brief.as_deref(),
-            tools: &tools,
-            spawner: turn
-                .tools
-                .contains(&Tool::Subagent)
-                .then_some(&self.tools as &dyn ToolRunner),
-        };
-        loop {
-            let round = self.stream_round(prompt.clone(), &tools, reply, on_event).await?;
-            if round.tool_calls.is_empty() {
-                return Ok(());
-            }
-            let results = self
-                .tools
-                .run_calls(&round.tool_calls, scope, reply, on_event)
-                .await;
-            prompt.push(PromptMessage::Assistant {
-                text: round.text,
-                tool_calls: round.tool_calls,
-            });
-            prompt.extend(results);
-        }
     }
 
     async fn stream_round(

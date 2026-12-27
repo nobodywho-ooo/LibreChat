@@ -46,16 +46,24 @@ impl Generations {
         if running.get(&conversation_id).is_some_and(|g| !g.is_finished()) {
             return Err(AlreadyGenerating);
         }
-        let generation = Arc::new(Generation {
-            conversation_id,
-            participants: participants.into_iter().collect(),
-            created_at_ms: chrono::Utc::now().timestamp_millis(),
-            log: Mutex::default(),
-            changed: Notify::new(),
-            cancel: CancellationToken::new(),
-        });
+        let generation = Generation::new(conversation_id, participants);
         running.insert(conversation_id, Arc::clone(&generation));
         Ok(generation)
+    }
+
+    pub fn find_or_begin(
+        &self,
+        conversation_id: ConversationId,
+        participants: impl IntoIterator<Item = UserId>,
+    ) -> Arc<Generation> {
+        let mut running = self.by_conversation.lock_ignoring_poison();
+        if let Some(generation) = running.get(&conversation_id).filter(|g| !g.is_finished()) {
+            return Arc::clone(generation);
+        }
+        // After a restart the registry is empty; a resumed turn registers again so clients can follow it.
+        let generation = Generation::new(conversation_id, participants);
+        running.insert(conversation_id, Arc::clone(&generation));
+        generation
     }
 
     pub fn get(&self, conversation_id: ConversationId) -> Option<Arc<Generation>> {
@@ -86,6 +94,17 @@ impl Generations {
 }
 
 impl Generation {
+    fn new(conversation_id: ConversationId, participants: impl IntoIterator<Item = UserId>) -> Arc<Self> {
+        Arc::new(Self {
+            conversation_id,
+            participants: participants.into_iter().collect(),
+            created_at_ms: chrono::Utc::now().timestamp_millis(),
+            log: Mutex::default(),
+            changed: Notify::new(),
+            cancel: CancellationToken::new(),
+        })
+    }
+
     pub fn conversation_id(&self) -> ConversationId {
         self.conversation_id
     }

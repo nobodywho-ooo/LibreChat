@@ -174,7 +174,7 @@ pub trait MessageFeedbackRepository: Send + Sync {
     ) -> impl Future<Output = Result<Vec<(MessageId, Feedback)>, DbError>> + Send;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PromptMessage {
     System(String),
     User(String),

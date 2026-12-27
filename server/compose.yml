@@ -1,6 +1,6 @@
 # Local dependencies for the Rust server: Postgres (app + Kratos databases),
-# Kratos, a mail catcher for Kratos' recovery/verification emails and the project
-# sandboxes' egress proxy.
+# Kratos, a mail catcher for Kratos' recovery/verification emails, a Temporal dev
+# server for chat turns and the project sandboxes' egress proxy.
 #   docker compose -f server/compose.yml up -d
 name: librechat-server
 
@@ -57,6 +57,15 @@ services:
     ports:
       - "127.0.0.1:8025:8025" # web UI
 
+  temporal:
+    image: temporalio/temporal:1.11.0
+    command: server start-dev --ip 0.0.0.0 --db-filename /home/temporal/temporal.db
+    ports:
+      - "127.0.0.1:7233:7233" # gRPC
+      - "127.0.0.1:8233:8233" # web UI
+    volumes:
+      - temporal:/home/temporal
+
   sandbox-proxy:
     image: ubuntu/squid:7.2-26.04
     volumes:
@@ -75,3 +84,4 @@ networks:
 
 volumes:
   postgres:
+  temporal:

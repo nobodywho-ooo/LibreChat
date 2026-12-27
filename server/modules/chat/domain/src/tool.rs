@@ -1,6 +1,6 @@
 use crate::{DriveListing, DriveUnavailable, PartIndex, WebSource};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Tool {
     WebSearch,
     RunCode,
@@ -8,13 +8,13 @@ pub enum Tool {
     Subagent,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ToolCall {
     pub id: String,
     pub request: ToolRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ToolRequest {
     WebSearch(WebSearchRequest),
     RunBash(RunBashRequest),
@@ -22,29 +22,29 @@ pub enum ToolRequest {
     SpawnSubagent(SubagentRequest),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WebSearchRequest {
     pub query: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RunBashRequest {
     pub command: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OneDriveRequest {
     Search { query: String },
     List { folder: Option<String> },
     Import { file: String, path: Option<String> },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubagentRequest {
     pub task: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ToolOutput {
     WebSearch(Vec<WebSource>),
     RunBash(CodeRun),
@@ -52,14 +52,14 @@ pub enum ToolOutput {
     Subagent(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OneDriveOutput {
     Items(DriveListing),
     Imported { name: String, run: CodeRun },
     Unavailable(DriveUnavailable),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CodeRun {
     pub stdout: String,
     pub stderr: String,
@@ -81,13 +81,13 @@ impl CodeRun {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ToolOutcome {
     Succeeded(ToolOutput),
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ToolCallPart {
     pub call: ToolCall,
     pub outcome: Option<ToolOutcome>,

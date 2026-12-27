@@ -1,6 +1,7 @@
 use anyhow::Context;
 use chat_infrastructure::{
-    Chat, EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, VllmClient, WebSearchClient,
+    Chat, EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, TurnWorkflows, VllmClient,
+    WebSearchClient,
 };
 use files_infrastructure::{
     Files, HostProjectWorkspace, PgFileJobs, PgProjectMemberRepository, PgUserNameRepository,
@@ -49,18 +50,27 @@ async fn main() -> anyhow::Result<()> {
         _ => None,
     };
 
+    let mut chat = Chat::new(db.clone(), model, web_search, sandbox, onedrive);
+    if let Some(temporal) = &config.temporal {
+        let workflows = TurnWorkflows::connect(&temporal.address, &temporal.namespace)
+            .await
+            .with_context(|| format!("connecting to Temporal at {}", temporal.address))?;
+        chat = chat.attach_turn_workflows(workflows);
+    }
+    let worker = chat.build_turn_worker().transpose()?;
+
     let listener = tokio::net::TcpListener::bind(config.bind_addr)
         .await
         .with_context(|| format!("binding {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, "api listening");
 
-    axum::serve(
+    let serve = axum::serve(
         listener,
         AppState {
             db: db.clone(),
             kratos,
             user_management: user_management_infrastructure::Service::default(),
-            chat: Chat::new(db.clone(), model, web_search, sandbox, onedrive),
+            chat,
             projects: projects_infrastructure::Projects::default(),
             files: Files::new(
                 PgProjectMemberRepository,
@@ -72,7 +82,14 @@ async fn main() -> anyhow::Result<()> {
         }
         .build_router(),
     )
-    .with_graceful_shutdown(Shutdown::wait())
-    .await?;
+    .with_graceful_shutdown(Shutdown::wait());
+    match worker {
+        // The worker runs turns in this process, next to the generations clients stream from.
+        Some(mut worker) => tokio::select! {
+            served = serve => served?,
+            ran = worker.run() => ran.context("running the Temporal worker")?,
+        },
+        None => serve.await?,
+    }
     Ok(())
 }

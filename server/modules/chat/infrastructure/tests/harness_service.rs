@@ -24,6 +24,7 @@ fn build_spec() -> HarnessSpec {
         description: "ESG due diligence of a company from its annual report.".into(),
         inputs: "company (string) and annual_report (a project file path).".into(),
         entry: HarnessEntry::parse("esg-dd/harness/main.py").unwrap(),
+        guide: "Show the gate exactly as returned.".into(),
     }
 }
 
@@ -90,6 +91,7 @@ async fn starting_a_harness_runs_it_in_this_conversation_and_tells_the_model_to_
                 HarnessOutput::Started {
                     run,
                     harness: "esg-dd".into(),
+                    guide: "Show the gate exactly as returned.".into(),
                 }
             ))),
         })
@@ -115,6 +117,7 @@ async fn starting_a_harness_runs_it_in_this_conversation_and_tells_the_model_to_
     };
     assert!(content.contains(&format!("run {run}")));
     assert!(content.contains("stop"));
+    assert!(content.ends_with("How to handle this harness:\nShow the gate exactly as returned."));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

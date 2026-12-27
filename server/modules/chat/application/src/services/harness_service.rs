@@ -122,6 +122,7 @@ impl<H: HarnessRuntime> HarnessService<H> {
             Ok(()) => Ok(HarnessOutput::Started {
                 run,
                 harness: spec.name.clone(),
+                guide: spec.guide.clone(),
             }),
             Err(HarnessError::InvalidInputs(reason)) => Ok(HarnessOutput::InvalidInputs(reason)),
             Err(err) => Err(err),
@@ -255,11 +256,17 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
 
     fn describe(&self, output: &HarnessOutput, _ordinal: usize) -> String {
         match output {
-            HarnessOutput::Started { run, harness } => format!(
-                "Started the {harness} harness as run {run}. It runs in the background. Tell the user in \
-                 one sentence that it is running and stop; check it with harness_status only when the \
-                 user asks."
-            ),
+            HarnessOutput::Started { run, harness, guide } => {
+                let mut text = format!(
+                    "Started the {harness} harness as run {run}. It runs in the background. Tell the user \
+                     in one sentence that it is running and stop; check it with harness_status only when \
+                     the user asks."
+                );
+                if !guide.trim().is_empty() {
+                    text.push_str(&format!("\n\nHow to handle this harness:\n{guide}"));
+                }
+                text
+            }
             HarnessOutput::Status(status) => Self::describe_status(status),
             HarnessOutput::Answered => "The answer was recorded and the run continues.".to_owned(),
             HarnessOutput::Results(result) => Self::describe_result(result),

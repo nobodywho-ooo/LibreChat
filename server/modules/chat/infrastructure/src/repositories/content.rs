@@ -95,6 +95,8 @@ pub(crate) enum HarnessOutputJson {
     Started {
         run: Uuid,
         harness: String,
+        #[serde(default)]
+        guide: String,
     },
     Status {
         status: HarnessStatusJson,
@@ -364,9 +366,10 @@ impl From<ToolOutputJson> for ToolOutput {
 impl From<&HarnessOutput> for HarnessOutputJson {
     fn from(output: &HarnessOutput) -> Self {
         match output {
-            HarnessOutput::Started { run, harness } => Self::Started {
+            HarnessOutput::Started { run, harness, guide } => Self::Started {
                 run: run.0,
                 harness: harness.clone(),
+                guide: guide.clone(),
             },
             HarnessOutput::Status(status) => Self::Status {
                 status: status.into(),
@@ -392,9 +395,10 @@ impl From<&HarnessOutput> for HarnessOutputJson {
 impl From<HarnessOutputJson> for HarnessOutput {
     fn from(output: HarnessOutputJson) -> Self {
         match output {
-            HarnessOutputJson::Started { run, harness } => Self::Started {
+            HarnessOutputJson::Started { run, harness, guide } => Self::Started {
                 run: HarnessRunId(run),
                 harness,
+                guide,
             },
             HarnessOutputJson::Status { status } => Self::Status(status.into()),
             HarnessOutputJson::Answered => Self::Answered,

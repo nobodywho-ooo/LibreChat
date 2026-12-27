@@ -44,6 +44,7 @@ impl Skill {
                 description: description.clone(),
                 inputs: metadata.remove(HARNESS_INPUTS).unwrap_or_default(),
                 entry: HarnessEntry::parse(&format!("{folder}/{entry}"))?,
+                guide: body.clone(),
             }),
             None => None,
         };
@@ -104,6 +105,7 @@ mod tests {
                 description: "Greets.".into(),
                 inputs: "name (string).".into(),
                 entry: HarnessEntry::parse("hello/harness/main.py").unwrap(),
+                guide: "# How to run it".into(),
             })
         );
         assert_eq!(skill.body(), "# How to run it");

@@ -144,7 +144,7 @@ impl ToolSerializer {
 
     fn summarize_harness(output: &HarnessOutput) -> String {
         match output {
-            HarnessOutput::Started { run, harness } => format!("Started {harness} as run {run}."),
+            HarnessOutput::Started { run, harness, .. } => format!("Started {harness} as run {run}."),
             HarnessOutput::Status(status) | HarnessOutput::NotFinished(status) => {
                 let mut summary = status.phase.clone();
                 if let Some(progress) = status.progress {

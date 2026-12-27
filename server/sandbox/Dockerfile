@@ -35,8 +35,15 @@ RUN printf '#!/bin/sh\nexec /nix/var/nix/profiles/sandbox/bin/python3 /opt/doc/d
     && /nix/var/nix/profiles/sandbox/bin/python3 -m venv --system-site-packages /home/agent/.venv \
     && chown -R 1000:1000 /home/agent
 
+# The SDK harnesses use to report to their run (/api/harness-runs); harnesses `import harness`.
+COPY harness-sdk/harness.py harness-sdk/test_harness.py /opt/harness-sdk/
+RUN cd /opt/harness-sdk \
+    && /nix/var/nix/profiles/sandbox/bin/python3 -m unittest -v test_harness \
+    && rm -rf /opt/harness-sdk/__pycache__ /opt/harness-sdk/test_harness.py
+
 ENV PATH=/home/agent/.venv/bin:/usr/local/bin:/nix/var/nix/profiles/sandbox/bin:/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/nix/var/nix/profiles/default/sbin \
     HOME=/home/agent \
+    PYTHONPATH=/opt/harness-sdk \
     HTTP_PROXY=http://sandbox-proxy:3128 \
     HTTPS_PROXY=http://sandbox-proxy:3128 \
     http_proxy=http://sandbox-proxy:3128 \

@@ -6,6 +6,7 @@ pub struct HarnessSpec {
     pub description: String,
     pub inputs: String,
     pub entry: HarnessEntry,
+    pub guide: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -92,7 +93,11 @@ pub enum HarnessRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HarnessOutput {
-    Started { run: HarnessRunId, harness: String },
+    Started {
+        run: HarnessRunId,
+        harness: String,
+        guide: String,
+    },
     Status(HarnessStatus),
     Answered,
     Results(HarnessResult),

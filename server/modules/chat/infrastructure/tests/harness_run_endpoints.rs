@@ -305,6 +305,7 @@ async fn the_chat_tools_read_harness_skills_and_drive_the_same_rows(pool: sqlx::
         description: "Greets.".into(),
         inputs: "name (string).".into(),
         entry: HarnessEntry::parse("hello/harness/main.py").unwrap(),
+        guide: "# How to run it".into(),
     };
     let key = HarnessRunKey {
         conversation: app.conversation,

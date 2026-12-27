@@ -93,7 +93,7 @@ impl Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ToolOutput, ToolRequest, WebSource};
+    use crate::{ToolOutput, ToolRequest, WebSearchRequest, WebSource};
 
     fn start_reply() -> Reply {
         Reply::start(MessageId::new(), ConversationId::new(), MessageId::new())
@@ -102,19 +102,17 @@ mod tests {
     fn search_for(query: &str) -> ToolCall {
         ToolCall {
             id: "call_1".into(),
-            request: ToolRequest::WebSearch { query: query.into() },
+            request: ToolRequest::WebSearch(WebSearchRequest { query: query.into() }),
         }
     }
 
     fn find_prague() -> ToolOutput {
-        ToolOutput::WebSearch {
-            sources: vec![WebSource {
-                title: "Prague".into(),
-                url: "https://example.com/prague".into(),
-                snippet: "Capital of Czechia".into(),
-                highlights: vec!["It has a castle.".into()],
-            }],
-        }
+        ToolOutput::WebSearch(vec![WebSource {
+            title: "Prague".into(),
+            url: "https://example.com/prague".into(),
+            snippet: "Capital of Czechia".into(),
+            highlights: vec!["It has a castle.".into()],
+        }])
     }
 
     #[test]

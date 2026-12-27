@@ -26,6 +26,7 @@ pub use text::{MessageText, MessageTextError};
 pub use thread::{Thread, UnknownParent};
 pub use title::{Title, TitleError};
 pub use tool::{
-    CodeRun, PendingToolCall, Tool, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
+    CodeRun, OneDriveOutput, OneDriveRequest, PendingToolCall, RunBashRequest, SubagentRequest, Tool,
+    ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSearchRequest,
 };
 pub use web_search::WebSource;

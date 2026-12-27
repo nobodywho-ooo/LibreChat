@@ -3,7 +3,7 @@
 mod common;
 
 use chat_application::{Delta, ModelEvent, StartTurn};
-use chat_domain::{Tool, ToolCall, ToolRequest, WebSource};
+use chat_domain::{Tool, ToolCall, ToolRequest, WebSearchRequest, WebSource};
 use chat_infrastructure::{Frame, FrameEvent};
 use chat_infrastructure::{Generations, TurnRunner, UserEvents};
 use futures::StreamExt;
@@ -156,9 +156,9 @@ async fn a_search_streams_as_a_tool_step_with_its_sources_attached(pool: sqlx::P
     let alice = create_user(&db).await;
     let call = ToolCall {
         id: "call_1".into(),
-        request: ToolRequest::WebSearch {
+        request: ToolRequest::WebSearch(WebSearchRequest {
             query: "prague castle".into(),
-        },
+        }),
     };
     let model = FakeModel::answering_rounds(vec![
         vec![ModelEvent::ToolCall(call)],

@@ -5,6 +5,7 @@ pub enum Tool {
     WebSearch,
     RunCode,
     OneDrive,
+    Subagent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,22 +16,47 @@ pub struct ToolCall {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolRequest {
-    WebSearch { query: String },
-    RunPython { code: String },
-    RunBash { command: String },
-    OneDriveSearch { query: String },
-    OneDriveList { folder: Option<String> },
-    OneDriveImport { file: String, path: Option<String> },
+    WebSearch(WebSearchRequest),
+    RunBash(RunBashRequest),
+    OneDrive(OneDriveRequest),
+    SpawnSubagent(SubagentRequest),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSearchRequest {
+    pub query: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunBashRequest {
+    pub command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OneDriveRequest {
+    Search { query: String },
+    List { folder: Option<String> },
+    Import { file: String, path: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubagentRequest {
+    pub task: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolOutput {
-    WebSearch { sources: Vec<WebSource> },
-    RunPython(CodeRun),
+    WebSearch(Vec<WebSource>),
     RunBash(CodeRun),
-    OneDriveItems(DriveListing),
-    OneDriveImport { name: String, run: CodeRun },
-    OneDriveUnavailable(DriveUnavailable),
+    OneDrive(OneDriveOutput),
+    Subagent(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OneDriveOutput {
+    Items(DriveListing),
+    Imported { name: String, run: CodeRun },
+    Unavailable(DriveUnavailable),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +65,20 @@ pub struct CodeRun {
     pub stderr: String,
     pub exit_code: Option<i64>,
     pub timed_out: bool,
+}
+
+impl CodeRun {
+    pub fn to_report(&self) -> String {
+        let status = match (self.timed_out, self.exit_code) {
+            (true, _) => "The run was stopped at the time limit.".to_owned(),
+            (false, Some(code)) => format!("Exit code: {code}"),
+            (false, None) => "The exit code is unknown.".to_owned(),
+        };
+        format!(
+            "{status}\n\n## Standard output\n\n{}\n\n## Standard error\n\n{}",
+            self.stdout, self.stderr
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

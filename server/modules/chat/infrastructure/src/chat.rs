@@ -1,5 +1,5 @@
 use chat_application::{
-    ConversationPorts, ConversationService, FeedbackService, ToolService, TurnPorts, TurnService,
+    ConversationPorts, ConversationService, FeedbackService, Toolbox, TurnPorts, TurnService,
 };
 use shared_application::Db;
 
@@ -58,8 +58,8 @@ impl Chat {
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
-            model,
-            ToolService::new(web_search, sandbox, onedrive),
+            model.clone(),
+            Toolbox::new(model, web_search, sandbox, onedrive),
             PgChatJobs,
         );
         let generations = Generations::default();

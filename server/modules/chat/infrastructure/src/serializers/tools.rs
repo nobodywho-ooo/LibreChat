@@ -1,4 +1,7 @@
-use chat_domain::{CodeRun, ConversationId, MessageId, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest};
+use chat_domain::{
+    CodeRun, ConversationId, MessageId, OneDriveOutput, OneDriveRequest, RunBashRequest, SubagentRequest,
+    Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSearchRequest,
+};
 use serde_json::{Value, json};
 
 const WEB_SEARCH: &str = "web_search";
@@ -6,6 +9,7 @@ const EXECUTE_CODE: &str = "execute_code";
 const ONEDRIVE_SEARCH: &str = "onedrive_search";
 const ONEDRIVE_LIST: &str = "onedrive_list";
 const ONEDRIVE_IMPORT: &str = "onedrive_import";
+const SPAWN_SUBAGENT: &str = "spawn_subagent";
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown tool")]
@@ -55,7 +59,7 @@ impl ToolSerializer {
         call: &ToolCall,
         output: &ToolOutput,
     ) -> Option<Value> {
-        let ToolOutput::WebSearch { sources } = output else {
+        let ToolOutput::WebSearch(sources) = output else {
             return None;
         };
         let organic: Vec<Value> = sources
@@ -81,39 +85,46 @@ impl ToolSerializer {
 
     fn describe_request(request: &ToolRequest) -> (&'static str, Value) {
         match request {
-            ToolRequest::WebSearch { query } => (WEB_SEARCH, json!({ "query": query })),
-            ToolRequest::RunPython { code } => (EXECUTE_CODE, json!({ "lang": "py", "code": code })),
-            ToolRequest::RunBash { command } => (EXECUTE_CODE, json!({ "lang": "bash", "code": command })),
-            ToolRequest::OneDriveSearch { query } => (ONEDRIVE_SEARCH, json!({ "query": query })),
-            ToolRequest::OneDriveList { folder } => (ONEDRIVE_LIST, json!({ "folder": folder })),
-            ToolRequest::OneDriveImport { file, path } => {
+            ToolRequest::WebSearch(WebSearchRequest { query }) => (WEB_SEARCH, json!({ "query": query })),
+            ToolRequest::RunBash(RunBashRequest { command }) => {
+                (EXECUTE_CODE, json!({ "lang": "bash", "code": command }))
+            }
+            ToolRequest::OneDrive(OneDriveRequest::Search { query }) => {
+                (ONEDRIVE_SEARCH, json!({ "query": query }))
+            }
+            ToolRequest::OneDrive(OneDriveRequest::List { folder }) => {
+                (ONEDRIVE_LIST, json!({ "folder": folder }))
+            }
+            ToolRequest::OneDrive(OneDriveRequest::Import { file, path }) => {
                 (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
             }
+            ToolRequest::SpawnSubagent(SubagentRequest { task }) => (SPAWN_SUBAGENT, json!({ "task": task })),
         }
     }
 
     // The client marks a call failed when its output starts with "Error processing tool".
     fn summarize_outcome(name: &str, outcome: &ToolOutcome) -> String {
         match outcome {
-            ToolOutcome::Succeeded(ToolOutput::WebSearch { sources }) => {
+            ToolOutcome::Succeeded(ToolOutput::WebSearch(sources)) => {
                 format!("Found {} sources.", sources.len())
             }
-            ToolOutcome::Succeeded(ToolOutput::RunPython(run) | ToolOutput::RunBash(run)) => {
-                Self::summarize_code_run(run)
-            }
-            ToolOutcome::Succeeded(ToolOutput::OneDriveItems(listing)) => listing
+            ToolOutcome::Succeeded(ToolOutput::RunBash(run)) => Self::summarize_code_run(run),
+            ToolOutcome::Succeeded(ToolOutput::OneDrive(OneDriveOutput::Items(listing))) => listing
                 .items
                 .iter()
                 .map(|item| item.name.as_str())
                 .collect::<Vec<_>>()
                 .join("\n"),
-            ToolOutcome::Succeeded(ToolOutput::OneDriveImport { name: file, run }) => match run.exit_code {
-                Some(0) => format!("Saved {file} as {}", run.stdout.trim()),
-                _ => format!("Error processing tool {name}: {}", run.stderr.trim()),
-            },
-            ToolOutcome::Succeeded(ToolOutput::OneDriveUnavailable(_)) => {
+            ToolOutcome::Succeeded(ToolOutput::OneDrive(OneDriveOutput::Imported { name: file, run })) => {
+                match run.exit_code {
+                    Some(0) => format!("Saved {file} as {}", run.stdout.trim()),
+                    _ => format!("Error processing tool {name}: {}", run.stderr.trim()),
+                }
+            }
+            ToolOutcome::Succeeded(ToolOutput::OneDrive(OneDriveOutput::Unavailable(_))) => {
                 format!("Error processing tool {name}: OneDrive is not connected")
             }
+            ToolOutcome::Succeeded(ToolOutput::Subagent(answer)) => answer.clone(),
             ToolOutcome::Failed => format!("Error processing tool {name}"),
         }
     }

@@ -1,6 +1,7 @@
 use chat_domain::{
-    CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, ToolCall, ToolCallPart, ToolOutcome,
-    ToolOutput, ToolRequest, WebSource,
+    CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, OneDriveOutput, OneDriveRequest,
+    RunBashRequest, SubagentRequest, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
+    WebSearchRequest, WebSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +33,7 @@ pub(crate) enum ToolRequestJson {
     OneDriveSearch { query: String },
     OneDriveList { folder: Option<String> },
     OneDriveImport { file: String, path: Option<String> },
+    SpawnSubagent { task: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +74,9 @@ pub(crate) enum ToolOutputJson {
     },
     OneDriveUnavailable {
         reason: DriveUnavailableJson,
+    },
+    Subagent {
+        answer: String,
     },
 }
 
@@ -135,32 +140,41 @@ impl From<ContentPartJson> for ContentPart {
 impl From<&ToolRequest> for ToolRequestJson {
     fn from(request: &ToolRequest) -> Self {
         match request {
-            ToolRequest::WebSearch { query } => Self::WebSearch { query: query.clone() },
-            ToolRequest::RunPython { code } => Self::RunPython { code: code.clone() },
-            ToolRequest::RunBash { command } => Self::RunBash {
+            ToolRequest::WebSearch(WebSearchRequest { query }) => Self::WebSearch { query: query.clone() },
+            ToolRequest::RunBash(RunBashRequest { command }) => Self::RunBash {
                 command: command.clone(),
             },
-            ToolRequest::OneDriveSearch { query } => Self::OneDriveSearch { query: query.clone() },
-            ToolRequest::OneDriveList { folder } => Self::OneDriveList {
+            ToolRequest::OneDrive(OneDriveRequest::Search { query }) => {
+                Self::OneDriveSearch { query: query.clone() }
+            }
+            ToolRequest::OneDrive(OneDriveRequest::List { folder }) => Self::OneDriveList {
                 folder: folder.clone(),
             },
-            ToolRequest::OneDriveImport { file, path } => Self::OneDriveImport {
+            ToolRequest::OneDrive(OneDriveRequest::Import { file, path }) => Self::OneDriveImport {
                 file: file.clone(),
                 path: path.clone(),
             },
+            ToolRequest::SpawnSubagent(SubagentRequest { task }) => {
+                Self::SpawnSubagent { task: task.clone() }
+            }
         }
     }
 }
 
+// Replies from before run_bash ran Python; they are shown as the script they ran.
 impl From<ToolRequestJson> for ToolRequest {
     fn from(request: ToolRequestJson) -> Self {
         match request {
-            ToolRequestJson::WebSearch { query } => Self::WebSearch { query },
-            ToolRequestJson::RunPython { code } => Self::RunPython { code },
-            ToolRequestJson::RunBash { command } => Self::RunBash { command },
-            ToolRequestJson::OneDriveSearch { query } => Self::OneDriveSearch { query },
-            ToolRequestJson::OneDriveList { folder } => Self::OneDriveList { folder },
-            ToolRequestJson::OneDriveImport { file, path } => Self::OneDriveImport { file, path },
+            ToolRequestJson::WebSearch { query } => Self::WebSearch(WebSearchRequest { query }),
+            ToolRequestJson::RunPython { code: command } | ToolRequestJson::RunBash { command } => {
+                Self::RunBash(RunBashRequest { command })
+            }
+            ToolRequestJson::OneDriveSearch { query } => Self::OneDrive(OneDriveRequest::Search { query }),
+            ToolRequestJson::OneDriveList { folder } => Self::OneDrive(OneDriveRequest::List { folder }),
+            ToolRequestJson::OneDriveImport { file, path } => {
+                Self::OneDrive(OneDriveRequest::Import { file, path })
+            }
+            ToolRequestJson::SpawnSubagent { task } => Self::SpawnSubagent(SubagentRequest { task }),
         }
     }
 }
@@ -188,14 +202,8 @@ impl From<ToolOutcomeJson> for ToolOutcome {
 impl From<&ToolOutput> for ToolOutputJson {
     fn from(output: &ToolOutput) -> Self {
         match output {
-            ToolOutput::WebSearch { sources } => Self::WebSearch {
+            ToolOutput::WebSearch(sources) => Self::WebSearch {
                 sources: sources.iter().map(Into::into).collect(),
-            },
-            ToolOutput::RunPython(run) => Self::RunPython {
-                stdout: run.stdout.clone(),
-                stderr: run.stderr.clone(),
-                exit_code: run.exit_code,
-                timed_out: run.timed_out,
             },
             ToolOutput::RunBash(run) => Self::RunBash {
                 stdout: run.stdout.clone(),
@@ -203,19 +211,22 @@ impl From<&ToolOutput> for ToolOutputJson {
                 exit_code: run.exit_code,
                 timed_out: run.timed_out,
             },
-            ToolOutput::OneDriveItems(listing) => Self::OneDriveItems {
+            ToolOutput::OneDrive(OneDriveOutput::Items(listing)) => Self::OneDriveItems {
                 items: listing.items.iter().map(Into::into).collect(),
                 truncated: listing.truncated,
             },
-            ToolOutput::OneDriveImport { name, run } => Self::OneDriveImport {
+            ToolOutput::OneDrive(OneDriveOutput::Imported { name, run }) => Self::OneDriveImport {
                 name: name.clone(),
                 stdout: run.stdout.clone(),
                 stderr: run.stderr.clone(),
                 exit_code: run.exit_code,
                 timed_out: run.timed_out,
             },
-            ToolOutput::OneDriveUnavailable(reason) => Self::OneDriveUnavailable {
+            ToolOutput::OneDrive(OneDriveOutput::Unavailable(reason)) => Self::OneDriveUnavailable {
                 reason: (*reason).into(),
+            },
+            ToolOutput::Subagent(answer) => Self::Subagent {
+                answer: answer.clone(),
             },
         }
     }
@@ -224,21 +235,16 @@ impl From<&ToolOutput> for ToolOutputJson {
 impl From<ToolOutputJson> for ToolOutput {
     fn from(output: ToolOutputJson) -> Self {
         match output {
-            ToolOutputJson::WebSearch { sources } => Self::WebSearch {
-                sources: sources.into_iter().map(Into::into).collect(),
-            },
+            ToolOutputJson::WebSearch { sources } => {
+                Self::WebSearch(sources.into_iter().map(Into::into).collect())
+            }
             ToolOutputJson::RunPython {
                 stdout,
                 stderr,
                 exit_code,
                 timed_out,
-            } => Self::RunPython(CodeRun {
-                stdout,
-                stderr,
-                exit_code,
-                timed_out,
-            }),
-            ToolOutputJson::RunBash {
+            }
+            | ToolOutputJson::RunBash {
                 stdout,
                 stderr,
                 exit_code,
@@ -249,17 +255,19 @@ impl From<ToolOutputJson> for ToolOutput {
                 exit_code,
                 timed_out,
             }),
-            ToolOutputJson::OneDriveItems { items, truncated } => Self::OneDriveItems(DriveListing {
-                items: items.into_iter().map(Into::into).collect(),
-                truncated,
-            }),
+            ToolOutputJson::OneDriveItems { items, truncated } => {
+                Self::OneDrive(OneDriveOutput::Items(DriveListing {
+                    items: items.into_iter().map(Into::into).collect(),
+                    truncated,
+                }))
+            }
             ToolOutputJson::OneDriveImport {
                 name,
                 stdout,
                 stderr,
                 exit_code,
                 timed_out,
-            } => Self::OneDriveImport {
+            } => Self::OneDrive(OneDriveOutput::Imported {
                 name,
                 run: CodeRun {
                     stdout,
@@ -267,8 +275,11 @@ impl From<ToolOutputJson> for ToolOutput {
                     exit_code,
                     timed_out,
                 },
-            },
-            ToolOutputJson::OneDriveUnavailable { reason } => Self::OneDriveUnavailable(reason.into()),
+            }),
+            ToolOutputJson::OneDriveUnavailable { reason } => {
+                Self::OneDrive(OneDriveOutput::Unavailable(reason.into()))
+            }
+            ToolOutputJson::Subagent { answer } => Self::Subagent(answer),
         }
     }
 }

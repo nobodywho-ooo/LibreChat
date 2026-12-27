@@ -6,7 +6,7 @@ use chat_application::{
     Delta, LanguageModel, LanguageModelError, ModelEvent, PromptMessage, RUN_BASH_TOOL, ToolDefinition,
     WEB_SEARCH_TOOL,
 };
-use chat_domain::{ToolCall, ToolRequest};
+use chat_domain::{RunBashRequest, ToolCall, ToolRequest, WebSearchRequest};
 use chat_infrastructure::VllmClient;
 use futures::StreamExt;
 use serde_json::json;
@@ -28,7 +28,7 @@ fn ask(text: &str) -> Vec<PromptMessage> {
 fn search_for(id: &str, query: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        request: ToolRequest::WebSearch { query: query.into() },
+        request: ToolRequest::WebSearch(WebSearchRequest { query: query.into() }),
     }
 }
 
@@ -158,7 +158,7 @@ async fn a_bash_call_arrives_with_its_command() {
         events.into_iter().map(Result::unwrap).collect::<Vec<_>>(),
         [ModelEvent::ToolCall(ToolCall {
             id: "call_1".into(),
-            request: ToolRequest::RunBash { command: "ls".into() },
+            request: ToolRequest::RunBash(RunBashRequest { command: "ls".into() }),
         })]
     );
 }

@@ -4,19 +4,20 @@ mod common;
 
 use chat_application::{
     ConversationRepository, Delta, DriveDownload, ModelEvent, ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL,
-    ONEDRIVE_SEARCH_TOOL, PromptMessage, RUN_BASH_TOOL, StartTurn, StartTurnError, TurnEvent,
-    WEB_SEARCH_TOOL,
+    ONEDRIVE_SEARCH_TOOL, PromptMessage, RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL, StartTurn, StartTurnError,
+    StartedTurn, TurnEvent, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
     Author, CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, MessageId, MessageStatus,
-    MessageText, Title, Tool, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSource,
+    MessageText, OneDriveOutput, OneDriveRequest, RunBashRequest, SubagentRequest, Title, Tool, ToolCall,
+    ToolCallPart, ToolOutcome, ToolOutput, ToolRequest, WebSearchRequest, WebSource,
 };
 use chat_infrastructure::PgConversationRepository;
 use shared_application::Db;
-use shared_domain::ProjectId;
+use shared_domain::{Actor, ProjectId};
 
 use common::{
-    FakeModel, FakeOneDrive, FakeSandbox, FakeWebSearch, build_first_message, build_turn_service,
+    FakeModel, FakeOneDrive, FakeSandbox, FakeWebSearch, Turns, build_first_message, build_turn_service,
     build_turn_service_with_onedrive, build_turn_service_with_sandbox, build_turn_service_with_search,
     create_project_with, create_user, link_conversation, start,
 };
@@ -31,7 +32,7 @@ fn ask_with_search(text: &str) -> StartTurn {
 fn search_for(id: &str, query: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        request: ToolRequest::WebSearch { query: query.into() },
+        request: ToolRequest::WebSearch(WebSearchRequest { query: query.into() }),
     }
 }
 
@@ -260,9 +261,9 @@ async fn a_web_search_feeds_its_sources_back_to_the_model_and_the_reply_keeps_th
             ContentPart::Text("Let me look.".into()),
             ContentPart::ToolCall(ToolCallPart {
                 call: search_for("call_1", "prague castle"),
-                outcome: Some(ToolOutcome::Succeeded(ToolOutput::WebSearch {
-                    sources: vec![build_source()],
-                })),
+                outcome: Some(ToolOutcome::Succeeded(ToolOutput::WebSearch(
+                    vec![build_source()]
+                ))),
             }),
             ContentPart::Text("It is in Prague [1].".into()),
         ]
@@ -421,9 +422,9 @@ async fn a_reply_cancelled_during_a_search_keeps_the_call_without_an_outcome(poo
 fn run_bash(id: &str, command: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        request: ToolRequest::RunBash {
+        request: ToolRequest::RunBash(RunBashRequest {
             command: command.into(),
-        },
+        }),
     }
 }
 
@@ -572,17 +573,17 @@ async fn a_first_message_in_a_project_starts_a_project_conversation_with_bash(po
 fn import_from_onedrive(id: &str, file: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        request: ToolRequest::OneDriveImport {
+        request: ToolRequest::OneDrive(OneDriveRequest::Import {
             file: file.into(),
             path: None,
-        },
+        }),
     }
 }
 
 fn list_onedrive(id: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        request: ToolRequest::OneDriveList { folder: None },
+        request: ToolRequest::OneDrive(OneDriveRequest::List { folder: None }),
     }
 }
 
@@ -646,15 +647,17 @@ async fn onedrive_imports_download_into_the_projects_sandbox_for_the_asking_user
         completed.reply.content()[0],
         ContentPart::ToolCall(ToolCallPart {
             call: import_from_onedrive("call_1", "drive:item"),
-            outcome: Some(ToolOutcome::Succeeded(ToolOutput::OneDriveImport {
-                name: "report.pdf".into(),
-                run: CodeRun {
-                    stdout: "/workspace/report.pdf\n".into(),
-                    stderr: String::new(),
-                    exit_code: Some(0),
-                    timed_out: false,
-                },
-            })),
+            outcome: Some(ToolOutcome::Succeeded(ToolOutput::OneDrive(
+                OneDriveOutput::Imported {
+                    name: "report.pdf".into(),
+                    run: CodeRun {
+                        stdout: "/workspace/report.pdf\n".into(),
+                        stderr: String::new(),
+                        exit_code: Some(0),
+                        timed_out: false,
+                    },
+                }
+            ))),
         })
     );
     let requests = model.take_requests();
@@ -664,7 +667,8 @@ async fn onedrive_imports_download_into_the_projects_sandbox_for_the_asking_user
             RUN_BASH_TOOL,
             ONEDRIVE_SEARCH_TOOL,
             ONEDRIVE_LIST_TOOL,
-            ONEDRIVE_IMPORT_TOOL
+            ONEDRIVE_IMPORT_TOOL,
+            SPAWN_SUBAGENT_TOOL
         ]
     );
     assert_eq!(
@@ -730,7 +734,7 @@ async fn onedrive_is_not_offered_to_users_who_have_not_connected_microsoft(pool:
     turns.generate(&turn, |_| {}, std::future::pending()).await;
 
     let requests = model.take_requests();
-    assert_eq!(requests[0].tools, [RUN_BASH_TOOL]);
+    assert_eq!(requests[0].tools, [RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL]);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -763,4 +767,136 @@ async fn onedrive_tells_the_model_when_access_has_not_been_granted(pool: sqlx::P
         panic!("no tool result");
     };
     assert!(content.starts_with("OneDrive access has not been granted"));
+}
+
+fn spawn_subagent(id: &str, task: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        request: ToolRequest::SpawnSubagent(SubagentRequest { task: task.into() }),
+    }
+}
+
+async fn start_in_project_with_code(
+    db: &Db,
+    turns: &Turns,
+    alice: Actor,
+    text: &str,
+) -> (StartedTurn, ProjectId) {
+    let first = start(db, turns, alice, build_first_message("Hi")).await;
+    let project = ProjectId::new();
+    link_conversation(db, project, first.conversation_id).await;
+    let turn = start(db, turns, alice, ask_with_code(&first.user_message, text)).await;
+    (turn, project)
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_subagent_works_on_its_task_with_the_other_tools_and_its_answer_goes_back(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(spawn_subagent(
+            "call_1",
+            "Count the project's files.",
+        ))],
+        vec![ModelEvent::ToolCall(run_bash("sub_1", "ls | wc -l"))],
+        vec![
+            ModelEvent::Delta(Delta::Think("Easy.".into())),
+            ModelEvent::Delta(Delta::Text("There are 3 files.".into())),
+        ],
+        vec![ModelEvent::Delta(Delta::Text("The project has 3 files.".into()))],
+    ]);
+    let sandbox = FakeSandbox::printing("3\n");
+    let turns = build_turn_service_with_onedrive(model.clone(), sandbox.clone(), build_report_drive());
+
+    let (turn, project) = start_in_project_with_code(&db, &turns, alice, "How many files are there?").await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+
+    assert_eq!(sandbox.take_runs(), [(project, "ls | wc -l".to_owned())]);
+    assert_eq!(
+        completed.reply.content(),
+        [
+            ContentPart::ToolCall(ToolCallPart {
+                call: spawn_subagent("call_1", "Count the project's files."),
+                outcome: Some(ToolOutcome::Succeeded(ToolOutput::Subagent(
+                    "There are 3 files.".into()
+                ))),
+            }),
+            ContentPart::Text("The project has 3 files.".into()),
+        ]
+    );
+    let drive_tools = [
+        RUN_BASH_TOOL,
+        ONEDRIVE_SEARCH_TOOL,
+        ONEDRIVE_LIST_TOOL,
+        ONEDRIVE_IMPORT_TOOL,
+    ];
+    let requests = model.take_requests();
+    assert_eq!(
+        requests[0].tools,
+        [&drive_tools[..], &[SPAWN_SUBAGENT_TOOL]].concat()
+    );
+    assert_eq!(requests[1].tools, drive_tools);
+    let [PromptMessage::System(instruction), PromptMessage::User(task)] = requests[1].prompt.as_slice()
+    else {
+        panic!("a subagent starts from its instruction and the task alone");
+    };
+    assert!(instruction.starts_with("You are a subagent"));
+    assert_eq!(task, "Count the project's files.");
+    assert_eq!(
+        requests[3].prompt.last(),
+        Some(&PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "There are 3 files.".into(),
+        })
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_subagent_gets_no_tools_in_its_last_round_and_answers(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let mut rounds = vec![vec![ModelEvent::ToolCall(spawn_subagent(
+        "call_1",
+        "Look forever.",
+    ))]];
+    rounds.extend((0..9).map(|n| vec![ModelEvent::ToolCall(run_bash(&format!("sub_{n}"), "ls"))]));
+    rounds.push(vec![ModelEvent::Delta(Delta::Text("Enough.".into()))]);
+    rounds.push(vec![ModelEvent::Delta(Delta::Text("Done.".into()))]);
+    let model = FakeModel::answering_rounds(rounds);
+    let sandbox = FakeSandbox::printing("");
+    let turns = build_turn_service_with_onedrive(model.clone(), sandbox.clone(), build_report_drive());
+
+    let (turn, _) = start_in_project_with_code(&db, &turns, alice, "Look").await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    assert_eq!(sandbox.take_runs().len(), 9);
+    let requests = model.take_requests();
+    assert_eq!(requests.len(), 12);
+    assert_eq!(requests[9].tools.len(), 4);
+    assert!(requests[10].tools.is_empty());
+    assert_eq!(
+        requests[11].prompt.last(),
+        Some(&PromptMessage::ToolResult {
+            call_id: "call_1".into(),
+            content: "Enough.".into(),
+        })
+    );
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+    assert_eq!(completed.reply.status(), MessageStatus::Complete);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn subagents_are_not_offered_without_other_tools(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let model = FakeModel::replying(vec![Delta::Text("Hi".into())]);
+    let turns = build_turn_service_with_search(model.clone(), FakeWebSearch::finding(Vec::new()));
+
+    let turn = start(&db, &turns, alice, build_first_message("Hi")).await;
+    turns.generate(&turn, |_| {}, std::future::pending()).await;
+
+    assert!(model.take_requests()[0].tools.is_empty());
 }

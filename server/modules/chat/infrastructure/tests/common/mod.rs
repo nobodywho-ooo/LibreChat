@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use chat_application::{
     CodeSandbox, CodeSandboxError, Delta, DriveDownload, FeedbackService, LanguageModel, LanguageModelError,
     ModelEvent, ModelEventStream, OneDrive, OneDriveError, PromptMessage, StartTurn, StartedTurn,
-    ToolDefinition, ToolService, TurnPorts, TurnService, WebSearch, WebSearchError,
+    ToolDefinition, Toolbox, TurnPorts, TurnService, WebSearch, WebSearchError,
 };
 use chat_domain::{
     CodeRun, ConversationId, DriveListing, DriveUnavailable, MessageId, MessageText, WebSource,
@@ -80,8 +80,8 @@ pub fn build_turn_service(model: FakeModel) -> Turns {
     Turns::new(
         PgConversationRepository,
         PgMessageRepository,
-        model,
-        ToolService::new(None, None, None),
+        model.clone(),
+        Toolbox::new(model, None, None, None),
         PgChatJobs,
     )
 }
@@ -90,8 +90,8 @@ pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearc
     Turns::new(
         PgConversationRepository,
         PgMessageRepository,
-        model,
-        ToolService::new(Some(web_search), None, None),
+        model.clone(),
+        Toolbox::new(model, Some(web_search), None, None),
         PgChatJobs,
     )
 }
@@ -272,8 +272,8 @@ pub fn build_turn_service_with_sandbox(model: FakeModel, sandbox: FakeSandbox) -
     Turns::new(
         PgConversationRepository,
         PgMessageRepository,
-        model,
-        ToolService::new(None, Some(sandbox), None),
+        model.clone(),
+        Toolbox::new(model, None, Some(sandbox), None),
         PgChatJobs,
     )
 }
@@ -342,8 +342,8 @@ pub fn build_turn_service_with_onedrive(
     Turns::new(
         PgConversationRepository,
         PgMessageRepository,
-        model,
-        ToolService::new(None, Some(sandbox), Some(onedrive)),
+        model.clone(),
+        Toolbox::new(model, None, Some(sandbox), Some(onedrive)),
         PgChatJobs,
     )
 }

@@ -10,7 +10,7 @@ use shared_domain::{AuditEvent, ProjectId, UserId};
 
 use crate::{
     ChatJobs, ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError,
-    MessageRepository, ModelEvent, PromptMessage, ToolDefinition, ToolService, TurnPorts,
+    MessageRepository, ModelEvent, PromptMessage, ToolDefinition, ToolRunner, ToolScope, Toolbox, TurnPorts,
 };
 
 const MODEL_FAILED: &str = "The model could not finish this reply.";
@@ -23,7 +23,7 @@ pub struct TurnService<P: TurnPorts> {
     conversations: P::Conversations,
     messages: P::Messages,
     model: P::Model,
-    tools: ToolService<P::Search, P::Sandbox, P::Drive>,
+    tools: Toolbox<P>,
     jobs: P::Jobs,
 }
 
@@ -77,6 +77,7 @@ pub struct StartedTurn {
     pub reply_id: MessageId,
     user: UserId,
     project: Option<ProjectId>,
+    brief: Option<String>,
     prompt: Vec<PromptMessage>,
     tools: Vec<Tool>,
     needs_title: bool,
@@ -133,7 +134,7 @@ impl<P: TurnPorts> TurnService<P> {
         conversations: P::Conversations,
         messages: P::Messages,
         model: P::Model,
-        tools: ToolService<P::Search, P::Sandbox, P::Drive>,
+        tools: Toolbox<P>,
         jobs: P::Jobs,
     ) -> Self {
         Self {
@@ -215,14 +216,15 @@ impl<P: TurnPorts> TurnService<P> {
             .await?;
 
         let tools = self.tools.select_available(&input.tools, project);
-        let mut prompt = Vec::new();
-        if let Some(project) = project
-            && let Some(brief) = self.conversations.find_project_brief(tx, project).await?
-        {
-            prompt.push(PromptMessage::System(
-                brief.to_system_prompt(tools.contains(&Tool::RunCode)),
-            ));
-        }
+        let brief = match project {
+            Some(project) => self
+                .conversations
+                .find_project_brief(tx, project)
+                .await?
+                .map(|brief| brief.to_system_prompt(tools.contains(&Tool::RunCode))),
+            None => None,
+        };
+        let mut prompt: Vec<PromptMessage> = brief.iter().cloned().map(PromptMessage::System).collect();
         prompt.extend(
             thread
                 .collect_branch_to(user_message.id())
@@ -237,6 +239,7 @@ impl<P: TurnPorts> TurnService<P> {
             user_message,
             reply_id: MessageId::new(),
             user,
+            brief,
             prompt,
             project,
             tools,
@@ -318,6 +321,16 @@ impl<P: TurnPorts> TurnService<P> {
     ) -> Result<(), LanguageModelError> {
         let mut prompt = turn.prompt.clone();
         let tools = self.tools.define(&turn.tools, turn.user).await;
+        let scope = ToolScope {
+            project: turn.project,
+            user: turn.user,
+            brief: turn.brief.as_deref(),
+            tools: &tools,
+            spawner: turn
+                .tools
+                .contains(&Tool::Subagent)
+                .then_some(&self.tools as &dyn ToolRunner),
+        };
         loop {
             let round = self.stream_round(prompt.clone(), &tools, reply, on_event).await?;
             if round.tool_calls.is_empty() {
@@ -325,7 +338,7 @@ impl<P: TurnPorts> TurnService<P> {
             }
             let results = self
                 .tools
-                .run_calls(&round.tool_calls, turn.project, turn.user, reply, on_event)
+                .run_calls(&round.tool_calls, scope, reply, on_event)
                 .await;
             prompt.push(PromptMessage::Assistant {
                 text: round.text,

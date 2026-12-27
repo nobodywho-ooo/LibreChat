@@ -44,11 +44,13 @@ impl Setup {
 
     async fn start_run(&self) -> HarnessRun {
         let mut tx = self.db.write(self.alice).await.unwrap();
-        let run = self
+        let started = self
             .runs
             .start(
                 &mut tx,
                 StartHarnessRun {
+                    id: HarnessRunId::new(),
+                    started_by: self.alice.user_id().unwrap(),
                     conversation_id: self.conversation,
                     project_id: self.project,
                     harness: "hello".into(),
@@ -57,7 +59,7 @@ impl Setup {
             )
             .await
             .unwrap();
-        tx.commit(run).await.unwrap().into_inner()
+        tx.commit(started.run).await.unwrap().into_inner()
     }
 
     async fn find_status(&self, conversation: ConversationId, run: HarnessRunId) -> Option<HarnessStatus> {
@@ -117,24 +119,53 @@ async fn a_started_run_is_running_and_only_found_from_its_conversation(pool: sql
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn only_signed_in_users_start_runs(pool: sqlx::PgPool) {
+async fn a_user_cannot_start_a_run_on_someone_elses_behalf_but_the_system_can(pool: sqlx::PgPool) {
     let setup = Setup::new(pool).await;
+    let bob = create_user(&setup.db).await;
+    let input = || StartHarnessRun {
+        id: HarnessRunId::new(),
+        started_by: setup.alice.user_id().unwrap(),
+        conversation_id: setup.conversation,
+        project_id: setup.project,
+        harness: "hello".into(),
+        inputs: "{}".into(),
+    };
+
+    let mut tx = setup.db.write(bob).await.unwrap();
+    let by_bob = setup.runs.start(&mut tx, input()).await;
+    drop(tx);
     let mut tx = setup.db.write(Actor::System).await.unwrap();
+    let by_system = setup.runs.start(&mut tx, input()).await.unwrap();
+    let token = by_system.token.0.clone();
+    let wrong = "0".repeat(64);
+    let checks = (
+        setup
+            .runs
+            .verify_token(&mut tx, by_system.run.id(), &token)
+            .await
+            .unwrap(),
+        setup
+            .runs
+            .verify_token(&mut tx, by_system.run.id(), &wrong)
+            .await
+            .unwrap(),
+        setup
+            .runs
+            .verify_token(&mut tx, by_system.run.id(), "not hex")
+            .await
+            .unwrap(),
+        setup
+            .runs
+            .verify_token(&mut tx, HarnessRunId::new(), &token)
+            .await
+            .unwrap(),
+    );
+    tx.commit(()).await.unwrap().into_inner();
 
-    let started = setup
-        .runs
-        .start(
-            &mut tx,
-            StartHarnessRun {
-                conversation_id: setup.conversation,
-                project_id: setup.project,
-                harness: "hello".into(),
-                inputs: "{}".into(),
-            },
-        )
-        .await;
-
-    assert!(matches!(started, Err(StartHarnessRunError::Forbidden)));
+    assert!(matches!(by_bob, Err(StartHarnessRunError::Forbidden)));
+    assert_eq!(by_system.run.parts().started_by, setup.alice.user_id().unwrap());
+    assert_eq!(token.len(), 64);
+    assert_eq!(checks, (true, false, false, false));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

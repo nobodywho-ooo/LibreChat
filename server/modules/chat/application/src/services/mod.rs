@@ -19,6 +19,7 @@ pub use conversation_service::{
 pub use feedback_service::{FeedbackService, RatedMessage, SetFeedbackError};
 pub use harness_run_service::{
     AnswerHarnessRunError, HarnessRunService, ReportHarnessRunError, StartHarnessRun, StartHarnessRunError,
+    StartedHarnessRun,
 };
 pub use harness_service::{
     HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, HarnessService, START_HARNESS_NAME,

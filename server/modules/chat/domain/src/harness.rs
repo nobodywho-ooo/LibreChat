@@ -5,8 +5,7 @@ pub struct HarnessSpec {
     pub name: String,
     pub description: String,
     pub inputs: String,
-    pub workflow: String,
-    pub task_queue: String,
+    pub entry: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

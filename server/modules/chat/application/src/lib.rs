@@ -8,9 +8,10 @@ mod views;
 
 pub use ports::{
     ChatJobs, CodeSandbox, CodeSandboxError, ConversationPorts, ConversationRepository, Delta, DriveDownload,
-    HarnessError, HarnessRunKey, HarnessRunRepository, HarnessRuntime, HarnessStart, LanguageModel,
-    LanguageModelError, MessageFeedbackRepository, MessageRepository, ModelEvent, ModelEventStream, OneDrive,
-    OneDriveError, PromptMessage, ToolDefinition, ToolParameter, TurnPorts, WebSearch, WebSearchError,
+    HarnessError, HarnessRunKey, HarnessRunRepository, HarnessRunToken, HarnessRuntime, HarnessStart,
+    LanguageModel, LanguageModelError, MessageFeedbackRepository, MessageRepository, ModelEvent,
+    ModelEventStream, OneDrive, OneDriveError, PromptMessage, ToolDefinition, ToolParameter, TurnPorts,
+    WebSearch, WebSearchError,
 };
 pub use services::*;
 pub use views::{ConversationView, MessageView, ProjectBrief, ProjectFilter};

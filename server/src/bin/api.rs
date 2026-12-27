@@ -60,7 +60,14 @@ async fn main() -> anyhow::Result<()> {
             db: db.clone(),
             kratos,
             user_management: user_management_infrastructure::Service::default(),
-            chat: Chat::new(db.clone(), model, web_search, sandbox, onedrive),
+            chat: Chat::new(
+                db.clone(),
+                model,
+                web_search,
+                sandbox,
+                onedrive,
+                config.harnesses_dir.clone(),
+            ),
             projects: projects_infrastructure::Projects::default(),
             files: Files::new(
                 PgProjectMemberRepository,

@@ -299,8 +299,28 @@ pub enum HarnessError {
     Failed(String),
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct HarnessRunToken(pub String);
+
+impl std::fmt::Debug for HarnessRunToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HarnessRunToken(..)")
+    }
+}
+
 pub trait HarnessRunRepository: Send + Sync {
-    fn insert(&self, tx: &mut Tx, run: &HarnessRun) -> impl Future<Output = Result<(), DbError>> + Send;
+    fn insert(
+        &self,
+        tx: &mut Tx,
+        run: &HarnessRun,
+    ) -> impl Future<Output = Result<HarnessRunToken, DbError>> + Send;
+
+    fn check_token(
+        &self,
+        tx: &mut Tx,
+        id: HarnessRunId,
+        token: &str,
+    ) -> impl Future<Output = Result<bool, DbError>> + Send;
 
     fn find(
         &self,

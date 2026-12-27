@@ -36,6 +36,7 @@ pub struct HarnessRun {
 
 impl HarnessRun {
     pub fn start(
+        id: HarnessRunId,
         conversation_id: ConversationId,
         project_id: ProjectId,
         started_by: UserId,
@@ -44,7 +45,7 @@ impl HarnessRun {
     ) -> Self {
         Self {
             parts: HarnessRunParts {
-                id: HarnessRunId::new(),
+                id,
                 conversation_id,
                 project_id,
                 started_by,
@@ -159,6 +160,7 @@ mod tests {
 
     fn start_run() -> HarnessRun {
         HarnessRun::start(
+            HarnessRunId::new(),
             ConversationId::new(),
             ProjectId::new(),
             UserId::new(),

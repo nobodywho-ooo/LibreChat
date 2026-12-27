@@ -1,8 +1,8 @@
 use chat_domain::{ConversationId, HarnessResult, HarnessRun, HarnessRunError, HarnessRunId};
 use shared_application::{DbError, Tx};
-use shared_domain::ProjectId;
+use shared_domain::{Actor, ProjectId, UserId};
 
-use crate::HarnessRunRepository;
+use crate::{HarnessRunRepository, HarnessRunToken};
 
 #[derive(Clone)]
 pub struct HarnessRunService<R: HarnessRunRepository> {
@@ -11,10 +11,18 @@ pub struct HarnessRunService<R: HarnessRunRepository> {
 
 #[derive(Debug, Clone)]
 pub struct StartHarnessRun {
+    pub id: HarnessRunId,
+    pub started_by: UserId,
     pub conversation_id: ConversationId,
     pub project_id: ProjectId,
     pub harness: String,
     pub inputs: String,
+}
+
+#[derive(Debug)]
+pub struct StartedHarnessRun {
+    pub run: HarnessRun,
+    pub token: HarnessRunToken,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,17 +62,28 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
         &self,
         tx: &mut Tx,
         input: StartHarnessRun,
-    ) -> Result<HarnessRun, StartHarnessRunError> {
-        let user = tx.actor().user_id().ok_or(StartHarnessRunError::Forbidden)?;
+    ) -> Result<StartedHarnessRun, StartHarnessRunError> {
+        let allowed = match tx.actor() {
+            Actor::System => true,
+            Actor::User { id, .. } => *id == input.started_by,
+        };
+        if !allowed {
+            return Err(StartHarnessRunError::Forbidden);
+        }
         let run = HarnessRun::start(
+            input.id,
             input.conversation_id,
             input.project_id,
-            user,
+            input.started_by,
             input.harness,
             input.inputs,
         );
-        self.runs.insert(tx, &run).await?;
-        Ok(run)
+        let token = self.runs.insert(tx, &run).await?;
+        Ok(StartedHarnessRun { run, token })
+    }
+
+    pub async fn verify_token(&self, tx: &mut Tx, id: HarnessRunId, token: &str) -> Result<bool, DbError> {
+        self.runs.check_token(tx, id, token).await
     }
 
     pub async fn find_in_conversation(

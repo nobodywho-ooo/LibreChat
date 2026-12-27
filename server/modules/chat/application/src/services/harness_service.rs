@@ -199,15 +199,14 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
     type Request = HarnessRequest;
     type Output = HarnessOutput;
 
-    fn is_enabled(&self, _project: Option<ProjectId>) -> bool {
-        self.runtime.is_some()
+    fn is_enabled(&self, project: Option<ProjectId>) -> bool {
+        self.runtime.is_some() && project.is_some()
     }
 
     async fn define(&self, _user: UserId) -> Vec<ToolDefinition> {
         let Some(runtime) = &self.runtime else {
             return Vec::new();
         };
-        // Harnesses are data that can change between turns, so the list is read each time.
         let harnesses = runtime.list_harnesses().await;
         if harnesses.is_empty() {
             return Vec::new();

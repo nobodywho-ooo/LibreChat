@@ -20,7 +20,7 @@ use shared_infrastructure::{ApiError, Authenticator, CurrentActor, PageQuery, Pa
 use uuid::Uuid;
 
 use crate::serializers::{ConversationSerializer, FeedbackSerializer, MessageSerializer, ToolSerializer};
-use crate::{Chat, UserEvent};
+use crate::{Chat, HarnessRunEndpoints, UserEvent};
 
 pub struct ChatEndpoints;
 
@@ -87,6 +87,7 @@ impl ChatEndpoints {
             .route("/projects/conversations/{id}", put(Self::move_to_project))
             .route("/turns", post(Self::start_turn))
             .route("/events", get(Self::stream_events))
+            .merge(HarnessRunEndpoints::build_router())
     }
 
     async fn list_conversations(

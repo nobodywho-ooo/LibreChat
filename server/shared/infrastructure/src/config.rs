@@ -25,6 +25,7 @@ pub struct Config {
     pub workspaces: WorkspacesConfig,
     pub sandbox: Option<SandboxConfig>,
     pub oauth: Option<OAuthConfig>,
+    pub harnesses_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +209,7 @@ impl Config {
             workspaces: WorkspacesConfig::from_env()?,
             sandbox: SandboxConfig::from_env()?,
             oauth: OAuthConfig::from_env()?,
+            harnesses_dir: Self::read_nonempty("HARNESSES_DIR").map(PathBuf::from),
         })
     }
 

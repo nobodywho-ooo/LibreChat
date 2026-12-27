@@ -1,4 +1,4 @@
-use chat_application::HarnessRunRepository;
+use chat_application::{HarnessRunRepository, HarnessRunToken};
 use chat_domain::{ConversationId, HarnessResult, HarnessRun, HarnessRunId, HarnessRunParts, HarnessState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -120,11 +120,14 @@ impl PgHarnessRunRepository {
 }
 
 impl HarnessRunRepository for PgHarnessRunRepository {
-    async fn insert(&self, tx: &mut Tx, run: &HarnessRun) -> Result<(), DbError> {
+    async fn insert(&self, tx: &mut Tx, run: &HarnessRun) -> Result<HarnessRunToken, DbError> {
         let parts = run.parts();
-        sqlx::query!(
-            "INSERT INTO harness_runs (id, conversation_id, project_id, started_by, harness, inputs, status)
-             VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7)",
+        let token = sqlx::query_scalar!(
+            r#"WITH token AS (SELECT gen_random_bytes(32) AS raw)
+               INSERT INTO harness_runs
+                   (id, conversation_id, project_id, started_by, harness, inputs, status, token_hash)
+               SELECT $1, $2, $3, $4, $5, $6::text::jsonb, $7, digest(token.raw, 'sha256') FROM token
+               RETURNING (SELECT encode(raw, 'hex') FROM token) AS "token!""#,
             parts.id.0,
             parts.conversation_id.0,
             parts.project_id.0,
@@ -133,9 +136,23 @@ impl HarnessRunRepository for PgHarnessRunRepository {
             parts.inputs,
             StatusRow::from(parts.status) as StatusRow,
         )
-        .execute(tx.conn())
+        .fetch_one(tx.conn())
         .await?;
-        Ok(())
+        Ok(HarnessRunToken(token))
+    }
+
+    async fn check_token(&self, tx: &mut Tx, id: HarnessRunId, token: &str) -> Result<bool, DbError> {
+        let matches = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM harness_runs
+                   WHERE id = $1 AND $2 ~ '^[0-9a-f]{64}$' AND token_hash = digest(decode($2, 'hex'), 'sha256')
+               ) AS "matches!""#,
+            id.0,
+            token,
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        Ok(matches)
     }
 
     async fn find(&self, tx: &mut Tx, id: HarnessRunId) -> Result<Option<HarnessRun>, DbError> {

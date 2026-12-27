@@ -1,11 +1,15 @@
+use std::path::PathBuf;
+
 use chat_application::{
-    ConversationPorts, ConversationService, FeedbackService, Toolbox, TurnPorts, TurnService,
+    ConversationPorts, ConversationService, FeedbackService, HarnessRunService, Toolbox, TurnPorts,
+    TurnService,
 };
 use shared_application::Db;
 
 use crate::{
-    EngineCodeSandbox, Generations, GraphOneDrive, NoHarnessRuntime, PgChatJobs, PgConversationRepository,
-    PgMessageFeedbackRepository, PgMessageRepository, TurnRunner, UserEvents, VllmClient, WebSearchClient,
+    EngineCodeSandbox, Generations, GraphOneDrive, PgChatJobs, PgConversationRepository,
+    PgHarnessRunRepository, PgMessageFeedbackRepository, PgMessageRepository, SandboxHarnessRuntime,
+    TurnRunner, UserEvents, VllmClient, WebSearchClient,
 };
 
 #[derive(Clone)]
@@ -18,7 +22,7 @@ impl TurnPorts for ChatTurnPorts {
     type Search = WebSearchClient;
     type Sandbox = EngineCodeSandbox;
     type Drive = GraphOneDrive;
-    type Harness = NoHarnessRuntime;
+    type Harness = SandboxHarnessRuntime;
     type Jobs = PgChatJobs;
 }
 
@@ -37,6 +41,7 @@ pub type Feedbacks =
     FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Turns = TurnService<ChatTurnPorts>;
 pub type Runner = TurnRunner<ChatTurnPorts>;
+pub type HarnessRuns = HarnessRunService<PgHarnessRunRepository>;
 
 #[derive(Clone)]
 pub struct Chat {
@@ -46,6 +51,7 @@ pub struct Chat {
     pub(crate) runner: Runner,
     pub(crate) generations: Generations,
     pub(crate) events: UserEvents,
+    pub(crate) harness_runs: HarnessRuns,
 }
 
 impl Chat {
@@ -55,12 +61,14 @@ impl Chat {
         web_search: Option<WebSearchClient>,
         sandbox: Option<EngineCodeSandbox>,
         onedrive: Option<GraphOneDrive>,
+        harnesses_dir: Option<PathBuf>,
     ) -> Self {
+        let harness = harnesses_dir.map(|dir| SandboxHarnessRuntime::new(db.clone(), dir));
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
             model.clone(),
-            Toolbox::new(model, web_search, sandbox, onedrive, None),
+            Toolbox::new(model, web_search, sandbox, onedrive, harness),
             PgChatJobs,
         );
         let generations = Generations::default();
@@ -76,6 +84,7 @@ impl Chat {
             turns,
             generations,
             events,
+            harness_runs: HarnessRunService::new(PgHarnessRunRepository),
         }
     }
 }

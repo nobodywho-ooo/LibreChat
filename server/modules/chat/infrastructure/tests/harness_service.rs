@@ -4,16 +4,18 @@ mod common;
 
 use chat_application::{
     HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, ModelEvent, PromptMessage,
-    START_HARNESS_NAME,
+    START_HARNESS_NAME, StartTurn,
 };
 use chat_domain::{
     ContentPart, HarnessOutput, HarnessRequest, HarnessResult, HarnessSpec, HarnessState, HarnessStatus,
     ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
 };
 use shared_application::Db;
+use shared_domain::Actor;
 
 use common::{
-    FakeHarnessRuntime, FakeModel, build_first_message, build_turn_service_with_harness, create_user, start,
+    FakeHarnessRuntime, FakeModel, build_first_message, build_turn_service_with_harness, create_project_with,
+    create_user, start,
 };
 
 fn build_spec() -> HarnessSpec {
@@ -21,8 +23,7 @@ fn build_spec() -> HarnessSpec {
         name: "esg-dd".into(),
         description: "ESG due diligence of a company from its annual report.".into(),
         inputs: "company (string) and annual_report (a project file path).".into(),
-        workflow: "EsgDueDiligence".into(),
-        task_queue: "harness-esg-dd".into(),
+        entry: "harness/main.py".into(),
     }
 }
 
@@ -30,6 +31,14 @@ fn call_harness(request: HarnessRequest) -> ToolCall {
     ToolCall {
         id: "call_1".into(),
         request: ToolRequest::Harness(request),
+    }
+}
+
+async fn ask_in_project(db: &Db, actor: Actor, text: &str) -> StartTurn {
+    let project = create_project_with(db, &[(actor, "member")]).await;
+    StartTurn {
+        project: Some(project),
+        ..build_first_message(text)
     }
 }
 
@@ -59,7 +68,7 @@ async fn starting_a_harness_runs_it_in_this_conversation_and_tells_the_model_to_
         &db,
         &turns,
         alice,
-        build_first_message("Run the ESG DD on Ørsted"),
+        ask_in_project(&db, alice, "Run the ESG DD on Ørsted").await,
     )
     .await;
     let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
@@ -130,7 +139,7 @@ async fn an_unknown_harness_or_inputs_that_are_not_an_object_start_nothing(pool:
     ]);
     let turns = build_turn_service_with_harness(model.clone(), harness.clone());
 
-    let turn = start(&db, &turns, alice, build_first_message("Hi")).await;
+    let turn = start(&db, &turns, alice, ask_in_project(&db, alice, "Hi").await).await;
     let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
     let mut tx = db.write(alice).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
@@ -196,7 +205,13 @@ async fn status_answer_and_results_reach_the_run_and_unfinished_runs_have_no_res
     ]);
     let turns = build_turn_service_with_harness(model.clone(), harness.clone());
 
-    let turn = start(&db, &turns, alice, build_first_message("How is it going?")).await;
+    let turn = start(
+        &db,
+        &turns,
+        alice,
+        ask_in_project(&db, alice, "How is it going?").await,
+    )
+    .await;
     let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
     let mut tx = db.write(alice).await.unwrap();
     let completed = turns.complete(&mut tx, generated).await.unwrap();
@@ -260,7 +275,7 @@ async fn a_finished_run_reports_its_summary_files_and_open_questions(pool: sqlx:
     ]);
     let turns = build_turn_service_with_harness(model.clone(), harness);
 
-    let turn = start(&db, &turns, alice, build_first_message("Results?")).await;
+    let turn = start(&db, &turns, alice, ask_in_project(&db, alice, "Results?").await).await;
     turns.generate(&turn, |_| {}, std::future::pending()).await;
 
     let Some(PromptMessage::ToolResult { content, .. }) = model.take_requests()[1].prompt.last().cloned()

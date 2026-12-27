@@ -15,5 +15,6 @@ pub use oauth_tokens::{OAuthProvider, OAuthTokens, TokenError, TokenRejection};
 pub use onedrive::GraphOneDrive;
 pub use sandbox_harness::{HarnessSettings, SandboxHarnessRuntime};
 pub use skill_catalog::FsSkillCatalog;
+pub(crate) use vllm::ToolCallParser;
 pub use vllm::VllmClient;
 pub use web_search::WebSearchClient;

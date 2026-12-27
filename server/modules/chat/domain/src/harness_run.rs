@@ -1,4 +1,5 @@
 use shared_domain::{ProjectId, UserId};
+use uuid::Uuid;
 
 use crate::{ConversationId, HarnessResult, HarnessRunId, HarnessState, HarnessStatus};
 
@@ -12,6 +13,41 @@ pub enum HarnessRunError {
     NotWaiting,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HarnessCallKind {
+    Llm,
+    Tool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessCall {
+    pub id: Uuid,
+    pub run: HarnessRunId,
+    pub kind: HarnessCallKind,
+    pub name: String,
+    pub input: String,
+    pub outcome: Result<String, String>,
+}
+
+impl HarnessCall {
+    pub fn new(
+        run: HarnessRunId,
+        kind: HarnessCallKind,
+        name: String,
+        input: String,
+        outcome: Result<String, String>,
+    ) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            run,
+            kind,
+            name,
+            input,
+            outcome,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessRunParts {
     pub id: HarnessRunId,
@@ -20,6 +56,7 @@ pub struct HarnessRunParts {
     pub started_by: UserId,
     pub harness: String,
     pub inputs: String,
+    pub allowed_tools: Vec<String>,
     pub status: HarnessState,
     pub phase: String,
     pub progress: Option<u8>,
@@ -42,6 +79,7 @@ impl HarnessRun {
         started_by: UserId,
         harness: String,
         inputs: String,
+        allowed_tools: Vec<String>,
     ) -> Self {
         Self {
             parts: HarnessRunParts {
@@ -51,6 +89,7 @@ impl HarnessRun {
                 started_by,
                 harness,
                 inputs,
+                allowed_tools,
                 status: HarnessState::Running,
                 phase: String::new(),
                 progress: None,
@@ -84,6 +123,18 @@ impl HarnessRun {
 
     pub fn inputs(&self) -> &str {
         &self.parts.inputs
+    }
+
+    pub fn project_id(&self) -> ProjectId {
+        self.parts.project_id
+    }
+
+    pub fn started_by(&self) -> UserId {
+        self.parts.started_by
+    }
+
+    pub fn allows_tool(&self, name: &str) -> bool {
+        self.parts.allowed_tools.iter().any(|tool| tool == name)
     }
 
     pub fn result(&self) -> Option<&HarnessResult> {
@@ -174,6 +225,7 @@ mod tests {
             UserId::new(),
             "hello".into(),
             "{}".into(),
+            vec!["web_search".into()],
         )
     }
 
@@ -227,6 +279,13 @@ mod tests {
         assert_eq!(status.state, HarnessState::Failed);
         assert_eq!(status.question, None);
         assert_eq!(status.error.as_deref(), Some("the sandbox stopped"));
+    }
+
+    #[test]
+    fn a_run_allows_only_the_tools_it_started_with() {
+        let run = start_run();
+        assert!(run.allows_tool("web_search"));
+        assert!(!run.allows_tool("run_bash"));
     }
 
     #[test]

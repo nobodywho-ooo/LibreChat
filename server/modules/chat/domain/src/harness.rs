@@ -7,6 +7,7 @@ pub struct HarnessSpec {
     pub inputs: String,
     pub entry: HarnessEntry,
     pub guide: String,
+    pub allowed_tools: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

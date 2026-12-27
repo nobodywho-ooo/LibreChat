@@ -14,6 +14,28 @@ struct SkillFrontmatter {
     description: String,
     #[serde(default)]
     metadata: HashMap<String, String>,
+    #[serde(default, rename = "allowed-tools")]
+    allowed_tools: AllowedTools,
+}
+
+// The skills format writes allowed-tools as one space-separated string; a list reads too.
+#[derive(Default, Deserialize)]
+#[serde(untagged)]
+enum AllowedTools {
+    #[default]
+    None,
+    Spaced(String),
+    Listed(Vec<String>),
+}
+
+impl AllowedTools {
+    fn into_names(self) -> Vec<String> {
+        match self {
+            Self::None => Vec::new(),
+            Self::Spaced(names) => names.split_whitespace().map(str::to_owned).collect(),
+            Self::Listed(names) => names,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -75,6 +97,7 @@ impl FsSkillCatalog {
             front.name,
             front.description,
             front.metadata,
+            front.allowed_tools.into_names(),
             body.trim().to_owned(),
         )
         .map_err(|err| fail(err.to_string()))

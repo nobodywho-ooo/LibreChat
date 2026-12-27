@@ -55,6 +55,7 @@ impl Setup {
                     project_id: self.project,
                     harness: "hello".into(),
                     inputs: r#"{"name": "Ada"}"#.into(),
+                    allowed_tools: vec!["web_search".into()],
                 },
             )
             .await
@@ -129,6 +130,7 @@ async fn a_user_cannot_start_a_run_on_someone_elses_behalf_but_the_system_can(po
         project_id: setup.project,
         harness: "hello".into(),
         inputs: "{}".into(),
+        allowed_tools: vec!["web_search".into()],
     };
 
     let mut tx = setup.db.write(bob).await.unwrap();

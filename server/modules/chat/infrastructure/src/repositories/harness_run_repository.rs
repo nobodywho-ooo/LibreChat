@@ -1,5 +1,9 @@
 use chat_application::{HarnessRunRepository, HarnessRunToken};
-use chat_domain::{ConversationId, HarnessResult, HarnessRun, HarnessRunId, HarnessRunParts, HarnessState};
+use chat_domain::{
+    ConversationId, HarnessCall, HarnessCallKind, HarnessResult, HarnessRun, HarnessRunId, HarnessRunParts,
+    HarnessState,
+};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use shared_application::{DbError, Tx};
@@ -74,6 +78,7 @@ struct HarnessRunRow {
     started_by: Uuid,
     harness: String,
     inputs: String,
+    allowed_tools: Vec<String>,
     status: StatusRow,
     phase: String,
     progress: Option<i16>,
@@ -99,6 +104,7 @@ impl TryFrom<HarnessRunRow> for HarnessRun {
             started_by: UserId(row.started_by),
             harness: row.harness,
             inputs: row.inputs,
+            allowed_tools: row.allowed_tools,
             status: row.status.into(),
             phase: row.phase,
             progress: row.progress.and_then(|progress| u8::try_from(progress).ok()),
@@ -119,14 +125,30 @@ impl PgHarnessRunRepository {
     }
 }
 
+#[derive(Debug, Clone, Copy, sqlx::Type)]
+#[sqlx(type_name = "harness_call_kind", rename_all = "snake_case")]
+enum CallKindRow {
+    Llm,
+    Tool,
+}
+
+impl From<HarnessCallKind> for CallKindRow {
+    fn from(kind: HarnessCallKind) -> Self {
+        match kind {
+            HarnessCallKind::Llm => Self::Llm,
+            HarnessCallKind::Tool => Self::Tool,
+        }
+    }
+}
+
 impl HarnessRunRepository for PgHarnessRunRepository {
     async fn insert(&self, tx: &mut Tx, run: &HarnessRun) -> Result<HarnessRunToken, DbError> {
         let parts = run.parts();
         let token = sqlx::query_scalar!(
             r#"WITH token AS (SELECT gen_random_bytes(32) AS raw)
                INSERT INTO harness_runs
-                   (id, conversation_id, project_id, started_by, harness, inputs, status, token_hash)
-               SELECT $1, $2, $3, $4, $5, $6::text::jsonb, $7, digest(token.raw, 'sha256') FROM token
+                   (id, conversation_id, project_id, started_by, harness, inputs, allowed_tools, status, token_hash)
+               SELECT $1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, digest(token.raw, 'sha256') FROM token
                RETURNING (SELECT encode(raw, 'hex') FROM token) AS "token!""#,
             parts.id.0,
             parts.conversation_id.0,
@@ -134,6 +156,7 @@ impl HarnessRunRepository for PgHarnessRunRepository {
             parts.started_by.0,
             parts.harness,
             parts.inputs,
+            &parts.allowed_tools,
             StatusRow::from(parts.status) as StatusRow,
         )
         .fetch_one(tx.conn())
@@ -159,7 +182,7 @@ impl HarnessRunRepository for PgHarnessRunRepository {
         let row = sqlx::query_as!(
             HarnessRunRow,
             r#"SELECT id, conversation_id, project_id, started_by, harness, inputs::text AS "inputs!",
-                      status AS "status: StatusRow", phase, progress, question, answer, result, error
+                      allowed_tools, status AS "status: StatusRow", phase, progress, question, answer, result, error
                FROM harness_runs WHERE id = $1"#,
             id.0,
         )
@@ -172,7 +195,7 @@ impl HarnessRunRepository for PgHarnessRunRepository {
         let row = sqlx::query_as!(
             HarnessRunRow,
             r#"SELECT id, conversation_id, project_id, started_by, harness, inputs::text AS "inputs!",
-                      status AS "status: StatusRow", phase, progress, question, answer, result, error
+                      allowed_tools, status AS "status: StatusRow", phase, progress, question, answer, result, error
                FROM harness_runs WHERE id = $1 FOR UPDATE"#,
             id.0,
         )
@@ -195,6 +218,35 @@ impl HarnessRunRepository for PgHarnessRunRepository {
             parts.answer,
             Self::to_result_json(run)?,
             parts.error,
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    async fn insert_call(
+        &self,
+        tx: &mut Tx,
+        call: &HarnessCall,
+        started_at: DateTime<Utc>,
+        finished_at: DateTime<Utc>,
+    ) -> Result<(), DbError> {
+        let (output, error) = match &call.outcome {
+            Ok(output) => (Some(output.as_str()), None),
+            Err(error) => (None, Some(error.as_str())),
+        };
+        sqlx::query!(
+            "INSERT INTO harness_run_calls (id, run_id, kind, name, input, output, error, started_at, finished_at)
+             VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7, $8, $9)",
+            call.id,
+            call.run.0,
+            CallKindRow::from(call.kind) as CallKindRow,
+            call.name,
+            call.input,
+            output,
+            error,
+            started_at,
+            finished_at,
         )
         .execute(tx.conn())
         .await?;

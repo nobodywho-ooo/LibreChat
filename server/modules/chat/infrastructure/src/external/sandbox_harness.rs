@@ -131,6 +131,7 @@ impl<C: CodeSandbox, S: SkillCatalog> HarnessRuntime for SandboxHarnessRuntime<C
                     project_id: project,
                     harness: start.spec.name,
                     inputs: inputs.to_string(),
+                    allowed_tools: start.spec.allowed_tools.clone(),
                 },
             )
             .await

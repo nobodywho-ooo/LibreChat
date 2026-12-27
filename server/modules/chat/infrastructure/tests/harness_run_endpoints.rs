@@ -11,7 +11,7 @@ use chat_application::{
 };
 use chat_domain::{ConversationId, HarnessEntry, HarnessResult, HarnessRunId, HarnessSpec, HarnessState};
 use chat_infrastructure::{
-    Chat, FsSkillCatalog, HarnessRunEndpoints, PgHarnessRunRepository, SandboxHarnessRuntime, VllmClient,
+    Chat, FsSkillCatalog, HarnessRunEndpoints, PgHarnessRunRepository, SandboxHarnessRuntime,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ use shared_application::Db;
 use shared_domain::{Actor, ProjectId};
 use tower::ServiceExt;
 
+use common::fake_vllm::{FakeVllm, TEXT_REPLY, TITLE};
 use common::{
     FakeModel, FakeSandbox, build_first_message, build_turn_service, create_project_with, create_user, start,
 };
@@ -41,9 +42,12 @@ impl FromRef<TestState> for Chat {
     }
 }
 
+type CallRow = (String, String, Value, Option<Value>, Option<String>);
+
 struct TestApp {
     db: Db,
     router: Router,
+    vllm: FakeVllm,
     alice: Actor,
     conversation: ConversationId,
     project: ProjectId,
@@ -58,16 +62,17 @@ impl TestApp {
         let conversation = start(&db, &turns, alice, build_first_message("Hi"))
             .await
             .conversation_id;
-        let model = VllmClient::new("http://127.0.0.1:9", None, "unused").unwrap();
+        let vllm = FakeVllm::start(None, TEXT_REPLY).await;
         let state = TestState {
             db: db.clone(),
-            chat: Chat::new(db.clone(), model, None, None, None, None),
+            chat: Chat::new(db.clone(), vllm.connect(None), None, None, None, None),
         };
         Self {
             db,
             router: Router::new()
                 .nest("/api", HarnessRunEndpoints::build_router())
                 .with_state(state),
+            vllm,
             alice,
             conversation,
             project,
@@ -86,6 +91,7 @@ impl TestApp {
                     project_id: self.project,
                     harness: "hello".into(),
                     inputs: "{}".into(),
+                    allowed_tools: vec!["web_search".into()],
                 },
             )
             .await
@@ -132,6 +138,18 @@ impl TestApp {
             found.result().cloned(),
         );
         tx.commit(state).await.unwrap().into_inner()
+    }
+
+    async fn list_calls(&self, run: HarnessRunId) -> Vec<CallRow> {
+        let mut tx = self.db.read(Actor::System).await.unwrap();
+        let rows: Vec<CallRow> = sqlx::query_as(
+            "SELECT kind::text, name, input, output, error FROM harness_run_calls WHERE run_id = $1 ORDER BY started_at",
+        )
+        .bind(run.0)
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+        tx.commit(rows).await.unwrap().into_inner()
     }
 
     async fn answer(&self, run: HarnessRunId, text: &str) {
@@ -306,6 +324,7 @@ async fn the_chat_tools_read_harness_skills_and_drive_the_same_rows(pool: sqlx::
         inputs: "name (string).".into(),
         entry: HarnessEntry::parse("hello/harness/main.py").unwrap(),
         guide: "# How to run it".into(),
+        allowed_tools: Vec::new(),
     };
     let key = HarnessRunKey {
         conversation: app.conversation,
@@ -369,7 +388,13 @@ async fn the_skill_catalog_reads_each_folder_and_leaves_out_broken_skills() {
     };
     write(
         "hello",
-        "---\nname: hello\ndescription: Greets.\nmetadata:\n  harness-entry: harness/main.py\n---\n\n# How to run it\n",
+        "---\nname: hello\ndescription: Greets.\nallowed-tools: web_search run_bash\nmetadata:\n  \
+         harness-entry: harness/main.py\n---\n\n# How to run it\n",
+    );
+    write(
+        "listed",
+        "---\nname: listed\ndescription: Lists.\nallowed-tools:\n  - onedrive_search\nmetadata:\n  \
+         harness-entry: main.py\n---\n",
     );
     write(
         "notes",
@@ -387,12 +412,118 @@ async fn the_skill_catalog_reads_each_folder_and_leaves_out_broken_skills() {
         .await;
 
     let names: Vec<&str> = listed.iter().map(|skill| skill.name()).collect();
-    assert_eq!(names, ["hello", "notes"]);
-    assert_eq!(
-        listed[0].harness().map(|harness| harness.entry.as_str()),
-        Some("hello/harness/main.py")
-    );
+    assert_eq!(names, ["hello", "listed", "notes"]);
+    let hello = listed[0].harness().unwrap();
+    assert_eq!(hello.entry.as_str(), "hello/harness/main.py");
+    assert_eq!(hello.allowed_tools, ["web_search", "run_bash"]);
     assert_eq!(listed[0].body(), "# How to run it");
-    assert_eq!(listed[1].harness(), None);
-    assert_eq!(listed[1].body(), "A plain skill.");
+    assert_eq!(listed[1].harness().unwrap().allowed_tools, ["onedrive_search"]);
+    assert_eq!(listed[2].harness(), None);
+    assert_eq!(listed[2].body(), "A plain skill.");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_harness_asks_the_model_with_a_schema_and_the_call_is_logged(pool: sqlx::PgPool) {
+    let app = TestApp::start(pool).await;
+    let (run, token) = app.start_run().await;
+    let schema = json!({ "type": "object", "properties": { "greeting": { "type": "string" } } });
+
+    let answered = app
+        .call(
+            Method::POST,
+            &format!("/api/harness-runs/{run}/llm"),
+            Some(&token),
+            Some(json!({ "system": "Be brief.", "prompt": "Greet Ada.", "schema": schema })),
+        )
+        .await;
+
+    assert_eq!(answered, (StatusCode::OK, json!({ "text": TITLE })));
+    let sent = app.vllm.take_last_completion_request();
+    assert_eq!(
+        sent["messages"],
+        json!([
+            { "role": "system", "content": "Be brief." },
+            { "role": "user", "content": "Greet Ada." },
+        ])
+    );
+    assert_eq!(
+        sent["response_format"],
+        json!({ "type": "json_schema", "json_schema": { "name": "answer", "schema": schema } })
+    );
+    assert_eq!(
+        app.list_calls(run).await,
+        [(
+            "llm".to_owned(),
+            "llm".to_owned(),
+            json!({ "system": "Be brief.", "prompt": "Greet Ada.", "schema": schema }),
+            Some(json!({ "text": TITLE })),
+            None,
+        )]
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_harness_calls_only_its_allowed_tools_and_each_call_is_logged(pool: sqlx::PgPool) {
+    let app = TestApp::start(pool).await;
+    let (run, token) = app.start_run().await;
+    let at = |tool: &str| format!("/api/harness-runs/{run}/tools/{tool}");
+
+    let not_allowed = app
+        .call(
+            Method::POST,
+            &at("run_bash"),
+            Some(&token),
+            Some(json!({ "command": "ls" })),
+        )
+        .await;
+    let bad_arguments = app
+        .call(
+            Method::POST,
+            &at("web_search"),
+            Some(&token),
+            Some(json!({ "q": 1 })),
+        )
+        .await;
+    let unknown = app
+        .call(
+            Method::POST,
+            &at("delete_everything"),
+            Some(&token),
+            Some(json!({})),
+        )
+        .await;
+    // Web search is not configured in this app, so the allowed call runs and fails.
+    let searched = app
+        .call(
+            Method::POST,
+            &at("web_search"),
+            Some(&token),
+            Some(json!({ "query": "Ørsted" })),
+        )
+        .await;
+
+    assert_eq!(
+        not_allowed,
+        (StatusCode::FORBIDDEN, json!({ "code": "forbidden" }))
+    );
+    assert_eq!(
+        bad_arguments,
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_tool_call" }))
+    );
+    assert_eq!(
+        unknown,
+        (StatusCode::BAD_REQUEST, json!({ "code": "invalid_tool_call" }))
+    );
+    let response = json!({ "text": "The tool call failed.", "failed": true, "output": null });
+    assert_eq!(searched, (StatusCode::OK, response.clone()));
+    assert_eq!(
+        app.list_calls(run).await,
+        [(
+            "tool".to_owned(),
+            "web_search".to_owned(),
+            json!({ "query": "Ørsted" }),
+            Some(response),
+            None,
+        )]
+    );
 }

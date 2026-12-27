@@ -2,10 +2,11 @@ use std::borrow::Cow;
 use std::future::Future;
 
 use chat_domain::{
-    Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, HarnessResult,
-    HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess, Skill, Thread,
-    Title, ToolCall, WebSource,
+    Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, HarnessCall,
+    HarnessResult, HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess,
+    Skill, Thread, Title, ToolCall, WebSource,
 };
+use chrono::{DateTime, Utc};
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{AuditEvent, ProjectId, UserId};
@@ -240,6 +241,12 @@ pub trait LanguageModel: Send + Sync {
         &self,
         prompt: Vec<PromptMessage>,
     ) -> impl Future<Output = Result<String, LanguageModelError>> + Send;
+
+    fn generate(
+        &self,
+        prompt: Vec<PromptMessage>,
+        schema: Option<&str>,
+    ) -> impl Future<Output = Result<String, LanguageModelError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -335,6 +342,14 @@ pub trait HarnessRunRepository: Send + Sync {
     ) -> impl Future<Output = Result<Option<HarnessRun>, DbError>> + Send;
 
     fn update(&self, tx: &mut Tx, run: &HarnessRun) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn insert_call(
+        &self,
+        tx: &mut Tx,
+        call: &HarnessCall,
+        started_at: DateTime<Utc>,
+        finished_at: DateTime<Utc>,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
 }
 
 pub trait SkillCatalog: Send + Sync {

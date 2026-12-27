@@ -1,4 +1,5 @@
-use chat_domain::{ConversationId, HarnessResult, HarnessRun, HarnessRunError, HarnessRunId};
+use chat_domain::{ConversationId, HarnessCall, HarnessResult, HarnessRun, HarnessRunError, HarnessRunId};
+use chrono::{DateTime, Utc};
 use shared_application::{DbError, Tx};
 use shared_domain::{Actor, ProjectId, UserId};
 
@@ -17,6 +18,7 @@ pub struct StartHarnessRun {
     pub project_id: ProjectId,
     pub harness: String,
     pub inputs: String,
+    pub allowed_tools: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -77,6 +79,7 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
             input.started_by,
             input.harness,
             input.inputs,
+            input.allowed_tools,
         );
         let token = self.runs.insert(tx, &run).await?;
         Ok(StartedHarnessRun { run, token })
@@ -84,6 +87,16 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
 
     pub async fn find(&self, tx: &mut Tx, id: HarnessRunId) -> Result<Option<HarnessRun>, DbError> {
         self.runs.find(tx, id).await
+    }
+
+    pub async fn record_call(
+        &self,
+        tx: &mut Tx,
+        call: &HarnessCall,
+        started_at: DateTime<Utc>,
+        finished_at: DateTime<Utc>,
+    ) -> Result<(), DbError> {
+        self.runs.insert_call(tx, call, started_at, finished_at).await
     }
 
     pub async fn verify_token(&self, tx: &mut Tx, id: HarnessRunId, token: &str) -> Result<bool, DbError> {

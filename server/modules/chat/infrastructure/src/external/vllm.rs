@@ -237,49 +237,54 @@ impl PendingToolCall {
         }
     }
 
-    fn parse_arguments<T: serde::de::DeserializeOwned>(&self) -> Result<T, LanguageModelError> {
-        serde_json::from_str(&self.arguments).map_err(VllmClient::to_model_error)
-    }
-
     fn into_tool_call(self) -> Result<ToolCall, LanguageModelError> {
-        let request = match self.name.as_str() {
+        let request = ToolCallParser::parse(&self.name, &self.arguments)?;
+        Ok(ToolCall { id: self.id, request })
+    }
+}
+
+pub(crate) struct ToolCallParser;
+
+impl ToolCallParser {
+    pub(crate) fn parse(name: &str, arguments: &str) -> Result<ToolRequest, LanguageModelError> {
+        let request = match name {
             WEB_SEARCH => {
-                let arguments: WebSearchArguments = self.parse_arguments()?;
+                let arguments: WebSearchArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::WebSearch(WebSearchRequest {
                     query: arguments.query,
                 })
             }
             RUN_BASH => {
-                let arguments: RunBashArguments = self.parse_arguments()?;
+                let arguments: RunBashArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::RunBash(RunBashRequest {
                     command: arguments.command,
                 })
             }
             ONEDRIVE_SEARCH => {
-                let arguments: WebSearchArguments = self.parse_arguments()?;
+                let arguments: WebSearchArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::OneDrive(OneDriveRequest::Search {
                     query: arguments.query,
                 })
             }
             ONEDRIVE_LIST => {
-                let arguments: OneDriveListArguments = self.parse_arguments()?;
+                let arguments: OneDriveListArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::OneDrive(OneDriveRequest::List {
                     folder: arguments.folder,
                 })
             }
             ONEDRIVE_IMPORT => {
-                let arguments: OneDriveImportArguments = self.parse_arguments()?;
+                let arguments: OneDriveImportArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::OneDrive(OneDriveRequest::Import {
                     file: arguments.file,
                     path: arguments.path,
                 })
             }
             SPAWN_SUBAGENT => {
-                let arguments: SpawnSubagentArguments = self.parse_arguments()?;
+                let arguments: SpawnSubagentArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::SpawnSubagent(SubagentRequest { task: arguments.task })
             }
             START_HARNESS => {
-                let arguments: StartHarnessArguments = self.parse_arguments()?;
+                let arguments: StartHarnessArguments = Self::parse_arguments(arguments)?;
                 // The schema asks for a JSON string, but models often send the object itself.
                 let inputs = match arguments.inputs {
                     Value::String(text) => text,
@@ -291,18 +296,18 @@ impl PendingToolCall {
                 })
             }
             HARNESS_STATUS => {
-                let arguments: HarnessRunArguments = self.parse_arguments()?;
+                let arguments: HarnessRunArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::Harness(HarnessRequest::Status { run: arguments.run })
             }
             HARNESS_ANSWER => {
-                let arguments: HarnessAnswerArguments = self.parse_arguments()?;
+                let arguments: HarnessAnswerArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::Harness(HarnessRequest::Answer {
                     run: arguments.run,
                     text: arguments.text,
                 })
             }
             HARNESS_RESULTS => {
-                let arguments: HarnessRunArguments = self.parse_arguments()?;
+                let arguments: HarnessRunArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::Harness(HarnessRequest::Results { run: arguments.run })
             }
             other => {
@@ -311,7 +316,11 @@ impl PendingToolCall {
                 )));
             }
         };
-        Ok(ToolCall { id: self.id, request })
+        Ok(request)
+    }
+
+    fn parse_arguments<T: serde::de::DeserializeOwned>(arguments: &str) -> Result<T, LanguageModelError> {
+        serde_json::from_str(arguments).map_err(VllmClient::to_model_error)
     }
 }
 
@@ -457,6 +466,33 @@ impl LanguageModel for VllmClient {
         let response = self.post(body).await?;
         let reader = SseReader::new(response.bytes_stream().boxed());
         Ok(stream::unfold(reader, SseReader::read_next).boxed())
+    }
+
+    async fn generate(
+        &self,
+        prompt: Vec<PromptMessage>,
+        schema: Option<&str>,
+    ) -> Result<String, LanguageModelError> {
+        let mut body = json!({
+            "model": &*self.model,
+            "messages": OpenAiJson::serialize_messages(&prompt),
+        });
+        if let Some(schema) = schema {
+            let schema: Value = serde_json::from_str(schema).map_err(Self::to_model_error)?;
+            // vLLM holds the answer to the schema while decoding.
+            body["response_format"] = json!({
+                "type": "json_schema",
+                "json_schema": { "name": "answer", "schema": schema },
+            });
+        }
+        let response = self.post(body).await?;
+        let completion: Completion = response.json().await.map_err(Self::to_model_error)?;
+        Ok(completion
+            .choices
+            .into_iter()
+            .next()
+            .and_then(|c| c.message.content)
+            .unwrap_or_default())
     }
 
     async fn complete(&self, prompt: Vec<PromptMessage>) -> Result<String, LanguageModelError> {

@@ -25,6 +25,7 @@ fn build_spec() -> HarnessSpec {
         inputs: "company (string) and annual_report (a project file path).".into(),
         entry: HarnessEntry::parse("esg-dd/harness/main.py").unwrap(),
         guide: "Show the gate exactly as returned.".into(),
+        allowed_tools: vec!["web_search".into()],
     }
 }
 

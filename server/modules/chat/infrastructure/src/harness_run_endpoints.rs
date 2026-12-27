@@ -4,9 +4,10 @@ use axum::extract::{FromRef, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chat_application::ReportHarnessRunError;
-use chat_domain::{HarnessResult, HarnessRunId};
-use serde::Deserialize;
+use chat_application::{HarnessCompletion, ReportHarnessRunError, RunHarnessToolError};
+use chat_domain::{HarnessCall, HarnessCallKind, HarnessResult, HarnessRun, HarnessRunId, ToolOutcome};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shared_application::{Committed, Db, Tx};
 use shared_domain::Actor;
@@ -14,6 +15,8 @@ use shared_infrastructure::ApiError;
 use uuid::Uuid;
 
 use crate::Chat;
+use crate::external::ToolCallParser;
+use crate::repositories::ToolOutputJson;
 
 const TOKEN_HEADER: &str = "x-harness-token";
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -51,6 +54,13 @@ struct FailBody {
     error: String,
 }
 
+#[derive(Deserialize, Serialize)]
+struct ModelBody {
+    system: Option<String>,
+    prompt: String,
+    schema: Option<Value>,
+}
+
 impl HarnessRunEndpoints {
     pub fn build_router<S>() -> Router<S>
     where
@@ -65,6 +75,8 @@ impl HarnessRunEndpoints {
             .route("/harness-runs/{id}/answer", get(Self::wait_for_answer))
             .route("/harness-runs/{id}/finish", post(Self::finish))
             .route("/harness-runs/{id}/fail", post(Self::fail))
+            .route("/harness-runs/{id}/llm", post(Self::call_model))
+            .route("/harness-runs/{id}/tools/{name}", post(Self::call_tool))
     }
 
     async fn show_run(
@@ -181,6 +193,106 @@ impl HarnessRunEndpoints {
             .await
             .map_err(Self::to_api_error)?;
         Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+    }
+
+    async fn call_model(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        Path(id): Path<Uuid>,
+        headers: HeaderMap,
+        Json(body): Json<ModelBody>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let id = HarnessRunId(id);
+        Self::load_run(&db, &chat, id, &headers).await?;
+        let input = serde_json::to_string(&body).map_err(anyhow::Error::from)?;
+        let started_at = Utc::now();
+        let answer = {
+            let _slot = chat
+                .harness_model_calls
+                .acquire()
+                .await
+                .map_err(anyhow::Error::from)?;
+            chat.harness_tools
+                .complete(HarnessCompletion {
+                    system: body.system,
+                    prompt: body.prompt,
+                    schema: body.schema.map(|schema| schema.to_string()),
+                })
+                .await
+        };
+        let outcome = answer
+            .as_ref()
+            .map(|text| json!({ "text": text }).to_string())
+            .map_err(ToString::to_string);
+        let call = HarnessCall::new(id, HarnessCallKind::Llm, "llm".to_owned(), input, outcome);
+        let tx = Self::record_call(&db, &chat, &call, started_at).await?;
+        match answer {
+            Ok(text) => Ok(tx.commit(Json(json!({ "text": text }))).await?),
+            Err(err) => {
+                tracing::warn!(error = %err, run = %id, "a harness model call failed");
+                tx.commit(()).await?.into_inner();
+                Err(ApiError::BadGateway)
+            }
+        }
+    }
+
+    async fn call_tool(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        Path((id, name)): Path<(Uuid, String)>,
+        headers: HeaderMap,
+        Json(arguments): Json<Value>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let id = HarnessRunId(id);
+        let run = Self::load_run(&db, &chat, id, &headers).await?;
+        let input = arguments.to_string();
+        let request = ToolCallParser::parse(&name, &input).map_err(|_| ApiError::BadRequest {
+            code: "invalid_tool_call",
+        })?;
+        let started_at = Utc::now();
+        let result = chat
+            .harness_tools
+            .run_tool(&run, &name, &request)
+            .await
+            .map_err(|RunHarnessToolError::NotAllowed(_)| ApiError::Forbidden)?;
+        let (failed, output) = match &result.outcome {
+            ToolOutcome::Succeeded(output) => {
+                (false, serde_json::to_value(ToolOutputJson::from(output)).ok())
+            }
+            ToolOutcome::Failed => (true, None),
+        };
+        let response = json!({ "text": result.text, "failed": failed, "output": output });
+        let call = HarnessCall::new(id, HarnessCallKind::Tool, name, input, Ok(response.to_string()));
+        let tx = Self::record_call(&db, &chat, &call, started_at).await?;
+        Ok(tx.commit(Json(response)).await?)
+    }
+
+    async fn load_run(
+        db: &Db,
+        chat: &Chat,
+        id: HarnessRunId,
+        headers: &HeaderMap,
+    ) -> Result<HarnessRun, ApiError> {
+        let mut tx = Self::authorize(db, chat, id, headers).await?;
+        let run = chat
+            .harness_runs
+            .find(&mut tx, id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        Ok(tx.commit(run).await?.into_inner())
+    }
+
+    async fn record_call(
+        db: &Db,
+        chat: &Chat,
+        call: &HarnessCall,
+        started_at: DateTime<Utc>,
+    ) -> Result<Tx, ApiError> {
+        let mut tx = db.write(Actor::System).await?;
+        chat.harness_runs
+            .record_call(&mut tx, call, started_at, Utc::now())
+            .await?;
+        Ok(tx)
     }
 
     // The harness process acts as the system; its run token is all it can show.

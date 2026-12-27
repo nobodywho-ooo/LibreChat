@@ -28,14 +28,30 @@ class FakeApi(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
-        FakeApi.requests.append((method, self.path, self.headers.get("X-Harness-Token"), body))
+        FakeApi.requests.append(
+            (method, self.path, self.headers.get("X-Harness-Token"), body)
+        )
         prefix = f"/api/harness-runs/{RUN}"
         if FakeApi.reject:
             self._reply(409, {"code": "harness_run_state"})
         elif method == "GET" and self.path == prefix:
             self._reply(200, {"id": RUN, "harness": "hello", "inputs": FakeApi.inputs})
+        elif method == "POST" and self.path == f"{prefix}/llm":
+            text = '{"text": "Hello!"}' if body["schema"] is not None else "Hello!"
+            self._reply(200, {"text": text})
+        elif method == "POST" and self.path.startswith(f"{prefix}/tools/"):
+            self._reply(
+                200,
+                {
+                    "text": "Found 1 source.",
+                    "failed": False,
+                    "output": {"tool": "web_search"},
+                },
+            )
         elif method == "GET" and self.path.startswith(f"{prefix}/answer"):
-            self._reply(200, {"answer": FakeApi.answers.pop(0) if FakeApi.answers else None})
+            self._reply(
+                200, {"answer": FakeApi.answers.pop(0) if FakeApi.answers else None}
+            )
         else:
             self._reply(204, None)
 
@@ -62,7 +78,9 @@ class RunTest(unittest.TestCase):
     def test_inputs_are_read_once_with_the_token(self) -> None:
         self.assertEqual(self.run_.inputs, {"name": "Ada"})
         self.assertEqual(self.run_.harness, "hello")
-        self.assertEqual(FakeApi.requests, [("GET", f"/api/harness-runs/{RUN}", TOKEN, None)])
+        self.assertEqual(
+            FakeApi.requests, [("GET", f"/api/harness-runs/{RUN}", TOKEN, None)]
+        )
 
     def test_progress_and_finish_send_their_reports(self) -> None:
         self.run_.progress("greeting", 20)
@@ -70,11 +88,19 @@ class RunTest(unittest.TestCase):
         self.assertEqual(
             [(method, path, body) for method, path, _, body in FakeApi.requests],
             [
-                ("POST", f"/api/harness-runs/{RUN}/progress", {"phase": "greeting", "progress": 20}),
+                (
+                    "POST",
+                    f"/api/harness-runs/{RUN}/progress",
+                    {"phase": "greeting", "progress": 20},
+                ),
                 (
                     "POST",
                     f"/api/harness-runs/{RUN}/finish",
-                    {"summary": "Said hello.", "outputs": ["/workspace/outputs/hello.txt"], "open_questions": []},
+                    {
+                        "summary": "Said hello.",
+                        "outputs": ["/workspace/outputs/hello.txt"],
+                        "open_questions": [],
+                    },
                 ),
             ],
         )
@@ -85,6 +111,33 @@ class RunTest(unittest.TestCase):
         paths = [path for _, path, _, _ in FakeApi.requests]
         self.assertEqual(paths[0], f"/api/harness-runs/{RUN}/ask")
         self.assertEqual(paths[1:], [f"/api/harness-runs/{RUN}/answer?wait=25"] * 3)
+
+    def test_llm_returns_text_or_the_parsed_answer_to_a_schema(self) -> None:
+        schema = {"type": "object"}
+        self.assertEqual(self.run_.llm("Greet Ada.", system="Be brief."), "Hello!")
+        self.assertEqual(self.run_.llm("Greet Ada.", schema=schema), {"text": "Hello!"})
+        bodies = [body for _, _, _, body in FakeApi.requests]
+        self.assertEqual(
+            bodies[0], {"prompt": "Greet Ada.", "system": "Be brief.", "schema": None}
+        )
+        self.assertEqual(
+            bodies[1], {"prompt": "Greet Ada.", "system": None, "schema": schema}
+        )
+
+    def test_tool_posts_its_arguments_to_the_named_tool(self) -> None:
+        found = self.run_.tool("web_search", query="Ørsted")
+        self.assertEqual(found["text"], "Found 1 source.")
+        self.assertEqual(
+            FakeApi.requests,
+            [
+                (
+                    "POST",
+                    f"/api/harness-runs/{RUN}/tools/web_search",
+                    TOKEN,
+                    {"query": "Ørsted"},
+                )
+            ],
+        )
 
     def test_an_exception_in_the_block_fails_the_run_and_still_raises(self) -> None:
         with self.assertRaises(KeyError):

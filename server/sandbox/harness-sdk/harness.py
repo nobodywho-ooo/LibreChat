@@ -5,7 +5,9 @@
     with harness.connect() as run:
         name = run.inputs["name"]
         run.progress("greeting", 20)
-        answer = run.ask(f"Hello, {name}! What should I say next?")
+        greeting = run.llm(f"Greet {name}.", schema={"type": "object", "properties": {"text": {"type": "string"}}})
+        found = run.tool("web_search", query=f"{name} news")  # only tools the skill's allowed-tools lists
+        answer = run.ask(f"{greeting['text']} What should I say next?")
         run.finish(f"You asked me to say: {answer}", outputs=["/workspace/outputs/hello.txt"])
 
 An exception inside the `with` block fails the run with its message.
@@ -53,6 +55,16 @@ class Run:
             answer = self._call("GET", f"answer?wait={ANSWER_WAIT_SECONDS}")["answer"]
             if answer is not None:
                 return answer
+
+    def llm(self, prompt: str, system: str | None = None, schema: dict | None = None):
+        """Asks the model. With a JSON schema the answer is held to it and returned parsed."""
+        body = {"prompt": prompt, "system": system, "schema": schema}
+        text = self._call("POST", "llm", body)["text"]
+        return json.loads(text) if schema is not None else text
+
+    def tool(self, name: str, **arguments) -> dict:
+        """Calls one of the chat agent's tools: {"text": what the model would see, "failed": bool, "output": ...}."""
+        return self._call("POST", f"tools/{name}", arguments)
 
     def finish(self, summary: str, outputs: list[str] = (), open_questions: list[str] = ()) -> None:
         body = {"summary": summary, "outputs": list(outputs), "open_questions": list(open_questions)}

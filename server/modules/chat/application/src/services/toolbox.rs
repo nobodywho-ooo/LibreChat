@@ -102,6 +102,15 @@ impl<P: TurnPorts> Toolbox<P> {
         results
     }
 
+    pub async fn run_one(&self, request: &ToolRequest, scope: ToolScope<'_>) -> (ToolOutcome, String) {
+        let outcome = self.run(request, scope).await;
+        let content = match self.describe_outcome("", 0, &outcome) {
+            PromptMessage::ToolResult { content, .. } => content,
+            _ => String::new(),
+        };
+        (outcome, content)
+    }
+
     async fn run(&self, request: &ToolRequest, scope: ToolScope<'_>) -> ToolOutcome {
         match request {
             ToolRequest::WebSearch(request) => {

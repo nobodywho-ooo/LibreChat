@@ -149,11 +149,14 @@ pub struct ModelRequest {
     pub tools: Vec<ToolDefinition>,
 }
 
+pub type Generation = (Vec<PromptMessage>, Option<String>);
+
 #[derive(Clone)]
 pub struct FakeModel {
     reply: Reply,
     title: Option<String>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
+    generations: Arc<Mutex<Vec<Generation>>>,
 }
 
 impl FakeModel {
@@ -176,6 +179,10 @@ impl FakeModel {
         }
     }
 
+    pub fn take_generations(&self) -> Vec<Generation> {
+        std::mem::take(&mut self.generations.lock().unwrap())
+    }
+
     pub fn take_requests(&self) -> Vec<ModelRequest> {
         std::mem::take(&mut self.requests.lock().unwrap())
     }
@@ -185,6 +192,7 @@ impl FakeModel {
             reply,
             title: Some("\"A fine title\"".into()),
             requests: Arc::default(),
+            generations: Arc::default(),
         }
     }
 
@@ -219,6 +227,18 @@ impl LanguageModel for FakeModel {
         self.title
             .clone()
             .ok_or_else(|| LanguageModelError("down".into()))
+    }
+
+    async fn generate(
+        &self,
+        prompt: Vec<PromptMessage>,
+        schema: Option<&str>,
+    ) -> Result<String, LanguageModelError> {
+        self.generations
+            .lock()
+            .unwrap()
+            .push((prompt, schema.map(str::to_owned)));
+        Ok(r#"{"greeting": "Hello"}"#.to_owned())
     }
 }
 

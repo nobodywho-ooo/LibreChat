@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, conversation_id, project_id, started_by, harness, inputs::text AS \"inputs!\",\n                      status AS \"status: StatusRow\", phase, progress, question, answer, result, error\n               FROM harness_runs WHERE id = $1 FOR UPDATE",
+  "query": "SELECT id, conversation_id, project_id, started_by, harness, inputs::text AS \"inputs!\",\n                      allowed_tools, status AS \"status: StatusRow\", phase, progress, question, answer, result, error\n               FROM harness_runs WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,11 @@
       },
       {
         "ordinal": 6,
+        "name": "allowed_tools",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 7,
         "name": "status: StatusRow",
         "type_info": {
           "Custom": {
@@ -46,32 +51,32 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "phase",
         "type_info": "Text"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "progress",
         "type_info": "Int2"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "question",
         "type_info": "Text"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "answer",
         "type_info": "Text"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "result",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "error",
         "type_info": "Text"
       }
@@ -88,6 +93,7 @@
       null,
       false,
       false,
+      false,
       true,
       true,
       true,
@@ -95,5 +101,5 @@
       true
     ]
   },
-  "hash": "fc67ec565b3bba0a6debefc1b0fc58e732e44d20a216fd647d8192f9f4195a0c"
+  "hash": "5a0dbe08a93f826bd90f24a7ae9e778e9b28e23c52611d7586e183aecc3fd034"
 }

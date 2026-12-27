@@ -30,6 +30,7 @@ impl Skill {
         name: String,
         description: String,
         mut metadata: HashMap<String, String>,
+        allowed_tools: Vec<String>,
         body: String,
     ) -> Result<Self, SkillError> {
         if name.trim().is_empty() {
@@ -45,6 +46,7 @@ impl Skill {
                 inputs: metadata.remove(HARNESS_INPUTS).unwrap_or_default(),
                 entry: HarnessEntry::parse(&format!("{folder}/{entry}"))?,
                 guide: body.clone(),
+                allowed_tools,
             }),
             None => None,
         };
@@ -94,6 +96,7 @@ mod tests {
                 (HARNESS_ENTRY, "harness/main.py"),
                 (HARNESS_INPUTS, "name (string)."),
             ]),
+            vec!["web_search".into(), "run_bash".into()],
             "# How to run it".into(),
         )
         .unwrap();
@@ -106,6 +109,7 @@ mod tests {
                 inputs: "name (string).".into(),
                 entry: HarnessEntry::parse("hello/harness/main.py").unwrap(),
                 guide: "# How to run it".into(),
+                allowed_tools: vec!["web_search".into(), "run_bash".into()],
             })
         );
         assert_eq!(skill.body(), "# How to run it");
@@ -118,6 +122,7 @@ mod tests {
             "notes".into(),
             "Notes.".into(),
             HashMap::new(),
+            Vec::new(),
             String::new(),
         )
         .unwrap();
@@ -132,6 +137,7 @@ mod tests {
                 name.into(),
                 description.into(),
                 build_metadata(&[(HARNESS_ENTRY, entry)]),
+                Vec::new(),
                 String::new(),
             )
         };

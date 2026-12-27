@@ -65,6 +65,7 @@ impl WebSearchClient {
             url: result.link,
             snippet: result.snippet,
             highlights,
+            published: result.date,
         }
     }
 

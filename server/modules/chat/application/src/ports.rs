@@ -356,6 +356,13 @@ pub trait HarnessRunRepository: Send + Sync {
         message: &HarnessMessage,
     ) -> impl Future<Output = Result<(), DbError>> + Send;
 
+    fn update_last_step_detail(
+        &self,
+        tx: &mut Tx,
+        run: HarnessRunId,
+        detail: &str,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
     fn list_views_by_conversation(
         &self,
         tx: &mut Tx,

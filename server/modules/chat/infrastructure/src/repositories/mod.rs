@@ -1,6 +1,8 @@
 mod content;
 mod conversation_repository;
 mod harness_run_repository;
+
+use harness_run_repository::StatusRow;
 mod message_feedback_repository;
 mod message_repository;
 

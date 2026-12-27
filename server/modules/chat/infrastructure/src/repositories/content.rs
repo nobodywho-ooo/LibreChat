@@ -161,6 +161,8 @@ pub(crate) struct WebSourceJson {
     url: String,
     snippet: String,
     highlights: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    published: Option<String>,
 }
 
 impl From<&ContentPart> for ContentPartJson {
@@ -513,6 +515,7 @@ impl From<&WebSource> for WebSourceJson {
             url: source.url.clone(),
             snippet: source.snippet.clone(),
             highlights: source.highlights.clone(),
+            published: source.published.clone(),
         }
     }
 }
@@ -524,6 +527,7 @@ impl From<WebSourceJson> for WebSource {
             url: source.url,
             snippet: source.snippet,
             highlights: source.highlights,
+            published: source.published,
         }
     }
 }

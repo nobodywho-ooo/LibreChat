@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE harness_run_messages SET detail = $2\n               WHERE id = (\n                   SELECT id FROM harness_run_messages\n                   WHERE run_id = $1 AND kind = 'step'\n                   ORDER BY created_at DESC, id DESC\n                   LIMIT 1\n               )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": ["Uuid", "Text"]
+    },
+    "nullable": []
+  },
+  "hash": "42d9f124e99471b3c34155f3fd40d82f5103175adaa7a3ccfd838621ac648451"
+}

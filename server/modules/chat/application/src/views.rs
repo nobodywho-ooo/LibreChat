@@ -11,6 +11,7 @@ pub struct ConversationView {
     pub updated_at: DateTime<Utc>,
     pub last_message_at: DateTime<Utc>,
     pub project: Option<ProjectId>,
+    pub harness: Option<HarnessState>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +67,7 @@ pub struct HarnessMessageView {
     pub kind: HarnessMessageKind,
     pub text: String,
     pub author_name: Option<String>,
+    pub detail: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 

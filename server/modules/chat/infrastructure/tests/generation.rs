@@ -171,6 +171,7 @@ async fn a_search_streams_as_a_tool_step_with_its_sources_attached(pool: sqlx::P
         url: "https://example.com/prague".into(),
         snippet: "Capital of Czechia".into(),
         highlights: vec![],
+        published: None,
     }]);
     let turns = build_turn_service_with_search(model, search);
     let input = StartTurn {

@@ -20,6 +20,7 @@ pub enum UserEvent {
     TitleSet { conversation_id: Uuid, title: String },
     GenerationStarted { conversation_id: Uuid },
     GenerationFinished { conversation_id: Uuid },
+    HarnessChanged { conversation_id: Uuid },
 }
 
 #[derive(Clone, Default)]

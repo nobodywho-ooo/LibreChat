@@ -9,7 +9,8 @@ type ChatEvent =
         | 'conversation_created'
         | 'conversation_deleted'
         | 'generation_started'
-        | 'generation_finished';
+        | 'generation_finished'
+        | 'harness_changed';
       conversationId: string;
     }
   | { type: 'title_set'; conversationId: string; title: string };
@@ -44,6 +45,12 @@ export default function useChatEvents(enabled: boolean) {
         case 'generation_finished':
           dataService.activeGenerations.delete(event.conversationId);
           void refreshGenerations();
+          // A turn may have started a harness, which the conversation lists show.
+          void queryClient.invalidateQueries({ queryKey: [QueryKeys.allConversations] });
+          break;
+        case 'harness_changed':
+          void queryClient.invalidateQueries({ queryKey: [QueryKeys.allConversations] });
+          void queryClient.invalidateQueries({ queryKey: ['harnessRuns', event.conversationId] });
           break;
         case 'title_set':
           updateConvoInAllQueries(queryClient, event.conversationId, (conversation) => ({

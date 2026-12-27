@@ -66,6 +66,8 @@ import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
+import { useHarnessReply } from '~/components/Chat/Harness/useHarnessReply';
+import HarnessReplyBar from '~/components/Chat/Harness/HarnessReplyBar';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
@@ -286,6 +288,10 @@ const ChatForm = memo(function ChatForm({
   }, []);
 
   const answerMode = useAskAnswerMode(conversationId);
+  const harnessReply = useHarnessReply(conversationId);
+  const harnessPlaceholder = harnessReply.target
+    ? localize('com_ui_harness_reply_placeholder', { name: harnessReply.target.harness })
+    : undefined;
   const answerPlaceholder = answerMode.batchMode
     ? localize('com_ui_answer_questions_above')
     : (answerMode.otherLabel ?? localize('com_ui_something_else'));
@@ -367,7 +373,7 @@ const ChatForm = memo(function ChatForm({
     /* Only picks the missing-key placeholder; preparation and answer holds live on the textarea. */
     disabled: disableInputs,
     // The composer IS the free-form answer box while a question pause is live.
-    placeholder: composerReserved ? answerPlaceholder : placeholder,
+    placeholder: composerReserved ? answerPlaceholder : (harnessPlaceholder ?? placeholder),
     // Enter stays live during a run only to answer a paused question.
     allowSubmitWhileGenerating: answerMode.composerAnswers,
     answerModeActive: answerMode.composerAnswers,
@@ -560,8 +566,14 @@ const ChatForm = memo(function ChatForm({
   /** Answer mode, then an ordinary send: the same route for typed, dictated,
    *  and shortcut-bound submissions. */
   const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
-      submitFromComposer(
+    (data: { text: string }): false | void => {
+      // A waiting harness takes the text as its answer; no model turn is started.
+      if (!composerReserved && harnessReply.submit(data.text)) {
+        methods.reset();
+        clearAllDrafts(getPendingDraftId(index));
+        return;
+      }
+      return submitFromComposer(
         {
           answerMode,
           submitMessage: (message) => {
@@ -574,8 +586,9 @@ const ChatForm = memo(function ChatForm({
           reset: () => methods.reset(),
         },
         data,
-      ),
-    [answerMode, submitMessage, methods, index],
+      );
+    },
+    [answerMode, composerReserved, harnessReply, submitMessage, methods, index],
   );
 
   return (
@@ -610,6 +623,12 @@ const ChatForm = memo(function ChatForm({
         {/* Primary composer owns the selection popup so split-view doesn't double it. */}
         {index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
         <div className="relative flex w-full flex-col">
+          {harnessReply.target && !composerReserved && (
+            <HarnessReplyBar
+              harness={harnessReply.target.harness}
+              onWriteToChat={harnessReply.dismiss}
+            />
+          )}
           {codeWorkspace.visible && (
             <div
               data-testid="composer-context-rail"

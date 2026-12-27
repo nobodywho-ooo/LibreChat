@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use chat_application::{HarnessRunService, StartHarnessRun};
-use chat_domain::HarnessRunId;
+use chat_domain::{HarnessResult, HarnessRunId};
 use chat_infrastructure::{
     Chat, ChatEndpoints, PgConversationRepository, PgHarnessRunRepository, WebSearchClient,
 };
@@ -694,10 +694,48 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
         )
         .await
         .unwrap();
-    HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository)
-        .ask(&mut tx, started.run.id(), "What should I say?".into())
+    let runs = HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository);
+    runs.record_progress(&mut tx, started.run.id(), "reading".into(), Some(10), None)
         .await
         .unwrap();
+    runs.record_progress(
+        &mut tx,
+        started.run.id(),
+        "reading".into(),
+        Some(40),
+        Some("12 pages".into()),
+    )
+    .await
+    .unwrap();
+    runs.ask(&mut tx, started.run.id(), "What should I say?".into())
+        .await
+        .unwrap();
+    let finished = runs
+        .start(
+            &mut tx,
+            StartHarnessRun {
+                id: HarnessRunId::new(),
+                started_by: alice.user_id().unwrap(),
+                conversation_id: conversation,
+                project_id: project,
+                harness: "report".into(),
+                inputs: "{}".into(),
+                allowed_tools: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    runs.finish(
+        &mut tx,
+        finished.run.id(),
+        HarnessResult {
+            summary: "Wrote it.".into(),
+            outputs: vec!["/workspace/outputs/report.docx".into(), "/tmp/scratch.txt".into()],
+            open_questions: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
     let run = tx.commit(started.run.id()).await.unwrap().into_inner();
     let app = TestApp::start(db, &[("alice", alice), ("bob", bob)]).await;
     let list = format!("/api/conversations/{conversation}/harness-runs");
@@ -705,6 +743,9 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
     let cancel = format!("{url}/cancel");
     let answer = format!("{url}/answer");
 
+    let in_list = app.call(Method::GET, "/api/conversations", "alice", None).await;
+    let events = app.send(Method::GET, "/api/events", "alice", None).await;
+    let events = tokio::spawn(read_sse_events(events, 1));
     let shown = app.call(Method::GET, &list, "alice", None).await;
     let unseen = app.call(Method::GET, &list, "bob", None).await;
     let answered_by_stranger = app
@@ -730,6 +771,13 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
     assert_eq!(listed["harness"], "hello");
     assert_eq!(listed["state"], "waiting_for_answer");
     assert_eq!(listed["question"], "What should I say?");
+    assert_eq!(listed["projectId"], project.to_string());
+    assert_eq!(in_list.1["conversations"][0]["harness"], "waiting_for_answer");
+    let told = events.await.unwrap();
+    assert_eq!(told[0].1["type"], "harness_changed");
+    assert_eq!(told[0].1["conversationId"], conversation.to_string());
+    let report = &shown.1["runs"][1];
+    assert_eq!(report["result"]["files"], json!(["outputs/report.docx"]));
     assert!(listed["startedBy"].is_string());
     assert!(listed["startedAt"].is_string());
     assert_eq!(unseen, (StatusCode::NOT_FOUND, json!({ "code": "not_found" })));
@@ -746,6 +794,7 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
         answered_again,
         (StatusCode::CONFLICT, json!({ "code": "harness_run_state" }))
     );
+    assert_eq!(threaded.1["runs"][0]["messages"][0]["detail"], "12 pages");
     let thread: Vec<(Value, Value, bool)> = threaded.1["runs"][0]["messages"]
         .as_array()
         .unwrap()
@@ -761,6 +810,7 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
     assert_eq!(
         thread,
         vec![
+            (json!("step"), json!("reading"), false),
             (json!("question"), json!("What should I say?"), false),
             (json!("answer"), json!("Say hi"), true),
         ]

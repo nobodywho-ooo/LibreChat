@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.run_id, m.kind AS \"kind: MessageKindRow\", m.text, u.name AS \"author_name?\", m.created_at\n               FROM harness_run_messages m\n               JOIN harness_runs r ON r.id = m.run_id\n               LEFT JOIN users u ON u.id = m.author\n               WHERE r.conversation_id = $1\n               ORDER BY m.created_at, m.id",
+  "query": "SELECT m.run_id, m.kind AS \"kind: MessageKindRow\", m.text, u.name AS \"author_name?\", m.detail, m.created_at\n               FROM harness_run_messages m\n               JOIN harness_runs r ON r.id = m.run_id\n               LEFT JOIN users u ON u.id = m.author\n               WHERE r.conversation_id = $1\n               ORDER BY m.created_at, m.id",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,11 @@
       },
       {
         "ordinal": 4,
+        "name": "detail",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -39,7 +44,7 @@
     "parameters": {
       "Left": ["Uuid"]
     },
-    "nullable": [false, false, false, false, false]
+    "nullable": [false, false, false, false, true, false]
   },
-  "hash": "eefb3358b24545ab3c1396459b0a16654450621c3b867f89b6833aaf3e15adfb"
+  "hash": "7bcaae048652ddf50ecadb5f30d5c4b0930ffe6f47210fc0c4b4903f3107ca5f"
 }

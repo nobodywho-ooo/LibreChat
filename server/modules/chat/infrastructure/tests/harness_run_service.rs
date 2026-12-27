@@ -176,7 +176,10 @@ async fn a_question_is_answered_from_the_conversation_and_the_answer_is_taken_on
     let setup = Setup::new(pool).await;
     let id = setup.start_run().await.id();
     setup
-        .report(async |runs, tx| runs.record_progress(tx, id, "greeting".into(), Some(40)).await)
+        .report(async |runs, tx| {
+            runs.record_progress(tx, id, "greeting".into(), Some(40), None)
+                .await
+        })
         .await
         .unwrap();
     setup

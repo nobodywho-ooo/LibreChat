@@ -5,8 +5,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chat_application::{
-    AnswerHarnessRunError, CancelHarnessRunError, HarnessCompletion, HarnessRunView, ReportHarnessRunError,
-    RunHarnessToolError,
+    AnswerHarnessRunError, CancelHarnessRunError, HarnessCompletion, HarnessRunView, HarnessWatchers,
+    ReportHarnessRunError, RunHarnessToolError,
 };
 use chat_domain::{
     ConversationId, HarnessCall, HarnessCallKind, HarnessMessageKind, HarnessResult, HarnessRun,
@@ -20,9 +20,9 @@ use shared_domain::Actor;
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use uuid::Uuid;
 
-use crate::Chat;
 use crate::external::ToolCallParser;
 use crate::repositories::ToolOutputJson;
+use crate::{Chat, UserEvent};
 
 const TOKEN_HEADER: &str = "x-harness-token";
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -30,10 +30,14 @@ const ANSWER_POLL: Duration = Duration::from_millis(500);
 
 pub struct HarnessRunEndpoints;
 
+const SANDBOX_WORKSPACE: &str = "/workspace/";
+
 #[derive(Deserialize)]
 struct ProgressBody {
     phase: String,
     progress: Option<u8>,
+    #[serde(default)]
+    detail: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -118,7 +122,7 @@ impl HarnessRunEndpoints {
         let id = HarnessRunId(id);
         let mut tx = Self::authorize(&db, &chat, id, &headers).await?;
         chat.harness_runs
-            .record_progress(&mut tx, id, body.phase, body.progress)
+            .record_progress(&mut tx, id, body.phase, body.progress, body.detail)
             .await
             .map_err(Self::to_api_error)?;
         Ok(tx.commit(StatusCode::NO_CONTENT).await?)
@@ -137,7 +141,10 @@ impl HarnessRunEndpoints {
             .ask(&mut tx, id, body.question)
             .await
             .map_err(Self::to_api_error)?;
-        Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+        let watchers = chat.harness_runs.list_watchers(&mut tx, id).await?;
+        let committed = tx.commit(StatusCode::NO_CONTENT).await?;
+        Self::publish_change(&chat, watchers);
+        Ok(committed)
     }
 
     // Holds the request until the user answers or the wait runs out; the harness then asks again.
@@ -187,7 +194,10 @@ impl HarnessRunEndpoints {
             .finish(&mut tx, id, result)
             .await
             .map_err(Self::to_api_error)?;
-        Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+        let watchers = chat.harness_runs.list_watchers(&mut tx, id).await?;
+        let committed = tx.commit(StatusCode::NO_CONTENT).await?;
+        Self::publish_change(&chat, watchers);
+        Ok(committed)
     }
 
     async fn fail(
@@ -203,7 +213,10 @@ impl HarnessRunEndpoints {
             .fail(&mut tx, id, body.error)
             .await
             .map_err(Self::to_api_error)?;
-        Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+        let watchers = chat.harness_runs.list_watchers(&mut tx, id).await?;
+        let committed = tx.commit(StatusCode::NO_CONTENT).await?;
+        Self::publish_change(&chat, watchers);
+        Ok(committed)
     }
 
     pub fn build_viewer_router<S>() -> Router<S>
@@ -270,7 +283,13 @@ impl HarnessRunEndpoints {
                 },
                 AnswerHarnessRunError::Database(err) => err.into(),
             })?;
-        Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+        let watchers = chat
+            .harness_runs
+            .list_watchers(&mut tx, HarnessRunId(run_id))
+            .await?;
+        let committed = tx.commit(StatusCode::NO_CONTENT).await?;
+        Self::publish_change(&chat, watchers);
+        Ok(committed)
     }
 
     fn serialize_view(view: &HarnessRunView) -> Value {
@@ -294,6 +313,7 @@ impl HarnessRunEndpoints {
                     "kind": kind,
                     "text": message.text,
                     "author": message.author_name,
+                    "detail": message.detail,
                     "at": message.created_at,
                 })
             })
@@ -319,11 +339,24 @@ impl HarnessRunEndpoints {
                 },
                 CancelHarnessRunError::Database(err) => err.into(),
             })?;
+        let watchers = chat.harness_runs.list_watchers(&mut tx, run.id()).await?;
         let committed = tx.commit(Json(Self::serialize_run(&run))).await?;
+        Self::publish_change(&chat, watchers);
         if let Some(runtime) = &chat.harness_runtime {
             runtime.stop_process(run.project_id(), run.id()).await;
         }
         Ok(committed)
+    }
+
+    fn publish_change(chat: &Chat, watchers: HarnessWatchers) {
+        if let Some(conversation) = watchers.conversation {
+            chat.events.publish(
+                watchers.users,
+                &UserEvent::HarnessChanged {
+                    conversation_id: conversation.0,
+                },
+            );
+        }
     }
 
     fn serialize_run(run: &HarnessRun) -> Value {
@@ -335,16 +368,25 @@ impl HarnessRunEndpoints {
             HarnessState::Failed => "failed",
             HarnessState::Cancelled => "cancelled",
         };
+        // The sandbox mounts the project's files at /workspace; a path outside it is not a project file.
         let result = run.result().map(|result| {
+            let files: Vec<&str> = result
+                .outputs
+                .iter()
+                .filter_map(|output| output.strip_prefix(SANDBOX_WORKSPACE))
+                .filter(|path| !path.is_empty())
+                .collect();
             json!({
                 "summary": result.summary,
                 "outputs": result.outputs,
+                "files": files,
                 "openQuestions": result.open_questions,
             })
         });
         json!({
             "id": run.id().to_string(),
             "harness": run.harness(),
+            "projectId": run.project_id().to_string(),
             "state": state,
             "phase": status.phase,
             "progress": status.progress,

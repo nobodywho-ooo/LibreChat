@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import throttle from 'lodash/throttle';
-import { MessagesSquare } from 'lucide-react';
+import { CirclePause, MessagesSquare } from 'lucide-react';
 import { Button, EmptyState, Spinner, useRemScale } from '@librechat/client';
 import { AutoSizer, CellMeasurer, CellMeasurerCache, List } from 'react-virtualized';
 import type { TConversation } from 'librechat-data-provider';
@@ -108,6 +108,18 @@ const ConversationRow = memo(
           </span>
           <span className="text-text-primary min-w-0 flex-1 truncate text-sm">{title}</span>
           <span className="text-text-secondary shrink-0 text-xs tabular-nums">{formattedDate}</span>
+          {conversation.harness === 'waiting_for_answer' ? (
+            <span className="text-status-warning inline-flex shrink-0 items-center gap-1.5 text-xs">
+              <CirclePause className="size-3.5" aria-hidden="true" />
+              {localize('com_ui_harness_waiting_for_you')}
+            </span>
+          ) : null}
+          {conversation.harness === 'running' && !isGenerating ? (
+            <span className="text-text-secondary inline-flex shrink-0 items-center gap-1.5 text-xs">
+              <Spinner className="h-3.5 w-3.5" aria-hidden="true" />
+              {localize('com_ui_harness_running')}
+            </span>
+          ) : null}
           {isGenerating ? (
             <Spinner className="h-4 w-4 shrink-0" aria-label={localize('com_ui_generating')} />
           ) : null}

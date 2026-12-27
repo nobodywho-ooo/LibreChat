@@ -19,7 +19,7 @@ async fn serve_search(headers: HeaderMap, Json(body): Json<Value>) -> Response {
     assert_eq!(body["q"], "prague castle");
     Json(json!({
         "organic": [
-            { "title": "Prague", "link": "https://example.com/prague", "snippet": "Capital of Czechia" },
+            { "title": "Prague", "link": "https://example.com/prague", "snippet": "Capital of Czechia", "date": "Apr 10, 2025" },
             { "title": "Broken", "link": "https://example.com/broken", "snippet": "Unreachable page" },
         ]
     }))
@@ -104,12 +104,14 @@ async fn highlights_are_the_reranked_chunks_of_each_scraped_page() {
                 url: "https://example.com/prague".into(),
                 snippet: "Capital of Czechia".into(),
                 highlights: vec!["It has a castle.".into(), "Prague is the capital.".into()],
+                published: Some("Apr 10, 2025".into()),
             },
             WebSource {
                 title: "Broken".into(),
                 url: "https://example.com/broken".into(),
                 snippet: "Unreachable page".into(),
                 highlights: vec![],
+                published: None,
             },
         ]
     );

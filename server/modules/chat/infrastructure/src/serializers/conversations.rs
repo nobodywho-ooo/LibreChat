@@ -1,4 +1,5 @@
 use chat_application::ConversationView;
+use chat_domain::HarnessState;
 use serde_json::{Value, json};
 
 use super::ENDPOINT;
@@ -16,6 +17,10 @@ impl ConversationSerializer {
             "lastMessageAt": conversation.last_message_at,
             "chatProjectId": conversation.project.map(|project| project.to_string()),
             "generating": generating,
+            "harness": conversation.harness.map(|state| match state {
+                HarnessState::WaitingForAnswer => "waiting_for_answer",
+                _ => "running",
+            }),
         })
     }
 }

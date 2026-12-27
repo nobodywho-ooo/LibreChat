@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,\n                      pc.project_id AS \"project_id?\",\n                      (SELECT r.status FROM harness_runs r\n                       WHERE r.conversation_id = c.id AND r.status IN ('running', 'waiting_for_answer')\n                       ORDER BY r.status = 'waiting_for_answer' DESC\n                       LIMIT 1) AS \"harness: StatusRow\"\n               FROM conversations c\n               LEFT JOIN project_conversations pc ON pc.conversation_id = c.id\n               WHERE c.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_message_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "project_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "harness: StatusRow",
+        "type_info": {
+          "Custom": {
+            "name": "harness_run_status",
+            "kind": {
+              "Enum": ["running", "waiting_for_answer", "done", "failed", "cancelled"]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": [false, true, false, false, false, false, null]
+  },
+  "hash": "8b70d2ca3521756360a41cad284d077d0703711af07a0116f466227f3f82b513"
+}

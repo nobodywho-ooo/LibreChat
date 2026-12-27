@@ -94,7 +94,7 @@ class RunTest(unittest.TestCase):
                 (
                     "POST",
                     f"/api/harness-runs/{RUN}/progress",
-                    {"phase": "greeting", "progress": 20},
+                    {"phase": "greeting", "progress": 20, "detail": None},
                 ),
                 (
                     "POST",

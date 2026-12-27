@@ -1,12 +1,18 @@
 use chat_domain::{
     Conversation, ConversationId, ConversationPolicy, HarnessCall, HarnessMessage, HarnessResult, HarnessRun,
-    HarnessRunError, HarnessRunId, ProjectAccess,
+    HarnessRunError, HarnessRunId, ProgressOutcome, ProjectAccess,
 };
 use chrono::{DateTime, Utc};
 use shared_application::{DbError, Tx};
 use shared_domain::{Actor, ProjectId, UserId};
 
 use crate::{ConversationRepository, HarnessRunRepository, HarnessRunToken, HarnessRunView};
+
+#[derive(Debug, Clone, Default)]
+pub struct HarnessWatchers {
+    pub conversation: Option<ConversationId>,
+    pub users: Vec<UserId>,
+}
 
 #[derive(Clone)]
 pub struct HarnessRunService<R: HarnessRunRepository, C: ConversationRepository> {
@@ -72,6 +78,21 @@ pub enum ReportHarnessRunError {
 impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C> {
     pub fn new(runs: R, conversations: C) -> Self {
         Self { runs, conversations }
+    }
+
+    // Who follows the run's conversation, to be told when the run asks, ends or is answered.
+    pub async fn list_watchers(&self, tx: &mut Tx, id: HarnessRunId) -> Result<HarnessWatchers, DbError> {
+        let Some(run) = self.runs.find(tx, id).await? else {
+            return Ok(HarnessWatchers::default());
+        };
+        let users = match self.conversations.find(tx, run.conversation_id()).await? {
+            Some(conversation) => conversation.participants().collect(),
+            None => Vec::new(),
+        };
+        Ok(HarnessWatchers {
+            conversation: Some(run.conversation_id()),
+            users,
+        })
     }
 
     pub async fn list_for_reader(
@@ -244,9 +265,21 @@ impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C>
         id: HarnessRunId,
         phase: String,
         progress: Option<u8>,
+        detail: Option<String>,
     ) -> Result<(), ReportHarnessRunError> {
-        self.change(tx, id, |run| run.record_progress(phase, progress))
-            .await
+        let mut run = self
+            .runs
+            .find_for_update(tx, id)
+            .await?
+            .ok_or(ReportHarnessRunError::NotFound)?;
+        let outcome = run.record_progress(phase, progress, detail)?;
+        self.runs.update(tx, &run).await?;
+        match outcome {
+            ProgressOutcome::NewStep(step) => self.runs.insert_message(tx, id, &step).await?,
+            ProgressOutcome::StepDetail(detail) => self.runs.update_last_step_detail(tx, id, &detail).await?,
+            ProgressOutcome::Unchanged => {}
+        }
+        Ok(())
     }
 
     pub async fn ask(

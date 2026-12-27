@@ -17,7 +17,7 @@ pub struct PgHarnessRunRepository;
 
 #[derive(Debug, Clone, Copy, sqlx::Type)]
 #[sqlx(type_name = "harness_run_status", rename_all = "snake_case")]
-enum StatusRow {
+pub(super) enum StatusRow {
     Running,
     WaitingForAnswer,
     Done,
@@ -294,12 +294,35 @@ impl HarnessRunRepository for PgHarnessRunRepository {
         message: &HarnessMessage,
     ) -> Result<(), DbError> {
         sqlx::query!(
-            "INSERT INTO harness_run_messages (id, run_id, kind, text, author) VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO harness_run_messages (id, run_id, kind, text, author, detail) VALUES ($1, $2, $3, $4, $5, $6)",
             Uuid::now_v7(),
             run.0,
             MessageKindRow::from(message.kind) as MessageKindRow,
             message.text,
             message.author.map(|author| author.0),
+            message.detail,
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    async fn update_last_step_detail(
+        &self,
+        tx: &mut Tx,
+        run: HarnessRunId,
+        detail: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            r#"UPDATE harness_run_messages SET detail = $2
+               WHERE id = (
+                   SELECT id FROM harness_run_messages
+                   WHERE run_id = $1 AND kind = 'step'
+                   ORDER BY created_at DESC, id DESC
+                   LIMIT 1
+               )"#,
+            run.0,
+            detail,
         )
         .execute(tx.conn())
         .await?;
@@ -312,7 +335,7 @@ impl HarnessRunRepository for PgHarnessRunRepository {
         conversation: ConversationId,
     ) -> Result<Vec<HarnessRunView>, DbError> {
         let message_rows = sqlx::query!(
-            r#"SELECT m.run_id, m.kind AS "kind: MessageKindRow", m.text, u.name AS "author_name?", m.created_at
+            r#"SELECT m.run_id, m.kind AS "kind: MessageKindRow", m.text, u.name AS "author_name?", m.detail, m.created_at
                FROM harness_run_messages m
                JOIN harness_runs r ON r.id = m.run_id
                LEFT JOIN users u ON u.id = m.author
@@ -328,6 +351,7 @@ impl HarnessRunRepository for PgHarnessRunRepository {
                 kind: row.kind.into(),
                 text: row.text,
                 author_name: row.author_name,
+                detail: row.detail,
                 created_at: row.created_at,
             });
         }

@@ -26,7 +26,7 @@ pub use harness::{
 };
 pub use harness_run::{
     HarnessCall, HarnessCallKind, HarnessMessage, HarnessMessageKind, HarnessRun, HarnessRunError,
-    HarnessRunParts,
+    HarnessRunParts, ProgressOutcome,
 };
 pub use ids::MessageId;
 pub use message::{Author, ContentPart, Message, MessageStatus};

@@ -17,6 +17,21 @@ use crate::{PgConversationRepository, PgHarnessRunRepository};
 
 const SANDBOX_SKILLS: &str = "/opt/skills";
 const STARTUP_GRACE_SECS: i64 = 30;
+const REPORT_EXIT: &str = r#"import json, os, sys, urllib.request
+code, log = sys.argv[1], sys.argv[2]
+try:
+    tail = open(log, errors="replace").read()[-800:].strip()
+except OSError:
+    tail = ""
+error = f"the harness exited with code {code}" + (f":\n{tail}" if tail else "")
+request = urllib.request.Request(
+    f"{os.environ['HARNESS_API_URL']}/api/harness-runs/{os.environ['HARNESS_RUN_ID']}/fail",
+    data=json.dumps({"error": error}).encode(), method="POST",
+    headers={"X-Harness-Token": os.environ["HARNESS_RUN_TOKEN"], "Content-Type": "application/json"})
+try:
+    urllib.request.urlopen(request, timeout=30).close()
+except Exception:
+    pass"#;
 const STOPPED: &str = "the harness stopped without finishing; its sandbox may have restarted";
 
 #[derive(Debug, Clone)]
@@ -79,10 +94,12 @@ export HARNESS_RUN_ID={run} HARNESS_RUN_TOKEN={token} HARNESS_API_URL={api_url}
 cd /workspace
 python3 {entry}
 code=$?
-curl -s -o /dev/null -X POST -H "X-Harness-Token: $HARNESS_RUN_TOKEN" -H "Content-Type: application/json" \
-  --data "{{\"error\": \"the harness exited with code $code\"}}" "$HARNESS_API_URL/api/harness-runs/$HARNESS_RUN_ID/fail"
+python3 - "$code" "/tmp/harness-runs/$HARNESS_RUN_ID.log" <<'REPORT'
+{report_exit}
+REPORT
 rm -f {pid_file}
 "#,
+            report_exit = REPORT_EXIT,
             pid_file = Self::locate_pid_file(run),
             run = Self::quote_shell(&run.to_string()),
             token = Self::quote_shell(&token.0),

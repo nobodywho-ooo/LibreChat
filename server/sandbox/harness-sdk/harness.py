@@ -19,6 +19,8 @@ import urllib.error
 import urllib.request
 
 ANSWER_WAIT_SECONDS = 25
+# A model call with long reasoning, or a tool such as a subagent, can take minutes.
+WORK_SECONDS = 900
 
 
 class HarnessError(Exception):
@@ -45,8 +47,10 @@ class Run:
     def inputs(self) -> dict:
         return self._load()["inputs"]
 
-    def progress(self, phase: str, percent: int | None = None) -> None:
-        self._call("POST", "progress", {"phase": phase, "progress": percent})
+    def progress(self, phase: str, percent: int | None = None, detail: str | None = None) -> None:
+        """A new phase is a new step in the run's thread. A detail with the phase the run is on says
+        what that step found; the user sees it when they open the step."""
+        self._call("POST", "progress", {"phase": phase, "progress": percent, "detail": detail})
 
     def ask(self, question: str) -> str:
         """Shows the question in the chat and waits, however long it takes, for the user's answer."""
@@ -59,12 +63,12 @@ class Run:
     def llm(self, prompt: str, system: str | None = None, schema: dict | None = None):
         """Asks the model. With a JSON schema the answer is held to it and returned parsed."""
         body = {"prompt": prompt, "system": system, "schema": schema}
-        text = self._call("POST", "llm", body)["text"]
+        text = self._call("POST", "llm", body, timeout=WORK_SECONDS)["text"]
         return json.loads(text) if schema is not None else text
 
     def tool(self, name: str, **arguments) -> dict:
         """Calls one of the chat agent's tools: {"text": what the model would see, "failed": bool, "output": ...}."""
-        return self._call("POST", f"tools/{name}", arguments)
+        return self._call("POST", f"tools/{name}", arguments, timeout=WORK_SECONDS)
 
     def subagent(self, task: str) -> str:
         """Hands a task to a subagent, with the skill's allowed tools, and returns its answer.
@@ -97,13 +101,13 @@ class Run:
             self._run = self._call("GET", "")
         return self._run
 
-    def _call(self, method: str, action: str, body: dict | None = None):
+    def _call(self, method: str, action: str, body: dict | None = None, timeout: float = ANSWER_WAIT_SECONDS + 30):
         url = self._base + (f"/{action}" if action else "")
         data = json.dumps(body).encode() if body is not None else None
         headers = {"X-Harness-Token": self._token, "Content-Type": "application/json"}
         request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with self._opener.open(request, timeout=ANSWER_WAIT_SECONDS + 30) as response:
+            with self._opener.open(request, timeout=timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as err:
             with err:

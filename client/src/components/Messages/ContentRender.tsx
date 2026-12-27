@@ -25,6 +25,7 @@ import { useLocalize, useAttachments, useMessageActions, useContentMetadata } fr
 import ResumeAuthorHeader from '~/components/Chat/Messages/Content/Parts/ResumeAuthorHeader';
 import ToolCallLimitNotice from '~/components/Chat/Messages/Content/ToolCallLimitNotice';
 import { ErrorSourceProvider } from '~/components/Messages/Content/Error/source';
+import HarnessRunEntries from '~/components/Chat/Harness/HarnessRunEntries';
 import ContentParts from '~/components/Chat/Messages/Content/ContentParts';
 import { PrivateText } from '~/components/Chat/Messages/PrivateText';
 import HoverButtons from '~/components/Chat/Messages/HoverButtons';
@@ -171,103 +172,113 @@ const ContentRender = memo(function ContentRender({
   }
 
   return (
-    <MessageRow
-      message={msg}
-      id={msg.messageId}
-      icon={author.icon}
-      label={author.label}
-      hoverLabel={getHeaderHoverLabel(
-        hasConfiguredSender,
-        agent?.model,
-        assistant?.model,
-        msg.model,
-        conversation?.model,
-      )}
-      timestamp={msg.createdAt ?? msg.clientTimestamp}
-      ariaLabel={getMessageAriaLabel(msg, localize)}
-      headerPrefix={getHeaderPrefixForScreenReader(msg, localize)}
-      isCreatedByUser={msg.isCreatedByUser === true}
-      hasParallelContent={hasParallelContent}
-      fullWidth={maximizeChatSpace}
-      isEditing={edit}
-      footer={
-        <SubRow classes={cn(messageFooterClasses, msg.isCreatedByUser && 'justify-end')}>
-          {/* The reading holds the column start: it takes over the slot the streaming
+    <>
+      <MessageRow
+        message={msg}
+        id={msg.messageId}
+        icon={author.icon}
+        label={author.label}
+        hoverLabel={getHeaderHoverLabel(
+          hasConfiguredSender,
+          agent?.model,
+          assistant?.model,
+          msg.model,
+          conversation?.model,
+        )}
+        timestamp={msg.createdAt ?? msg.clientTimestamp}
+        ariaLabel={getMessageAriaLabel(msg, localize)}
+        headerPrefix={getHeaderPrefixForScreenReader(msg, localize)}
+        isCreatedByUser={msg.isCreatedByUser === true}
+        hasParallelContent={hasParallelContent}
+        fullWidth={maximizeChatSpace}
+        isEditing={edit}
+        footer={
+          <SubRow classes={cn(messageFooterClasses, msg.isCreatedByUser && 'justify-end')}>
+            {/* The reading holds the column start: it takes over the slot the streaming
               dot vacates, so the retry navigation beside it — whose width the footer
               reserves whether or not hover has revealed it — must never push the
               timer inboard of that column. */}
-          {shouldShowElapsed({
-            isSubmitting,
-            isLatestMessage,
-            isCreatedByUser: msg.isCreatedByUser,
-            siblingIdx,
-            siblingCount,
-          }) && <Elapsed index={index} />}
-          {/* While the answer is generating every other action is withheld, which
+            {shouldShowElapsed({
+              isSubmitting,
+              isLatestMessage,
+              isCreatedByUser: msg.isCreatedByUser,
+              siblingIdx,
+              siblingCount,
+            }) && <Elapsed index={index} />}
+            {/* While the answer is generating every other action is withheld, which
               would otherwise leave this counter sitting alone under a half-written
               response. It reveals on hover there, like the actions it sits with. */}
-          <SiblingSwitch
-            siblingIdx={siblingIdx}
-            siblingCount={siblingCount}
-            setSiblingIdx={setSiblingIdx}
-            className={cn(isSubmitting && isLatestMessage && revealOnRowHoverClasses)}
-          />
-          <HoverButtons
-            index={index}
-            message={msg}
-            isEditing={edit}
-            enterEdit={enterEdit}
-            conversation={conversation ?? null}
-            regenerate={handleRegenerateMessage}
-            copyToClipboard={copyToClipboard}
-            getCanCopy={getCanCopy}
-            handleContinue={handleContinue}
-            latestMessageId={latestMessageId}
-            getLatestMessageId={getLatestMessageId}
-            handleFeedback={handleFeedback}
-            isLast={isLast}
-          />
-        </SubRow>
-      }
-    >
-      <AuthorContext.Provider value={author}>
-        <ErrorSourceProvider message={msg}>
-          {!edit && msg.isCreatedByUser && msg.privacyRevision ? (
-            <PrivateText message={msg} />
-          ) : (
-            <ContentParts
-              edit={edit}
-              isLast={isLast}
-              enterEdit={enterEdit}
+            <SiblingSwitch
               siblingIdx={siblingIdx}
-              messageId={msg.messageId}
-              attachments={attachments}
-              searchResults={searchResults}
-              manualSkills={msg.manualSkills}
-              authorHeader={msg.isCreatedByUser === true ? undefined : RESUME_AUTHOR_HEADER}
+              siblingCount={siblingCount}
               setSiblingIdx={setSiblingIdx}
-              isLatestMessage={isLatestMessage}
-              isSubmitting={isSubmitting}
-              isCreatedByUser={msg.isCreatedByUser}
-              createdAt={msg.createdAt ?? msg.clientTimestamp}
-              foldLiveActivity={!autoExpandTools}
-              showThinking={showThinking}
-              conversationId={conversation?.conversationId}
-              content={msg.content as Array<TMessageContentParts | undefined>}
+              className={cn(isSubmitting && isLatestMessage && revealOnRowHoverClasses)}
             />
+            <HoverButtons
+              index={index}
+              message={msg}
+              isEditing={edit}
+              enterEdit={enterEdit}
+              conversation={conversation ?? null}
+              regenerate={handleRegenerateMessage}
+              copyToClipboard={copyToClipboard}
+              getCanCopy={getCanCopy}
+              handleContinue={handleContinue}
+              latestMessageId={latestMessageId}
+              getLatestMessageId={getLatestMessageId}
+              handleFeedback={handleFeedback}
+              isLast={isLast}
+            />
+          </SubRow>
+        }
+      >
+        <AuthorContext.Provider value={author}>
+          <ErrorSourceProvider message={msg}>
+            {!edit && msg.isCreatedByUser && msg.privacyRevision ? (
+              <PrivateText message={msg} />
+            ) : (
+              <ContentParts
+                edit={edit}
+                isLast={isLast}
+                enterEdit={enterEdit}
+                siblingIdx={siblingIdx}
+                messageId={msg.messageId}
+                attachments={attachments}
+                searchResults={searchResults}
+                manualSkills={msg.manualSkills}
+                authorHeader={msg.isCreatedByUser === true ? undefined : RESUME_AUTHOR_HEADER}
+                setSiblingIdx={setSiblingIdx}
+                isLatestMessage={isLatestMessage}
+                isSubmitting={isSubmitting}
+                isCreatedByUser={msg.isCreatedByUser}
+                createdAt={msg.createdAt ?? msg.clientTimestamp}
+                foldLiveActivity={!autoExpandTools}
+                showThinking={showThinking}
+                conversationId={conversation?.conversationId}
+                content={msg.content as Array<TMessageContentParts | undefined>}
+              />
+            )}
+          </ErrorSourceProvider>
+        </AuthorContext.Provider>
+        {/** A turn that ran out of agent steps is incomplete, not broken. Rendered
+         *   here rather than inside `ContentParts` because it is a message-level
+         *   outcome, and `ContentParts` also serves surfaces (subagent panels,
+         *   search) that have no message row behind them. */}
+        {msg.unfinished === true &&
+          !isSubmitting &&
+          msg.finish_reason === Constants.TOOL_CALL_LIMIT_FINISH_REASON && (
+            <ToolCallLimitNotice message={msg} />
           )}
-        </ErrorSourceProvider>
-      </AuthorContext.Provider>
-      {/** A turn that ran out of agent steps is incomplete, not broken. Rendered
-       *   here rather than inside `ContentParts` because it is a message-level
-       *   outcome, and `ContentParts` also serves surfaces (subagent panels,
-       *   search) that have no message row behind them. */}
-      {msg.unfinished === true &&
-        !isSubmitting &&
-        msg.finish_reason === Constants.TOOL_CALL_LIMIT_FINISH_REASON && (
-          <ToolCallLimitNotice message={msg} />
-        )}
-    </MessageRow>
+      </MessageRow>
+      {/* Harness threads hang below the message that started them, outside its box. */}
+      {!edit && msg.isCreatedByUser !== true && (
+        <HarnessRunEntries
+          conversationId={conversation?.conversationId}
+          content={msg.content as Array<TMessageContentParts | undefined>}
+          fullWidth={maximizeChatSpace}
+        />
+      )}
+    </>
   );
 }, areContentRenderPropsEqual);
 ContentRender.displayName = 'ContentRender';

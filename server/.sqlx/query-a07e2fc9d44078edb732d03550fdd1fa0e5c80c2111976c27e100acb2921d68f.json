@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO harness_run_messages (id, run_id, kind, text, author) VALUES ($1, $2, $3, $4, $5)",
+  "query": "INSERT INTO harness_run_messages (id, run_id, kind, text, author, detail) VALUES ($1, $2, $3, $4, $5, $6)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -16,10 +16,11 @@
           }
         },
         "Text",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": []
   },
-  "hash": "97f4c1f2bd09243ed1c67bfdf38c47f4e973be503d3c000e3ad20054e4727ea4"
+  "hash": "a07e2fc9d44078edb732d03550fdd1fa0e5c80c2111976c27e100acb2921d68f"
 }

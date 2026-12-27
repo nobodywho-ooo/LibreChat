@@ -78,7 +78,7 @@ impl SandboxEngine {
             .await
             .map_err(|err| SandboxEngineError(err.to_string()))?;
         let exists = match self.docker.inspect_container(&name, None).await {
-            Ok(container) if self.config.skills_host_dir.is_some() && !Self::has_skills_mount(&container) => {
+            Ok(container) if self.check_outdated(&container).await => {
                 let options = RemoveContainerOptionsBuilder::default().force(true).build();
                 self.docker
                     .remove_container(&name, Some(options))
@@ -298,6 +298,20 @@ impl SandboxEngine {
             });
         }
         mounts
+    }
+
+    async fn check_outdated(&self, container: &ContainerInspectResponse) -> bool {
+        if self.config.skills_host_dir.is_some() && !Self::has_skills_mount(container) {
+            return true;
+        }
+        match self
+            .docker
+            .inspect_image(&self.config.image, None::<InspectImageOptions>)
+            .await
+        {
+            Ok(image) => image.id.is_some() && image.id != container.image,
+            Err(_) => false,
+        }
     }
 
     fn has_skills_mount(container: &ContainerInspectResponse) -> bool {

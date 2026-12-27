@@ -42,6 +42,7 @@ fn build_source() -> WebSource {
         url: "https://example.com/prague".into(),
         snippet: "Capital of Czechia".into(),
         highlights: vec!["It has a castle.".into()],
+        published: None,
     }
 }
 

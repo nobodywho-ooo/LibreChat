@@ -29,6 +29,7 @@ pub struct HarnessMessage {
     pub kind: HarnessMessageKind,
     pub text: String,
     pub author: Option<UserId>,
+    pub detail: Option<String>,
 }
 
 impl HarnessMessage {
@@ -37,8 +38,16 @@ impl HarnessMessage {
             kind,
             text,
             author: None,
+            detail: None,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProgressOutcome {
+    NewStep(HarnessMessage),
+    StepDetail(String),
+    Unchanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,18 +188,27 @@ impl HarnessRun {
         }
     }
 
-    // Only a new phase is a step of the thread; a percentage alone is not.
     pub fn record_progress(
         &mut self,
         phase: String,
         progress: Option<u8>,
-    ) -> Result<Option<HarnessMessage>, HarnessRunError> {
+        detail: Option<String>,
+    ) -> Result<ProgressOutcome, HarnessRunError> {
         self.check_running()?;
-        let step = (!phase.is_empty() && phase != self.parts.phase)
-            .then(|| HarnessMessage::from_harness(HarnessMessageKind::Step, phase.clone()));
+        let outcome = if !phase.is_empty() && phase != self.parts.phase {
+            ProgressOutcome::NewStep(HarnessMessage {
+                detail,
+                ..HarnessMessage::from_harness(HarnessMessageKind::Step, phase.clone())
+            })
+        } else {
+            match detail {
+                Some(detail) if !phase.is_empty() => ProgressOutcome::StepDetail(detail),
+                _ => ProgressOutcome::Unchanged,
+            }
+        };
         self.parts.phase = phase;
         self.parts.progress = progress.map(|progress| progress.min(100));
-        Ok(step)
+        Ok(outcome)
     }
 
     pub fn ask(&mut self, question: String) -> Result<HarnessMessage, HarnessRunError> {
@@ -222,6 +240,7 @@ impl HarnessRun {
             kind: HarnessMessageKind::Answer,
             text,
             author,
+            detail: None,
         })
     }
 
@@ -261,6 +280,7 @@ impl HarnessRun {
             kind: HarnessMessageKind::Cancelled,
             text: String::new(),
             author: by,
+            detail: None,
         })
     }
 
@@ -312,7 +332,7 @@ mod tests {
         run.ask("Confirm?".into()).unwrap();
         assert_eq!(run.to_status().state, HarnessState::WaitingForAnswer);
         assert_eq!(
-            run.record_progress("x".into(), None),
+            run.record_progress("x".into(), None, None),
             Err(HarnessRunError::Waiting)
         );
 
@@ -368,13 +388,16 @@ mod tests {
         assert_eq!(run.to_status().question, None);
         assert_eq!(run.cancel(None), Err(HarnessRunError::Ended));
         assert_eq!(run.answer("late".into(), None), Err(HarnessRunError::Ended));
-        assert_eq!(run.record_progress("x".into(), None), Err(HarnessRunError::Ended));
+        assert_eq!(
+            run.record_progress("x".into(), None, None),
+            Err(HarnessRunError::Ended)
+        );
     }
 
     #[test]
     fn progress_is_capped_at_a_hundred() {
         let mut run = start_run();
-        run.record_progress("files".into(), Some(250)).unwrap();
+        run.record_progress("files".into(), Some(250), None).unwrap();
         assert_eq!(run.to_status().progress, Some(100));
     }
 
@@ -383,17 +406,24 @@ mod tests {
         let mut run = start_run();
         let someone = UserId::new();
 
-        let step = run.record_progress("reading".into(), Some(10)).unwrap();
-        let same = run.record_progress("reading".into(), Some(40)).unwrap();
+        let step = run.record_progress("reading".into(), Some(10), None).unwrap();
+        let same = run.record_progress("reading".into(), Some(40), None).unwrap();
+        let found = run
+            .record_progress("reading".into(), Some(50), Some("12 pages".into()))
+            .unwrap();
         let question = run.ask("Which one?".into()).unwrap();
         let answer = run.answer("The first".into(), Some(someone)).unwrap();
         let finished = run.finish(build_result()).unwrap();
 
+        let ProgressOutcome::NewStep(step) = step else {
+            panic!("a new phase is a new step");
+        };
         assert_eq!(
-            step.map(|step| (step.kind, step.text)),
-            Some((HarnessMessageKind::Step, "reading".into()))
+            (step.kind, step.text),
+            (HarnessMessageKind::Step, "reading".into())
         );
-        assert_eq!(same, None);
+        assert_eq!(same, ProgressOutcome::Unchanged);
+        assert_eq!(found, ProgressOutcome::StepDetail("12 pages".into()));
         assert_eq!(
             (question.kind, question.text),
             (HarnessMessageKind::Question, "Which one?".into())

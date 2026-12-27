@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use chat_application::{ConversationRepository, ConversationView, ProjectBrief, ProjectFilter};
-use chat_domain::{Conversation, ConversationId, ProjectAccess, Title};
+use chat_domain::{Conversation, ConversationId, HarnessState, ProjectAccess, Title};
+
+use super::StatusRow;
 use chrono::{DateTime, Utc};
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{ProjectId, UserId};
@@ -23,6 +25,7 @@ struct ViewRow {
     updated_at: DateTime<Utc>,
     last_message_at: DateTime<Utc>,
     project_id: Option<Uuid>,
+    harness: Option<StatusRow>,
 }
 
 impl From<ViewRow> for ConversationView {
@@ -34,6 +37,7 @@ impl From<ViewRow> for ConversationView {
             updated_at: row.updated_at,
             last_message_at: row.last_message_at,
             project: row.project_id.map(ProjectId),
+            harness: row.harness.map(HarnessState::from),
         }
     }
 }
@@ -273,7 +277,11 @@ impl ConversationRepository for PgConversationRepository {
         let row = sqlx::query_as!(
             ViewRow,
             r#"SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,
-                      pc.project_id AS "project_id?"
+                      pc.project_id AS "project_id?",
+                      (SELECT r.status FROM harness_runs r
+                       WHERE r.conversation_id = c.id AND r.status IN ('running', 'waiting_for_answer')
+                       ORDER BY r.status = 'waiting_for_answer' DESC
+                       LIMIT 1) AS "harness: StatusRow"
                FROM conversations c
                LEFT JOIN project_conversations pc ON pc.conversation_id = c.id
                WHERE c.id = $1"#,
@@ -295,7 +303,11 @@ impl ConversationRepository for PgConversationRepository {
         let rows = sqlx::query_as!(
             ViewRow,
             r#"SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,
-                      pc.project_id AS "project_id?"
+                      pc.project_id AS "project_id?",
+                      (SELECT r.status FROM harness_runs r
+                       WHERE r.conversation_id = c.id AND r.status IN ('running', 'waiting_for_answer')
+                       ORDER BY r.status = 'waiting_for_answer' DESC
+                       LIMIT 1) AS "harness: StatusRow"
                FROM conversations c
                LEFT JOIN project_conversations pc ON pc.conversation_id = c.id
                WHERE (

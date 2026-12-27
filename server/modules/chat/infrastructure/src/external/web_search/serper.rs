@@ -24,6 +24,7 @@ pub(super) struct SerperResult {
     pub(super) link: String,
     #[serde(default)]
     pub(super) snippet: String,
+    pub(super) date: Option<String>,
 }
 
 impl SerperClient {

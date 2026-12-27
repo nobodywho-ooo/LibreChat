@@ -13,7 +13,7 @@ RUN nix --extra-experimental-features 'nix-command flakes' profile add \
         in pkgs.buildEnv { \
           name = \"sandbox-tools\"; \
           paths = [ \
-            (pkgs.python3.withPackages (ps: [ ps.pip ps.openpyxl ps.python-docx ps.python-pptx ])) \
+            (pkgs.python3.withPackages (ps: [ ps.pip ps.openpyxl ps.python-docx ps.python-pptx ps.pymupdf ps.pydantic ps.httpx ])) \
             pkgs.poppler-utils \
           ]; \
         }" \

@@ -1260,6 +1260,8 @@ export const tConversationSchema = z.object({
   /* DB */
   tags: z.array(z.string()).optional(),
   chatProjectId: z.string().nullable().optional(),
+  /** A harness still at work in the conversation; a waiting one wins over a running one. */
+  harness: z.enum(['running', 'waiting_for_answer']).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Set only when an assistant message is persisted; drives the unseen-reply indicator. */

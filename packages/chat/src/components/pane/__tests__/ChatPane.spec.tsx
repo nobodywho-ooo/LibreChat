@@ -116,7 +116,7 @@ describe('ChatPane', () => {
     expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
   });
 
-  it('stacks the band above a column that fills the rest, only in a conversation', () => {
+  it('stacks the band above a column that fills the rest', () => {
     const badge = <span>Project Atlas</span>;
     const { container, rerenderPane } = renderPane({ badge });
 
@@ -126,7 +126,7 @@ describe('ChatPane', () => {
     expect(paneColumn(container)).toHaveAttribute('data-chat-band');
 
     rerenderPane({ badge, view: LANDING });
-    expect(screen.queryByText('Project Atlas')).not.toBeInTheDocument();
+    expect(screen.getByText('Project Atlas')).toBeInTheDocument();
     expect(paneColumn(container)).not.toHaveAttribute('data-chat-band');
   });
 

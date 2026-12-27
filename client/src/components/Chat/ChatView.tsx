@@ -13,7 +13,7 @@ import {
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
 import type { TChatProject, TMessage } from 'librechat-data-provider';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
@@ -26,6 +26,7 @@ import ConversationStarters from './Input/ConversationStarters';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { useAddedResponse, useLocalize } from '~/hooks';
 import MessagesView from './Messages/MessagesView';
+import ProjectLanding from './ProjectLanding';
 import Presentation from './Presentation';
 import ChatForm from './Input/ChatForm';
 import { TraceSurface } from './Trace';
@@ -93,7 +94,10 @@ function ChatViewPane({
   const activeConversation =
     chat.conversation?.conversationId === conversationId ? chat.conversation : undefined;
   const activeSubagentThread = activeConversation?.subagentThread;
-  const chatProjectId = activeConversation?.chatProjectId || undefined;
+  /** `project` comes only with a new-chat route scoped to a project. Once the first message is
+   *  sent the conversation takes its server id while the route still reads `new`, so it no
+   *  longer matches; the route's project keeps the chat under its band until the route moves. */
+  const chatProjectId = activeConversation?.chatProjectId || project?._id || undefined;
 
   const view = getChatPaneView({
     conversationId,
@@ -104,14 +108,13 @@ function ChatViewPane({
 
   /** The welcome screen carries the full footer unless the deployment turned it
    *  off; otherwise a footer bar renders only for configured content. */
-  const fullFooter = isLandingPage && landingFooter;
-  const footerBelow = fullFooter || configuredFooter;
   const isProjectLandingPage = isLandingPage && project != null;
+  const fullFooter = isLandingPage && landingFooter && !isProjectLandingPage;
+  const footerBelow = fullFooter || configuredFooter;
 
-  const chatFormPlaceholder =
-    isProjectLandingPage && project
-      ? localize('com_ui_new_chat_in_project', { name: project.name })
-      : undefined;
+  const chatFormPlaceholder = isProjectLandingPage
+    ? localize('com_ui_project_new_chat_placeholder')
+    : undefined;
 
   // Recoil conversation can lag the route during navigation; only announce a
   // title that belongs to the conversation currently in the URL.
@@ -126,6 +129,8 @@ function ChatViewPane({
   /** A project conversation opens under the project's band and draws its turns as cards on
    *  the paper ground the project workspace uses. */
   const isProjectConversation = chatProjectId != null && !isLandingPage;
+  /** A new chat started from a project opens under the same band and ground. */
+  const isProjectScreen = isProjectConversation || isProjectLandingPage;
   /** A conversation restored from the route alone may not carry its own creation time. */
   const firstMessageAt = useMemo(
     () =>
@@ -138,15 +143,39 @@ function ChatViewPane({
       ),
     [messages],
   );
-  const barProjectId = chatProjectId ?? project?._id;
-  const projectCrumbs = useProjectCrumbs(barProjectId);
+  let projectHeader: ReactNode = null;
+  if (isProjectConversation) {
+    projectHeader = (
+      <ProjectChatHeader
+        title={conversationTitle}
+        createdAt={activeConversation?.createdAt ?? firstMessageAt}
+      />
+    );
+  } else if (isProjectLandingPage) {
+    projectHeader = (
+      <ProjectChatHeader
+        note={localize('com_ui_project_new_chat_visibility', { name: project.name })}
+      />
+    );
+  }
+  let bandFooter: ReactNode = null;
+  if (isProjectLandingPage) {
+    bandFooter = (
+      <p className="text-text-secondary px-4 pt-3 text-center text-xs">
+        {localize('com_ui_project_new_chat_note')}
+      </p>
+    );
+  } else if (!fullFooter && configuredFooter) {
+    bandFooter = <Footer configuredOnly />;
+  }
+  const projectCrumbs = useProjectCrumbs(chatProjectId);
 
   return (
     <AskAnswerHostProvider saveDrafts={saveDrafts}>
       <ChatFormProvider {...methods}>
         <AddedChatContext.Provider value={addedChatHelpers}>
           <ApprovalProvider pendingAction={pendingAction}>
-            <div className="contents" style={isProjectConversation ? paperSurface : undefined}>
+            <div className="contents" style={isProjectScreen ? paperSurface : undefined}>
               <Presentation routePending={routePending}>
                 <TraceSurface conversationId={conversationId}>
                   <ChatPane
@@ -157,9 +186,10 @@ function ChatViewPane({
                       index === 0 ? (
                         <PageBarContent
                           crumbs={
-                            barProjectId ? projectCrumbs : [{ label: localize('com_ui_home') }]
+                            chatProjectId ? projectCrumbs : [{ label: localize('com_ui_home') }]
                           }
-                          joined={isProjectConversation}
+                          continues={isProjectScreen}
+                          joined={isProjectScreen}
                           actions={
                             /* Marks the controls as this pane's, so a pane-scoped shortcut
                                pressed from them acts here. */
@@ -173,17 +203,16 @@ function ChatViewPane({
                         />
                       ) : null
                     }
-                    badge={
-                      isProjectConversation ? (
-                        <ProjectChatHeader
-                          title={conversationTitle}
-                          createdAt={activeConversation?.createdAt ?? firstMessageAt}
-                        />
-                      ) : null
-                    }
+                    badge={projectHeader}
                     messageLayout={isProjectConversation ? 'cards' : 'bubbles'}
                     messages={<MessagesView messagesTree={messagesTree} messages={messages} />}
-                    landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
+                    landing={
+                      isProjectLandingPage ? (
+                        <ProjectLanding name={project.name} />
+                      ) : (
+                        <Landing centerFormOnLanding={centerFormOnLanding} />
+                      )
+                    }
                     renderColumn={(column) => (
                       <OwnerTextProvider
                         messages={messages}
@@ -204,7 +233,6 @@ function ChatViewPane({
                         index={index}
                         routePending={routePending}
                         placeholder={chatFormPlaceholder}
-                        project={isProjectLandingPage ? project : undefined}
                         isLandingPage={isLandingPage}
                         enterToSend={enterToSend}
                         autoSendText={autoSendText}
@@ -216,7 +244,7 @@ function ChatViewPane({
                     /* The generic disclaimer and the policy links are the welcome
                          screen's; a deployment's own footer stays with the
                          conversation that always showed it. */
-                    bandFooter={!fullFooter && configuredFooter ? <Footer configuredOnly /> : null}
+                    bandFooter={bandFooter}
                     footer={fullFooter ? <Footer /> : null}
                     renderMascot={(bandRef) => (
                       <Lia bandRef={bandRef} landing={isLandingPage} submission={rootSubmission} />

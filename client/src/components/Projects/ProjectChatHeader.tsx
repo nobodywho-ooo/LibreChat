@@ -5,12 +5,14 @@ import { useLocalize } from '~/hooks';
 type ProjectChatHeaderProps = {
   title?: string;
   createdAt?: string;
+  /** Shown under the title when the chat has no start time yet. */
+  note?: string;
 };
 
-function ProjectChatHeader({ title, createdAt }: ProjectChatHeaderProps) {
+function ProjectChatHeader({ title, createdAt, note }: ProjectChatHeaderProps) {
   const localize = useLocalize();
   const started = describeProjectDay(createdAt);
-  let startedLabel: string | null = null;
+  let startedLabel: string | null = note ?? null;
   if (started?.day === 'today') {
     startedLabel = localize('com_ui_project_chat_started_today', { time: started.time });
   } else if (started?.day === 'yesterday') {

@@ -30,7 +30,7 @@ import {
   ComposerHints as Hints,
   ComposerWaveform as Waveform,
 } from '@librechat/chat/components';
-import type { TChatProject, TConversation } from 'librechat-data-provider';
+import type { TConversation } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator, TAskFunction } from '~/common';
 import {
@@ -73,7 +73,6 @@ import AskUserQuestionPopover from './AskUserQuestionPopover';
 import useComposerItems from '~/hooks/Input/useComposerItems';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { chatDirectionAtom } from '~/store/chatDirection';
-import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
@@ -93,7 +92,6 @@ import store from '~/store';
 interface ChatFormProps {
   index: number;
   placeholder?: string;
-  project?: TChatProject;
   /** The host is reconciling the requested route with its conversation record. */
   routePending: boolean;
   /** Owned by ChatView: which layout the composer sits in — the welcome screen
@@ -149,7 +147,6 @@ const INITIAL_TEXTAREA_HEIGHT = 44;
 const ChatForm = memo(function ChatForm({
   index,
   placeholder,
-  project,
   routePending,
   isLandingPage,
   enterToSend,
@@ -613,7 +610,7 @@ const ChatForm = memo(function ChatForm({
         {/* Primary composer owns the selection popup so split-view doesn't double it. */}
         {index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
         <div className="relative flex w-full flex-col">
-          {(project || codeWorkspace.visible) && (
+          {codeWorkspace.visible && (
             <div
               data-testid="composer-context-rail"
               className={cn(
@@ -621,16 +618,13 @@ const ChatForm = memo(function ChatForm({
                 'border-border-light bg-surface-secondary border px-2 pt-2 pb-5',
               )}
             >
-              {project ? <ProjectLandingChip project={project} /> : null}
-              {codeWorkspace.visible ? (
-                <div className="min-w-0">
-                  <CodeWorkspaceMenu
-                    setConversation={setConversation}
-                    workspace={codeWorkspace}
-                    disabled={disableInputs || isSubmitting}
-                  />
-                </div>
-              ) : null}
+              <div className="min-w-0">
+                <CodeWorkspaceMenu
+                  setConversation={setConversation}
+                  workspace={codeWorkspace}
+                  disabled={disableInputs || isSubmitting}
+                />
+              </div>
             </div>
           )}
           <div className="flex w-full items-center">
@@ -900,7 +894,6 @@ ChatForm.displayName = 'ChatForm';
 function ChatFormWrapper({
   index = 0,
   placeholder,
-  project,
   routePending = false,
   isLandingPage,
   /** Defaults to the atom's own default (`atomWithLocalStorage('enterToSend',
@@ -916,7 +909,6 @@ function ChatFormWrapper({
 }: {
   index?: number;
   placeholder?: string;
-  project?: TChatProject;
   routePending?: boolean;
   enterToSend?: boolean;
   autoSendText?: number;
@@ -994,7 +986,6 @@ function ChatFormWrapper({
       autoSendText={autoSendText}
       speechSettingsInitialized={speechSettingsInitialized}
       placeholder={placeholder}
-      project={project}
       routePending={routePending}
       isLandingPage={isLandingPage}
       footerBelow={footerBelow}

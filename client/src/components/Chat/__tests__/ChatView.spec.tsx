@@ -1,11 +1,13 @@
 import React from 'react';
 import '@testing-library/jest-dom';
+import type { TChatProject } from 'librechat-data-provider';
 import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import { render, screen } from 'test/layout-test-utils';
 import ChatView from '../ChatView';
 
 const mockParams = jest.fn();
 const mockConversation = jest.fn();
+let mockSessionMessages: Array<Record<string, unknown>> | null = null;
 const mockChatFormProps = jest.fn();
 const mockAskHostSaveDrafts = jest.fn();
 
@@ -45,10 +47,13 @@ jest.mock('@librechat/chat/react', () => {
     ChatSessionProvider: ({
       children,
     }: {
-      children: (session: { messages: null; isLoading: boolean }) => React.ReactNode;
+      children: (session: {
+        messages: Array<Record<string, unknown>> | null;
+        isLoading: boolean;
+      }) => React.ReactNode;
     }) => (
       <actual.ChatContext.Provider value={{ conversation: mockConversation() }}>
-        {children({ messages: null, isLoading: false })}
+        {children({ messages: mockSessionMessages, isLoading: false })}
       </actual.ChatContext.Provider>
     ),
   };
@@ -88,7 +93,12 @@ jest.mock('../Input/ChatForm', () => ({
 jest.mock('../Input/ConversationStarters', () => ({ __esModule: true, default: () => <div /> }));
 jest.mock('~/components/Projects/ProjectChatHeader', () => ({
   __esModule: true,
-  default: ({ title }: { title?: string }) => <div data-testid="project-header">{title}</div>,
+  default: ({ title, note }: { title?: string; note?: string }) => (
+    <div data-testid="project-header">
+      {title}
+      {note}
+    </div>
+  ),
 }));
 jest.mock('~/components/Projects/useProjectCrumbs', () => ({
   __esModule: true,
@@ -293,6 +303,7 @@ describe('ChatView landing footer', () => {
 describe('ChatView project header', () => {
   beforeEach(() => {
     mockParams.mockReturnValue({ conversationId: 'convo-1' });
+    mockSessionMessages = null;
   });
 
   test('puts the project header above a column that fills the rest of the pane', () => {
@@ -309,6 +320,39 @@ describe('ChatView project header', () => {
     const column = container.querySelector('[data-chat-pane="0"]');
     expect(column).toHaveClass('flex-1', 'min-h-0');
     expect(column).not.toHaveClass('h-full');
+  });
+
+  test('opens a new chat in a project under the project header, without the landing footer', () => {
+    mockParams.mockReturnValue({});
+    mockLandingFooter = true;
+    mockConversation.mockReturnValue({ conversationId: 'new', chatProjectId: 'atlas' });
+    const project = { _id: 'atlas', name: 'Atlas' } as TChatProject;
+
+    render(<ChatView project={project} />);
+
+    expect(screen.getByTestId('project-header')).toHaveTextContent(
+      'com_ui_project_new_chat_visibility',
+    );
+    expect(screen.getByText('com_ui_project_new_chat_heading')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_project_new_chat_note')).toBeInTheDocument();
+    expect(screen.queryByTestId('landing-footer')).not.toBeInTheDocument();
+    expect(mockChatFormProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ placeholder: 'com_ui_project_new_chat_placeholder' }),
+    );
+  });
+
+  test('keeps the project header while a sent first message waits for the route to move', () => {
+    mockParams.mockReturnValue({ conversationId: 'new' });
+    mockConversation.mockReturnValue({ conversationId: 'convo-9', chatProjectId: 'atlas' });
+    mockSessionMessages = [
+      { messageId: 'm1', parentMessageId: '00000000-0000-0000-0000-000000000000', text: 'Hi' },
+    ];
+    const project = { _id: 'atlas', name: 'Atlas' } as TChatProject;
+
+    render(<ChatView project={project} />);
+
+    expect(screen.getByTestId('project-header')).toBeInTheDocument();
+    expect(screen.getByTestId('page-bar')).toHaveTextContent('Projects / Project atlas');
   });
 
   test('keeps the full-height column for a conversation outside any project', () => {

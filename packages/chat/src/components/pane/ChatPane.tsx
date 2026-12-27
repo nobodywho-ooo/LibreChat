@@ -16,8 +16,8 @@ export type ChatPaneProps = {
   heading: string;
   /** The pane's header: the app renders it into its page bar, outside the column. */
   header?: ReactNode;
-  /** A band above the message column, such as the conversation's project header. It takes its
-   *  own height in the pane, and the column fills the rest. */
+  /** A band above the message column or the welcome screen, such as the project header. It
+   *  takes its own height in the pane, and the column fills the rest. */
   badge?: ReactNode;
   /** How the message list draws its turns; `bubbles` unless set. */
   messageLayout?: MessageLayout;
@@ -92,7 +92,7 @@ export default function ChatPane(props: ChatPaneProps): ReactElement {
       <div data-chat-pane-portal={index} className="contents">
         {header}
       </div>
-      {!isLanding && badge}
+      {badge}
       <div
         data-chat-pane={index}
         /* Lets the rows under a band (a project chat's header) tighten their spacing. */

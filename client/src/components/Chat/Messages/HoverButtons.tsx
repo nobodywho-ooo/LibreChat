@@ -2,16 +2,9 @@ import React, { useState, useMemo, useCallback, memo } from 'react';
 import { Copy, Check } from 'lucide';
 import { useRecoilState } from 'recoil';
 import { hasEditablePart } from '@librechat/chat';
-import { hoverButtonClasses, Fork, Feedback } from '@librechat/chat/components';
+import { hoverButtonClasses, Feedback } from '@librechat/chat/components';
+import { Button, EditIcon, MorphIcon, ContinueIcon, TooltipAnchor } from '@librechat/client';
 import { getSpeechText, findMessageById, isUserInitiatedCompaction } from 'librechat-data-provider';
-import {
-  Button,
-  EditIcon,
-  MorphIcon,
-  ContinueIcon,
-  TooltipAnchor,
-  RegenerateIcon,
-} from '@librechat/client';
 import type { TConversation, TMessage, TFeedback } from 'librechat-data-provider';
 import { useMessagesIsSubmitting, useOptionalMessagesOperations } from '~/Providers';
 import { useGenerationsByLatest, useLocalize } from '~/hooks';
@@ -97,10 +90,8 @@ const HoverButtons = ({
   getCanCopy,
   conversation,
   message,
-  regenerate,
   handleContinue,
   latestMessageId,
-  getLatestMessageId,
   isLast,
   handleFeedback,
 }: THoverButtons) => {
@@ -160,14 +151,8 @@ const HoverButtons = ({
     latestMessageId: latestMessageId,
   });
 
-  const {
-    hideEditButton,
-    regenerateEnabled,
-    continueSupported,
-    forkingSupported,
-    isActiveStreamingMessage,
-    isEditableEndpoint,
-  } = generationCapabilities;
+  const { hideEditButton, continueSupported, isActiveStreamingMessage, isEditableEndpoint } =
+    generationCapabilities;
 
   const canCopy = useMemo(
     () => !isActiveStreamingMessage && getCanCopy(),
@@ -231,46 +216,22 @@ const HoverButtons = ({
         />
       )}
 
-      {/* Edit Button */}
-      {!isSubagentThreadReadOnly && isEditableEndpoint && !hideEditButton && (
+      {/* Edit and resend: the one way to try a turn again. It shows on every message the user
+          sent, not only on hover; the reply's versions stay reachable through the sibling switch. */}
+      {!isSubagentThreadReadOnly && isEditableEndpoint && !hideEditButton && isCreatedByUser && (
         <HoverButton
           id={`edit-${message.messageId}`}
           onClick={onEdit}
           title={localize('com_ui_edit')}
           icon={<EditIcon size="19" />}
           isActive={isEditing}
-          isLast={isLast}
-          className={isCreatedByUser ? '' : 'active'}
-        />
-      )}
-
-      {/* Fork Button: withheld on a failed turn, whose copy would carry the provider's error as an
-          ordinary answer. The error card's "Branch without files" copies up to the turn before. */}
-      {!error && !isActiveStreamingMessage && (
-        <Fork
-          messageId={message.messageId}
-          conversationId={conversation.conversationId}
-          forkingSupported={forkingSupported}
-          getLatestMessageId={getLatestMessageId ?? (() => latestMessageId)}
-          isLast={isLast}
+          isLast
         />
       )}
 
       {/* Feedback Buttons */}
       {!error && !isActiveStreamingMessage && !isCreatedByUser && handleFeedback != null && (
         <Feedback handleFeedback={handleFeedback} feedback={message.feedback} isLast={isLast} />
-      )}
-
-      {/* Regenerate Button */}
-      {!isSubagentThreadReadOnly && regenerateEnabled && (
-        <HoverButton
-          onClick={regenerate}
-          title={localize('com_ui_regenerate')}
-          icon={<RegenerateIcon size="19" />}
-          isLast={isLast}
-          dataTestId={isLast ? 'regenerate-generation-button' : undefined}
-          className="active"
-        />
       )}
 
       {/* Continue Button */}

@@ -94,6 +94,17 @@ pub struct WorkspaceEntry {
     pub created_by: Option<UserId>,
 }
 
+impl WorkspaceEntry {
+    // Dot-entries are machinery, such as a harness's checkpoints, not files members keep.
+    pub fn is_hidden(&self) -> bool {
+        self.path
+            .as_str()
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.starts_with('.'))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceListing {
     pub entries: Vec<WorkspaceEntry>,

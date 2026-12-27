@@ -124,7 +124,9 @@ impl<P: FilePorts> FileService<P> {
         access: &FileReadAccess,
         dir: Option<WorkspacePath>,
     ) -> Result<WorkspaceListing, ListFilesError> {
-        Ok(self.workspace.list_entries(access.project, dir).await?)
+        let mut listing = self.workspace.list_entries(access.project, dir).await?;
+        listing.entries.retain(|entry| !entry.is_hidden());
+        Ok(listing)
     }
 
     pub async fn measure_folders(

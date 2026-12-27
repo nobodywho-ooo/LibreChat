@@ -336,3 +336,25 @@ async fn what_the_agent_leaves_in_the_workspace_cannot_lead_outside_it(pool: sql
         "host secret"
     );
 }
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn hidden_entries_the_agent_keeps_stay_out_of_listings(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let workspaces = tempfile::tempdir().unwrap();
+    let files = build_file_service(workspaces.path());
+    let admin = create_user(&db).await;
+    let project = create_project(&db, admin, "Q3").await;
+    let read = authorize_read(&db, &files, admin, project).await.unwrap();
+    files.list(&read, None).await.unwrap();
+    let agent_dir = locate_files_dir(workspaces.path(), project);
+    std::fs::create_dir_all(agent_dir.join(".harness/esg-dd/run-1")).unwrap();
+    std::fs::write(agent_dir.join(".harness/esg-dd/run-1/log.jsonl"), "{}").unwrap();
+    std::fs::create_dir_all(agent_dir.join("outputs/.cache")).unwrap();
+    std::fs::write(agent_dir.join("outputs/report.docx"), "report").unwrap();
+
+    assert_eq!(list_names(&files, &read, None).await, ["outputs"]);
+    assert_eq!(
+        list_names(&files, &read, Some("outputs")).await,
+        ["outputs/report.docx"]
+    );
+}

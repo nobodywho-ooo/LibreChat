@@ -13,6 +13,7 @@ import type {
 } from 'librechat-data-provider';
 import { useLocalize, useNavigateToConvo, useNewConvo } from '~/hooks';
 import { useConversationsInfiniteQuery } from '~/data-provider';
+import HarnessChatStatus from './HarnessChatStatus';
 import ProjectActivity from './ProjectActivity';
 import ProjectChatList from './ProjectChatList';
 import { clearMessagesCache } from '~/utils';
@@ -40,7 +41,10 @@ function LatestChatCard({ conversation }: { conversation: TConversation }) {
       <span className="line-clamp-2 text-sm font-semibold wrap-anywhere">
         {conversation.title || localize('com_ui_untitled')}
       </span>
-      <span className="text-text-secondary text-2xs mt-auto">{when}</span>
+      <span className="mt-auto flex items-center justify-between gap-2">
+        <span className="text-text-secondary text-2xs">{when}</span>
+        <HarnessChatStatus conversation={conversation} />
+      </span>
     </button>
   );
 }

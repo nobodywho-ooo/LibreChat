@@ -461,8 +461,8 @@ impl FakeHarnessRuntime {
 }
 
 impl HarnessRuntime for FakeHarnessRuntime {
-    fn list_harnesses(&self) -> &[HarnessSpec] {
-        &self.harnesses
+    async fn list_harnesses(&self) -> Vec<HarnessSpec> {
+        self.harnesses.clone()
     }
 
     async fn start(&self, start: HarnessStart) -> Result<(), HarnessError> {

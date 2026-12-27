@@ -14,8 +14,7 @@ pub mod telemetry;
 
 pub use auth::{Authenticator, CurrentActor};
 pub use config::{
-    Config, MicrosoftConfig, OAuthClientConfig, OAuthConfig, SandboxConfig, TemporalConfig, WebSearchConfig,
-    WorkspacesConfig,
+    Config, MicrosoftConfig, OAuthClientConfig, OAuthConfig, SandboxConfig, WebSearchConfig, WorkspacesConfig,
 };
 pub use error::ApiError;
 pub use jobs::{

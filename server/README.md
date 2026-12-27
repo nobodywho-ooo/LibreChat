@@ -26,7 +26,7 @@ answer `501 {"code":"not_implemented"}`.
 
 ## Running locally
 
-    docker compose -f server/compose.yml up -d   # Postgres, Kratos, Mailpit, Temporal, sandbox egress proxy
+    docker compose -f server/compose.yml up -d   # Postgres, Kratos, Mailpit, sandbox egress proxy
     cd server && cp .env.example .env
     cargo run --bin migrate
     cargo run --bin api                          # http://127.0.0.1:3180
@@ -45,11 +45,6 @@ internet only through `sandbox-proxy` (`docker/sandbox-proxy/squid.conf`),
 which forwards HTTP and HTTPS to public addresses and refuses local and
 private ones. The image points HTTP clients at the proxy.
 
-With `TEMPORAL_ADDRESS` set, the api runs chat turns as Temporal workflows and
-hosts their worker itself, so a turn survives an api restart; without it, turns
-run in memory as before. `HARNESSES_FILE` lists the harnesses the agent can start
-as workflows of their own (`docs/harnesses.md`).
-
 Point the Vite dev server at it:
 
     BACKEND_PORT=3180 npm run frontend:dev
@@ -59,7 +54,6 @@ Point the Vite dev server at it:
 | api      | http://127.0.0.1:3180        |
 | Kratos   | http://localhost:4433 (public), :4434 (admin) |
 | Mailpit  | http://localhost:8025        |
-| Temporal | localhost:7233, UI http://localhost:8233 |
 | Postgres | postgres://librechat:librechat@localhost:5432/librechat |
 
 ## Checks

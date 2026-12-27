@@ -4,7 +4,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 /// Our user id. Distinct from the Kratos identity id, which only user-management sees.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UserId(pub Uuid);
 
 impl UserId {
@@ -26,7 +26,7 @@ impl fmt::Display for UserId {
 }
 
 /// System roles. The string form matches LibreChat's `SystemRoles` (`USER`, `ADMIN`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     User,
     Admin,
@@ -58,7 +58,7 @@ impl FromStr for Role {
 }
 
 /// Who performs an action: a signed-in user, or the system itself (jobs, provisioning).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
     User { id: UserId, role: Role },
     System,

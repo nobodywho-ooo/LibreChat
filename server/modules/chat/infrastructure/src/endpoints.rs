@@ -338,7 +338,8 @@ impl ChatEndpoints {
             turn.participants.iter().copied(),
             &UserEvent::GenerationStarted { conversation_id },
         );
-        chat.run_turn(actor, generation, turn);
+        let runner = chat.runner.clone();
+        tokio::spawn(async move { runner.run(actor, generation, turn).await });
         Ok(committed)
     }
 

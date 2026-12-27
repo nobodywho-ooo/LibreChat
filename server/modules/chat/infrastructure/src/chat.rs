@@ -1,15 +1,11 @@
-use std::sync::Arc;
-
 use chat_application::{
-    ConversationPorts, ConversationService, FeedbackService, StartedTurn, Toolbox, TurnPorts, TurnService,
+    ConversationPorts, ConversationService, FeedbackService, Toolbox, TurnPorts, TurnService,
 };
 use shared_application::Db;
-use shared_domain::Actor;
 
 use crate::{
-    EngineCodeSandbox, Frame, Generation, Generations, GraphOneDrive, PgChatJobs, PgConversationRepository,
-    PgMessageFeedbackRepository, PgMessageRepository, TemporalError, TemporalHarnessRuntime, TurnInput,
-    TurnRunner, TurnWorker, TurnWorkflows, UserEvent, UserEvents, VllmClient, WebSearchClient,
+    EngineCodeSandbox, Generations, GraphOneDrive, NoHarnessRuntime, PgChatJobs, PgConversationRepository,
+    PgMessageFeedbackRepository, PgMessageRepository, TurnRunner, UserEvents, VllmClient, WebSearchClient,
 };
 
 #[derive(Clone)]
@@ -22,7 +18,7 @@ impl TurnPorts for ChatTurnPorts {
     type Search = WebSearchClient;
     type Sandbox = EngineCodeSandbox;
     type Drive = GraphOneDrive;
-    type Harness = TemporalHarnessRuntime;
+    type Harness = NoHarnessRuntime;
     type Jobs = PgChatJobs;
 }
 
@@ -50,7 +46,6 @@ pub struct Chat {
     pub(crate) runner: Runner,
     pub(crate) generations: Generations,
     pub(crate) events: UserEvents,
-    turn_workflows: Option<TurnWorkflows>,
 }
 
 impl Chat {
@@ -60,13 +55,12 @@ impl Chat {
         web_search: Option<WebSearchClient>,
         sandbox: Option<EngineCodeSandbox>,
         onedrive: Option<GraphOneDrive>,
-        harness: Option<TemporalHarnessRuntime>,
     ) -> Self {
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
             model.clone(),
-            Toolbox::new(model, web_search, sandbox, onedrive, harness),
+            Toolbox::new(model, web_search, sandbox, onedrive, None),
             PgChatJobs,
         );
         let generations = Generations::default();
@@ -82,43 +76,7 @@ impl Chat {
             turns,
             generations,
             events,
-            turn_workflows: None,
         }
-    }
-
-    pub fn attach_turn_workflows(mut self, workflows: TurnWorkflows) -> Self {
-        self.turn_workflows = Some(workflows);
-        self
-    }
-
-    pub fn build_turn_worker(&self) -> Option<Result<TurnWorker, TemporalError>> {
-        let workflows = self.turn_workflows.as_ref()?;
-        Some(workflows.build_worker(self.runner.clone()))
-    }
-
-    pub(crate) fn run_turn(&self, actor: Actor, generation: Arc<Generation>, turn: StartedTurn) {
-        let Some(workflows) = self.turn_workflows.clone() else {
-            let runner = self.runner.clone();
-            tokio::spawn(async move { runner.run(actor, generation, turn).await });
-            return;
-        };
-        generation.push(Frame::encode_created(&turn.user_message));
-        let events = self.events.clone();
-        tokio::spawn(async move {
-            let conversation_id = turn.conversation_id;
-            let participants = turn.participants.clone();
-            if let Err(err) = workflows.start(TurnInput { actor, turn }).await {
-                tracing::error!(error = %err, conversation = %conversation_id, "starting the turn failed");
-                generation.push(Frame::encode_error("The reply could not be started."));
-                generation.finish();
-                events.publish(
-                    participants,
-                    &UserEvent::GenerationFinished {
-                        conversation_id: conversation_id.0,
-                    },
-                );
-            }
-        });
     }
 }
 

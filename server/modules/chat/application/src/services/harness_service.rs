@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 
-use chat_domain::{HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessState, HarnessStatus};
+use chat_domain::{
+    HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessSpec, HarnessState, HarnessStatus,
+};
 use shared_domain::{ProjectId, UserId};
 
 use crate::{
@@ -80,9 +82,9 @@ impl<H: HarnessRuntime> HarnessService<H> {
         Self { runtime }
     }
 
-    fn build_start_tool(runtime: &H) -> ToolDefinition {
+    fn build_start_tool(harnesses: &[HarnessSpec]) -> ToolDefinition {
         let mut description = START_HARNESS_INTRO.to_owned();
-        for spec in runtime.list_harnesses() {
+        for spec in harnesses {
             description.push_str(&format!(
                 "- {}: {} Inputs: {}\n",
                 spec.name, spec.description, spec.inputs
@@ -101,7 +103,8 @@ impl<H: HarnessRuntime> HarnessService<H> {
         inputs: &str,
         scope: ToolScope<'_>,
     ) -> Result<HarnessOutput, HarnessError> {
-        let Some(spec) = runtime.list_harnesses().iter().find(|spec| spec.name == harness) else {
+        let harnesses = runtime.list_harnesses().await;
+        let Some(spec) = harnesses.iter().find(|spec| spec.name == harness) else {
             return Ok(HarnessOutput::UnknownHarness);
         };
         let run = HarnessRunId::new();
@@ -197,17 +200,20 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
     type Output = HarnessOutput;
 
     fn is_enabled(&self, _project: Option<ProjectId>) -> bool {
-        self.runtime
-            .as_ref()
-            .is_some_and(|runtime| !runtime.list_harnesses().is_empty())
+        self.runtime.is_some()
     }
 
     async fn define(&self, _user: UserId) -> Vec<ToolDefinition> {
         let Some(runtime) = &self.runtime else {
             return Vec::new();
         };
+        // Harnesses are data that can change between turns, so the list is read each time.
+        let harnesses = runtime.list_harnesses().await;
+        if harnesses.is_empty() {
+            return Vec::new();
+        }
         vec![
-            Self::build_start_tool(runtime),
+            Self::build_start_tool(&harnesses),
             HARNESS_STATUS_TOOL,
             HARNESS_ANSWER_TOOL,
             HARNESS_RESULTS_TOOL,
@@ -262,19 +268,7 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
                 format!("The run has not finished.\n{}", Self::describe_status(status))
             }
             HarnessOutput::UnknownHarness => {
-                let names = self
-                    .runtime
-                    .as_ref()
-                    .map(|runtime| {
-                        runtime
-                            .list_harnesses()
-                            .iter()
-                            .map(|spec| spec.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .unwrap_or_default();
-                format!("There is no harness with that name. Available: {names}.")
+                "There is no harness with that name; use one listed in start_harness.".to_owned()
             }
             HarnessOutput::InvalidInputs(reason) => format!("The harness rejected the inputs: {reason}"),
             HarnessOutput::NotFound => "No harness run with that id exists in this conversation.".to_owned(),

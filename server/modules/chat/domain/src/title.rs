@@ -1,6 +1,6 @@
 const MAX_CHARS: usize = 200;
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Title(String);
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]

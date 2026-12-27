@@ -2,20 +2,20 @@ use shared_domain::UserId;
 
 use crate::{ConversationId, MessageId, MessageText, ToolCallPart};
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Author {
     User(UserId),
     Model,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageStatus {
     Complete,
     Unfinished,
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContentPart {
     Text(String),
     Think(String),
@@ -23,7 +23,7 @@ pub enum ContentPart {
     ToolCall(ToolCallPart),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     id: MessageId,
     conversation_id: ConversationId,

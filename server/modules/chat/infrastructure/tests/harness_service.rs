@@ -158,7 +158,10 @@ async fn an_unknown_harness_or_inputs_that_are_not_an_object_start_nothing(pool:
     let PromptMessage::ToolResult { content, .. } = &prompt[prompt.len() - 2] else {
         panic!("each result goes back to the model");
     };
-    assert_eq!(content, "There is no harness with that name. Available: esg-dd.");
+    assert_eq!(
+        content,
+        "There is no harness with that name; use one listed in start_harness."
+    );
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

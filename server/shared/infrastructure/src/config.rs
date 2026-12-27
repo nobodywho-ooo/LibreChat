@@ -25,25 +25,6 @@ pub struct Config {
     pub workspaces: WorkspacesConfig,
     pub sandbox: Option<SandboxConfig>,
     pub oauth: Option<OAuthConfig>,
-    pub temporal: Option<TemporalConfig>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TemporalConfig {
-    pub address: String,
-    pub namespace: String,
-    pub harnesses_file: Option<PathBuf>,
-}
-
-impl TemporalConfig {
-    fn from_env() -> Option<Self> {
-        let address = Config::read_nonempty("TEMPORAL_ADDRESS")?;
-        Some(Self {
-            address,
-            namespace: Config::read_optional("TEMPORAL_NAMESPACE", "default"),
-            harnesses_file: Config::read_nonempty("HARNESSES_FILE").map(PathBuf::from),
-        })
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -227,7 +208,6 @@ impl Config {
             workspaces: WorkspacesConfig::from_env()?,
             sandbox: SandboxConfig::from_env()?,
             oauth: OAuthConfig::from_env()?,
-            temporal: TemporalConfig::from_env(),
         })
     }
 

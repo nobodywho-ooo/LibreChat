@@ -112,7 +112,6 @@ impl TestApp {
                 Some(Self::build_web_search()),
                 None,
                 None,
-                None,
             ),
             db,
             kratos: KratosClient::new(&kratos_url).unwrap(),

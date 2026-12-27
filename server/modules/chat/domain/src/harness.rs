@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessSpec {
     pub name: String,
     pub description: String,
@@ -9,7 +9,7 @@ pub struct HarnessSpec {
     pub task_queue: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HarnessRunId(pub Uuid);
 
 impl HarnessRunId {
@@ -34,7 +34,7 @@ impl std::fmt::Display for HarnessRunId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HarnessState {
     Running,
     WaitingForAnswer,
@@ -42,7 +42,7 @@ pub enum HarnessState {
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessStatus {
     pub state: HarnessState,
     pub phase: String,
@@ -51,14 +51,14 @@ pub struct HarnessStatus {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessResult {
     pub summary: String,
     pub outputs: Vec<String>,
     pub open_questions: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HarnessRequest {
     Start { harness: String, inputs: String },
     Status { run: String },
@@ -66,7 +66,7 @@ pub enum HarnessRequest {
     Results { run: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HarnessOutput {
     Started { run: HarnessRunId, harness: String },
     Status(HarnessStatus),

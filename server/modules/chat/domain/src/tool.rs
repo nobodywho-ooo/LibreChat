@@ -1,6 +1,6 @@
 use crate::{DriveListing, DriveUnavailable, HarnessOutput, HarnessRequest, PartIndex, WebSource};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     WebSearch,
     RunCode,
@@ -9,13 +9,13 @@ pub enum Tool {
     Harness,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCall {
     pub id: String,
     pub request: ToolRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolRequest {
     WebSearch(WebSearchRequest),
     RunBash(RunBashRequest),
@@ -24,29 +24,29 @@ pub enum ToolRequest {
     Harness(HarnessRequest),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebSearchRequest {
     pub query: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunBashRequest {
     pub command: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OneDriveRequest {
     Search { query: String },
     List { folder: Option<String> },
     Import { file: String, path: Option<String> },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentRequest {
     pub task: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolOutput {
     WebSearch(Vec<WebSource>),
     RunBash(CodeRun),
@@ -55,14 +55,14 @@ pub enum ToolOutput {
     Harness(HarnessOutput),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OneDriveOutput {
     Items(DriveListing),
     Imported { name: String, run: CodeRun },
     Unavailable(DriveUnavailable),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeRun {
     pub stdout: String,
     pub stderr: String,
@@ -84,13 +84,13 @@ impl CodeRun {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolOutcome {
     Succeeded(ToolOutput),
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCallPart {
     pub call: ToolCall,
     pub outcome: Option<ToolOutcome>,

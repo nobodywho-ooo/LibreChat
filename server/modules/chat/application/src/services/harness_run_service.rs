@@ -1,13 +1,17 @@
-use chat_domain::{ConversationId, HarnessCall, HarnessResult, HarnessRun, HarnessRunError, HarnessRunId};
+use chat_domain::{
+    Conversation, ConversationId, ConversationPolicy, HarnessCall, HarnessMessage, HarnessResult, HarnessRun,
+    HarnessRunError, HarnessRunId, ProjectAccess,
+};
 use chrono::{DateTime, Utc};
 use shared_application::{DbError, Tx};
 use shared_domain::{Actor, ProjectId, UserId};
 
-use crate::{HarnessRunRepository, HarnessRunToken};
+use crate::{ConversationRepository, HarnessRunRepository, HarnessRunToken, HarnessRunView};
 
 #[derive(Clone)]
-pub struct HarnessRunService<R: HarnessRunRepository> {
+pub struct HarnessRunService<R: HarnessRunRepository, C: ConversationRepository> {
     runs: R,
+    conversations: C,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +50,16 @@ pub enum AnswerHarnessRunError {
 }
 
 #[derive(Debug, thiserror::Error)]
+pub enum CancelHarnessRunError {
+    #[error("harness run not found")]
+    NotFound,
+    #[error(transparent)]
+    Rejected(#[from] HarnessRunError),
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum ReportHarnessRunError {
     #[error("harness run not found")]
     NotFound,
@@ -55,9 +69,74 @@ pub enum ReportHarnessRunError {
     Database(#[from] DbError),
 }
 
-impl<R: HarnessRunRepository> HarnessRunService<R> {
-    pub fn new(runs: R) -> Self {
-        Self { runs }
+impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C> {
+    pub fn new(runs: R, conversations: C) -> Self {
+        Self { runs, conversations }
+    }
+
+    pub async fn list_for_reader(
+        &self,
+        tx: &mut Tx,
+        conversation_id: ConversationId,
+    ) -> Result<Option<Vec<HarnessRunView>>, DbError> {
+        if !self
+            .check_conversation(tx, conversation_id, ConversationPolicy::can_read)
+            .await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.runs.list_views_by_conversation(tx, conversation_id).await?,
+        ))
+    }
+
+    pub async fn answer_for_participant(
+        &self,
+        tx: &mut Tx,
+        conversation_id: ConversationId,
+        id: HarnessRunId,
+        text: String,
+    ) -> Result<(), AnswerHarnessRunError> {
+        if !self
+            .check_conversation(tx, conversation_id, ConversationPolicy::can_post)
+            .await?
+        {
+            return Err(AnswerHarnessRunError::NotFound);
+        }
+        self.answer(tx, conversation_id, id, text).await
+    }
+
+    // Whoever may post in the conversation may stop its runs, as they may start them.
+    pub async fn cancel_for_participant(
+        &self,
+        tx: &mut Tx,
+        conversation_id: ConversationId,
+        id: HarnessRunId,
+    ) -> Result<HarnessRun, CancelHarnessRunError> {
+        if !self
+            .check_conversation(tx, conversation_id, ConversationPolicy::can_post)
+            .await?
+        {
+            return Err(CancelHarnessRunError::NotFound);
+        }
+        self.cancel(tx, conversation_id, id).await
+    }
+
+    async fn check_conversation(
+        &self,
+        tx: &mut Tx,
+        conversation_id: ConversationId,
+        policy: fn(&Actor, &Conversation, ProjectAccess) -> bool,
+    ) -> Result<bool, DbError> {
+        let Some(user) = tx.actor().user_id() else {
+            return Ok(false);
+        };
+        let access = self
+            .conversations
+            .find_access_through_project(tx, conversation_id, user)
+            .await?;
+        let conversation = self.conversations.find(tx, conversation_id).await?;
+        Ok(conversation.is_some_and(|conversation| policy(tx.actor(), &conversation, access)))
     }
 
     pub async fn start(
@@ -126,9 +205,37 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
             .await?
             .filter(|run| run.conversation_id() == conversation_id)
             .ok_or(AnswerHarnessRunError::NotFound)?;
-        run.answer(text)?;
+        let message = run.answer(text, tx.actor().user_id())?;
         self.runs.update(tx, &run).await?;
+        self.runs.insert_message(tx, id, &message).await?;
         Ok(())
+    }
+
+    pub async fn cancel(
+        &self,
+        tx: &mut Tx,
+        conversation_id: ConversationId,
+        id: HarnessRunId,
+    ) -> Result<HarnessRun, CancelHarnessRunError> {
+        let mut run = self
+            .runs
+            .find_for_update(tx, id)
+            .await?
+            .filter(|run| run.conversation_id() == conversation_id)
+            .ok_or(CancelHarnessRunError::NotFound)?;
+        let message = run.cancel(tx.actor().user_id())?;
+        self.runs.update(tx, &run).await?;
+        self.runs.insert_message(tx, id, &message).await?;
+        Ok(run)
+    }
+
+    // Runs started just now are left out: their process may not be up yet.
+    pub async fn list_active(
+        &self,
+        tx: &mut Tx,
+        started_before: DateTime<Utc>,
+    ) -> Result<Vec<HarnessRun>, DbError> {
+        self.runs.list_active(tx, started_before).await
     }
 
     pub async fn record_progress(
@@ -148,7 +255,7 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
         id: HarnessRunId,
         question: String,
     ) -> Result<(), ReportHarnessRunError> {
-        self.change(tx, id, |run| run.ask(question)).await
+        self.change(tx, id, |run| run.ask(question).map(Some)).await
     }
 
     pub async fn take_answer(
@@ -174,7 +281,7 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
         id: HarnessRunId,
         result: HarnessResult,
     ) -> Result<(), ReportHarnessRunError> {
-        self.change(tx, id, |run| run.finish(result)).await
+        self.change(tx, id, |run| run.finish(result).map(Some)).await
     }
 
     pub async fn fail(
@@ -183,22 +290,25 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
         id: HarnessRunId,
         error: String,
     ) -> Result<(), ReportHarnessRunError> {
-        self.change(tx, id, |run| run.fail(error)).await
+        self.change(tx, id, |run| run.fail(error).map(Some)).await
     }
 
     async fn change(
         &self,
         tx: &mut Tx,
         id: HarnessRunId,
-        apply: impl FnOnce(&mut HarnessRun) -> Result<(), HarnessRunError>,
+        apply: impl FnOnce(&mut HarnessRun) -> Result<Option<HarnessMessage>, HarnessRunError>,
     ) -> Result<(), ReportHarnessRunError> {
         let mut run = self
             .runs
             .find_for_update(tx, id)
             .await?
             .ok_or(ReportHarnessRunError::NotFound)?;
-        apply(&mut run)?;
+        let message = apply(&mut run)?;
         self.runs.update(tx, &run).await?;
+        if let Some(message) = message {
+            self.runs.insert_message(tx, id, &message).await?;
+        }
         Ok(())
     }
 }

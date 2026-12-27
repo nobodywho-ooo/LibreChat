@@ -88,6 +88,7 @@ impl ChatEndpoints {
             .route("/turns", post(Self::start_turn))
             .route("/events", get(Self::stream_events))
             .merge(HarnessRunEndpoints::build_router())
+            .merge(HarnessRunEndpoints::build_viewer_router())
     }
 
     async fn list_conversations(

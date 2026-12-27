@@ -12,7 +12,11 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use chat_infrastructure::{Chat, ChatEndpoints, WebSearchClient};
+use chat_application::{HarnessRunService, StartHarnessRun};
+use chat_domain::HarnessRunId;
+use chat_infrastructure::{
+    Chat, ChatEndpoints, PgConversationRepository, PgHarnessRunRepository, WebSearchClient,
+};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use shared_application::{Committed, Db};
@@ -23,7 +27,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use common::fake_vllm::FakeVllm;
-use common::{create_project_with, create_user};
+use common::{FakeModel, build_first_message, build_turn_service, create_project_with, create_user, start};
 
 const REPLY: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Easy.\"}}]}\n\n",
@@ -661,5 +665,114 @@ async fn a_chat_started_in_a_project_is_listed_under_it(pool: sqlx::PgPool) {
         app.call(Method::GET, "/api/conversations?projectId=nope", "alice", None)
             .await,
         (StatusCode::BAD_REQUEST, json!({ "code": "invalid_project_id" }))
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_nothing(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let bob = create_user(&db).await;
+    let project = create_project_with(&db, &[(alice, "member")]).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let conversation = start(&db, &turns, alice, build_first_message("Hi"))
+        .await
+        .conversation_id;
+    let mut tx = db.write(Actor::System).await.unwrap();
+    let started = HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository)
+        .start(
+            &mut tx,
+            StartHarnessRun {
+                id: HarnessRunId::new(),
+                started_by: alice.user_id().unwrap(),
+                conversation_id: conversation,
+                project_id: project,
+                harness: "hello".into(),
+                inputs: "{}".into(),
+                allowed_tools: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository)
+        .ask(&mut tx, started.run.id(), "What should I say?".into())
+        .await
+        .unwrap();
+    let run = tx.commit(started.run.id()).await.unwrap().into_inner();
+    let app = TestApp::start(db, &[("alice", alice), ("bob", bob)]).await;
+    let list = format!("/api/conversations/{conversation}/harness-runs");
+    let url = format!("{list}/{run}");
+    let cancel = format!("{url}/cancel");
+    let answer = format!("{url}/answer");
+
+    let shown = app.call(Method::GET, &list, "alice", None).await;
+    let unseen = app.call(Method::GET, &list, "bob", None).await;
+    let answered_by_stranger = app
+        .call(Method::POST, &answer, "bob", Some(json!({ "text": "Hi" })))
+        .await;
+    let blank = app
+        .call(Method::POST, &answer, "alice", Some(json!({ "text": "  " })))
+        .await;
+    let answered = app
+        .call(Method::POST, &answer, "alice", Some(json!({ "text": "Say hi" })))
+        .await;
+    let answered_again = app
+        .call(Method::POST, &answer, "alice", Some(json!({ "text": "Say hi" })))
+        .await;
+    let threaded = app.call(Method::GET, &list, "alice", None).await;
+    let stopped_by_stranger = app.call(Method::POST, &cancel, "bob", None).await;
+    let stopped = app.call(Method::POST, &cancel, "alice", None).await;
+    let stopped_again = app.call(Method::POST, &cancel, "alice", None).await;
+
+    assert_eq!(shown.0, StatusCode::OK);
+    let listed = &shown.1["runs"][0];
+    assert_eq!(listed["id"], run.to_string());
+    assert_eq!(listed["harness"], "hello");
+    assert_eq!(listed["state"], "waiting_for_answer");
+    assert_eq!(listed["question"], "What should I say?");
+    assert!(listed["startedBy"].is_string());
+    assert!(listed["startedAt"].is_string());
+    assert_eq!(unseen, (StatusCode::NOT_FOUND, json!({ "code": "not_found" })));
+    assert_eq!(
+        answered_by_stranger,
+        (StatusCode::NOT_FOUND, json!({ "code": "not_found" }))
+    );
+    assert_eq!(
+        blank,
+        (StatusCode::BAD_REQUEST, json!({ "code": "empty_answer" }))
+    );
+    assert_eq!(answered.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        answered_again,
+        (StatusCode::CONFLICT, json!({ "code": "harness_run_state" }))
+    );
+    let thread: Vec<(Value, Value, bool)> = threaded.1["runs"][0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| {
+            (
+                message["kind"].clone(),
+                message["text"].clone(),
+                message["author"].is_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        thread,
+        vec![
+            (json!("question"), json!("What should I say?"), false),
+            (json!("answer"), json!("Say hi"), true),
+        ]
+    );
+    assert_eq!(
+        stopped_by_stranger,
+        (StatusCode::NOT_FOUND, json!({ "code": "not_found" }))
+    );
+    assert_eq!(stopped.0, StatusCode::OK);
+    assert_eq!(stopped.1["state"], "cancelled");
+    assert_eq!(
+        stopped_again,
+        (StatusCode::CONFLICT, json!({ "code": "harness_run_state" }))
     );
 }

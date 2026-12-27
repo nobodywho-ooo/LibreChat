@@ -14,4 +14,6 @@ pub use ports::{
     TurnPorts, WebSearch, WebSearchError,
 };
 pub use services::*;
-pub use views::{ConversationView, MessageView, ProjectBrief, ProjectFilter};
+pub use views::{
+    ConversationView, HarnessMessageView, HarnessRunView, MessageView, ProjectBrief, ProjectFilter,
+};

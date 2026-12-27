@@ -14,6 +14,7 @@ const START_HARNESS: &str = "start_harness";
 const HARNESS_STATUS: &str = "harness_status";
 const HARNESS_ANSWER: &str = "harness_answer";
 const HARNESS_RESULTS: &str = "harness_results";
+const HARNESS_CANCEL: &str = "harness_cancel";
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown tool")]
@@ -111,6 +112,7 @@ impl ToolSerializer {
                 (HARNESS_ANSWER, json!({ "run": run, "text": text }))
             }
             ToolRequest::Harness(HarnessRequest::Results { run }) => (HARNESS_RESULTS, json!({ "run": run })),
+            ToolRequest::Harness(HarnessRequest::Cancel { run }) => (HARNESS_CANCEL, json!({ "run": run })),
         }
     }
 
@@ -159,6 +161,7 @@ impl ToolSerializer {
             HarnessOutput::Results(result) => result.summary.clone(),
             HarnessOutput::UnknownHarness => "Unknown harness.".to_owned(),
             HarnessOutput::InvalidInputs(reason) => format!("Inputs rejected: {reason}"),
+            HarnessOutput::Cancelled => "Run stopped.".to_owned(),
             HarnessOutput::NotFound => "Run not found.".to_owned(),
         }
     }

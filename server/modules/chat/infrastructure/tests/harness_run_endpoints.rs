@@ -11,7 +11,8 @@ use chat_application::{
 };
 use chat_domain::{ConversationId, HarnessEntry, HarnessResult, HarnessRunId, HarnessSpec, HarnessState};
 use chat_infrastructure::{
-    Chat, FsSkillCatalog, HarnessRunEndpoints, PgHarnessRunRepository, SandboxHarnessRuntime,
+    Chat, FsSkillCatalog, HarnessRunEndpoints, PgConversationRepository, PgHarnessRunRepository,
+    SandboxHarnessRuntime,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -85,7 +86,7 @@ impl TestApp {
 
     async fn start_run_allowing(&self, tools: &[&str]) -> (HarnessRunId, String) {
         let mut tx = self.db.write(Actor::System).await.unwrap();
-        let started = HarnessRunService::new(PgHarnessRunRepository)
+        let started = HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository)
             .start(
                 &mut tx,
                 StartHarnessRun {
@@ -131,7 +132,7 @@ impl TestApp {
 
     async fn find_state(&self, run: HarnessRunId) -> (HarnessState, Option<String>, Option<HarnessResult>) {
         let mut tx = self.db.read(self.alice).await.unwrap();
-        let found = HarnessRunService::new(PgHarnessRunRepository)
+        let found = HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository)
             .find_in_conversation(&mut tx, self.conversation, run)
             .await
             .unwrap()
@@ -158,7 +159,7 @@ impl TestApp {
 
     async fn answer(&self, run: HarnessRunId, text: &str) {
         let mut tx = self.db.write(self.alice).await.unwrap();
-        HarnessRunService::new(PgHarnessRunRepository)
+        HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository)
             .answer(&mut tx, self.conversation, run, text.into())
             .await
             .unwrap();
@@ -219,8 +220,20 @@ async fn a_harness_drives_its_run_with_its_token(pool: sqlx::PgPool) {
             Some(json!({ "summary": "Said hello.", "outputs": ["/workspace/outputs/hello.txt"] })),
         )
         .await;
+    let after_the_end = app
+        .call(
+            Method::POST,
+            &at("llm"),
+            Some(&token),
+            Some(json!({ "prompt": "More?" })),
+        )
+        .await;
 
     assert_eq!(progress.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        after_the_end,
+        (StatusCode::NOT_FOUND, json!({ "code": "not_found" }))
+    );
     assert_eq!(asked.0, StatusCode::NO_CONTENT);
     assert_eq!(state, HarnessState::WaitingForAnswer);
     assert_eq!(question.as_deref(), Some("What should I say?"));
@@ -381,6 +394,55 @@ async fn the_chat_tools_read_harness_skills_and_drive_the_same_rows(pool: sqlx::
     let failed = runtime.find_status(failed_key).await.unwrap().unwrap();
     assert_eq!(failed.state, HarnessState::Failed);
     assert!(failed.error.unwrap().contains("python3: not found"));
+
+    assert!(runtime.cancel(key).await.unwrap());
+    assert_eq!(
+        runtime.find_status(key).await.unwrap().unwrap().state,
+        HarnessState::Cancelled
+    );
+    let stopped = sandbox.take_runs();
+    assert!(
+        stopped[0]
+            .1
+            .contains(&format!("/tmp/harness-runs/{}.pid", key.run))
+    );
+    assert!(stopped[0].1.contains("kill -TERM"));
+    assert!(!runtime.cancel(key).await.unwrap());
+    assert!(command.contains(&format!("echo $$ > /tmp/harness-runs/{}.pid", key.run)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn runs_whose_harness_is_gone_are_failed_and_live_or_new_ones_are_left_running(pool: sqlx::PgPool) {
+    let app = TestApp::start(pool).await;
+    let (gone, _) = app.start_run().await;
+    let (fresh, _) = app.start_run().await;
+    let mut tx = app.db.write(Actor::System).await.unwrap();
+    sqlx::query("UPDATE harness_runs SET created_at = now() - interval '5 minutes' WHERE id = $1")
+        .bind(gone.0)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    let skills = tempfile::tempdir().unwrap();
+    let catalog = FsSkillCatalog::new(skills.path().to_path_buf());
+    let alive = SandboxHarnessRuntime::new(
+        app.db.clone(),
+        FakeSandbox::printing(""),
+        catalog.clone(),
+        "http://api",
+    );
+    let dead_sandbox = FakeSandbox::exiting(1, "");
+    let dead = SandboxHarnessRuntime::new(app.db.clone(), dead_sandbox.clone(), catalog, "http://api");
+
+    alive.fail_stopped_runs().await.unwrap();
+    assert_eq!(app.find_state(gone).await.0, HarnessState::Running);
+
+    dead.fail_stopped_runs().await.unwrap();
+    let checked = dead_sandbox.take_runs();
+    assert_eq!(checked.len(), 1);
+    assert!(checked[0].1.contains(&format!("/tmp/harness-runs/{gone}.pid")));
+    assert_eq!(app.find_state(gone).await.0, HarnessState::Failed);
+    assert_eq!(app.find_state(fresh).await.0, HarnessState::Running);
 }
 
 #[tokio::test]

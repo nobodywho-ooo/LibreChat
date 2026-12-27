@@ -3,13 +3,14 @@
 mod common;
 
 use chat_application::{
-    HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, ModelEvent, PromptMessage,
-    START_HARNESS_NAME, StartTurn,
+    Delta, HARNESS_ANSWER_TOOL, HARNESS_CANCEL_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL,
+    HarnessRunService, ModelEvent, PromptMessage, START_HARNESS_NAME, StartHarnessRun, StartTurn,
 };
 use chat_domain::{
     ContentPart, HarnessEntry, HarnessOutput, HarnessRequest, HarnessResult, HarnessSpec, HarnessState,
     HarnessStatus, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
 };
+use chat_infrastructure::{PgConversationRepository, PgHarnessRunRepository};
 use shared_application::Db;
 use shared_domain::Actor;
 
@@ -105,7 +106,8 @@ async fn starting_a_harness_runs_it_in_this_conversation_and_tells_the_model_to_
             START_HARNESS_NAME,
             HARNESS_STATUS_TOOL.name,
             HARNESS_ANSWER_TOOL.name,
-            HARNESS_RESULTS_TOOL.name
+            HARNESS_RESULTS_TOOL.name,
+            HARNESS_CANCEL_TOOL.name
         ]
     );
     assert!(
@@ -193,6 +195,7 @@ async fn status_answer_and_results_reach_the_run_and_unfinished_runs_have_no_res
         HarnessRequest::Status {
             run: "not-a-run".into(),
         },
+        HarnessRequest::Cancel { run: run.into() },
     ];
     let model = FakeModel::answering_rounds(vec![
         calls
@@ -244,10 +247,11 @@ async fn status_answer_and_results_reach_the_run_and_unfinished_runs_have_no_res
             HarnessOutput::Answered,
             HarnessOutput::NotFinished(build_waiting_status()),
             HarnessOutput::NotFound,
+            HarnessOutput::Cancelled,
         ]
     );
     let prompt = &model.take_requests()[1].prompt;
-    let PromptMessage::ToolResult { content, .. } = &prompt[prompt.len() - 4] else {
+    let PromptMessage::ToolResult { content, .. } = &prompt[prompt.len() - 5] else {
         panic!("each result goes back to the model");
     };
     assert!(content.contains("Question for the user"));
@@ -291,4 +295,71 @@ async fn a_finished_run_reports_its_summary_files_and_open_questions(pool: sqlx:
         "Summary:\nTwo material topics.\n\nOutput files:\n- /workspace/outputs/report.docx\n\n\
          Open questions:\n- Why did Scope 3 drop?"
     );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_later_turn_sees_the_run_and_its_thread_after_the_message_that_started_it(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let harness = FakeHarnessRuntime::offering(vec![build_spec()]);
+    let start_call = call_harness(HarnessRequest::Start {
+        harness: "esg-dd".into(),
+        inputs: "{}".into(),
+    });
+    let model = FakeModel::answering_rounds(vec![
+        vec![ModelEvent::ToolCall(start_call)],
+        vec![ModelEvent::Delta(Delta::Text("It is running.".into()))],
+        vec![],
+    ]);
+    let turns = build_turn_service_with_harness(model.clone(), harness.clone());
+    let first = ask_in_project(&db, alice, "Run the ESG DD").await;
+    let project = first.project.unwrap();
+    let turn = start(&db, &turns, alice, first).await;
+    let generated = turns.generate(&turn, |_| {}, std::future::pending()).await;
+    let mut tx = db.write(alice).await.unwrap();
+    let completed = turns.complete(&mut tx, generated).await.unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    let run = harness.take_starts()[0].key.run;
+    let runs = HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository);
+    let mut tx = db.write(alice).await.unwrap();
+    runs.start(
+        &mut tx,
+        StartHarnessRun {
+            id: run,
+            started_by: alice.user_id().unwrap(),
+            conversation_id: turn.conversation_id,
+            project_id: project,
+            harness: "esg-dd".into(),
+            inputs: "{}".into(),
+            allowed_tools: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    runs.ask(&mut tx, run, "Confirm the peer group?".into())
+        .await
+        .unwrap();
+    runs.answer(&mut tx, turn.conversation_id, run, "Yes, those five".into())
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    model.take_requests();
+
+    let next = StartTurn {
+        conversation_id: Some(turn.conversation_id),
+        parent_id: Some(completed.reply.id()),
+        project: Some(project),
+        ..build_first_message("How is it going?")
+    };
+    let next = start(&db, &turns, alice, next).await;
+    turns.generate(&next, |_| {}, std::future::pending()).await;
+
+    let prompt = &model.take_requests()[0].prompt;
+    let Some(PromptMessage::Assistant { text, .. }) = prompt.iter().rev().nth(1) else {
+        panic!("the earlier reply comes before the new question");
+    };
+    assert!(text.starts_with("It is running."));
+    assert!(text.contains(&format!("[Harness esg-dd as run {run}, now running.")));
+    assert!(text.contains("- it asked: Confirm the peer group?"));
+    assert!(text.ends_with("answered: Yes, those five]"));
 }

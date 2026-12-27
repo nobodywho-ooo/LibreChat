@@ -3,15 +3,15 @@ use std::future::Future;
 
 use chat_domain::{
     Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, HarnessCall,
-    HarnessResult, HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess,
-    Skill, Thread, Title, ToolCall, WebSource,
+    HarnessMessage, HarnessResult, HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId,
+    ProjectAccess, Skill, Thread, Title, ToolCall, WebSource,
 };
 use chrono::{DateTime, Utc};
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{AuditEvent, ProjectId, UserId};
 
-use crate::{ConversationView, MessageView, ProjectBrief, ProjectFilter};
+use crate::{ConversationView, HarnessRunView, MessageView, ProjectBrief, ProjectFilter};
 
 pub trait ConversationRepository: Send + Sync {
     fn find(
@@ -343,6 +343,25 @@ pub trait HarnessRunRepository: Send + Sync {
 
     fn update(&self, tx: &mut Tx, run: &HarnessRun) -> impl Future<Output = Result<(), DbError>> + Send;
 
+    fn list_active(
+        &self,
+        tx: &mut Tx,
+        started_before: DateTime<Utc>,
+    ) -> impl Future<Output = Result<Vec<HarnessRun>, DbError>> + Send;
+
+    fn insert_message(
+        &self,
+        tx: &mut Tx,
+        run: HarnessRunId,
+        message: &HarnessMessage,
+    ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn list_views_by_conversation(
+        &self,
+        tx: &mut Tx,
+        conversation: ConversationId,
+    ) -> impl Future<Output = Result<Vec<HarnessRunView>, DbError>> + Send;
+
     fn insert_call(
         &self,
         tx: &mut Tx,
@@ -376,6 +395,8 @@ pub trait HarnessRuntime: Send + Sync {
         &self,
         key: HarnessRunKey,
     ) -> impl Future<Output = Result<Option<HarnessResult>, HarnessError>> + Send;
+
+    fn cancel(&self, key: HarnessRunKey) -> impl Future<Output = Result<bool, HarnessError>> + Send;
 }
 
 pub trait OneDrive: Send + Sync {
@@ -416,6 +437,7 @@ pub trait TurnPorts: Clone + Send + Sync + 'static {
     type Sandbox: CodeSandbox + Clone;
     type Drive: OneDrive + Clone;
     type Harness: HarnessRuntime + Clone;
+    type HarnessRuns: HarnessRunRepository + Clone + Default;
     type Jobs: ChatJobs + Clone;
 }
 

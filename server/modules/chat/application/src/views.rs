@@ -1,4 +1,4 @@
-use chat_domain::{ConversationId, Message};
+use chat_domain::{ConversationId, HarnessMessageKind, HarnessRun, HarnessState, Message};
 use chrono::{DateTime, Utc};
 use shared_application::PageCursor;
 use shared_domain::ProjectId;
@@ -11,6 +11,62 @@ pub struct ConversationView {
     pub updated_at: DateTime<Utc>,
     pub last_message_at: DateTime<Utc>,
     pub project: Option<ProjectId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HarnessRunView {
+    pub run: HarnessRun,
+    pub started_by_name: String,
+    pub started_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub messages: Vec<HarnessMessageView>,
+}
+
+impl HarnessRunView {
+    // What the model sees of a run in later turns: its id, so it can ask about it, and
+    // the thread the user had with it, which never passed through the model.
+    pub fn to_prompt_note(&self) -> String {
+        let state = match self.run.to_status().state {
+            HarnessState::Running => "running",
+            HarnessState::WaitingForAnswer => "waiting for the user's answer",
+            HarnessState::Done => "done",
+            HarnessState::Failed => "failed",
+            HarnessState::Cancelled => "stopped",
+        };
+        let mut note = format!(
+            "[Harness {} as run {}, now {state}. Its thread with the user so far:",
+            self.run.harness(),
+            self.run.id()
+        );
+        for message in &self.messages {
+            let author = message.author_name.as_deref().unwrap_or("someone");
+            let line = match message.kind {
+                HarnessMessageKind::Step => format!("step: {}", message.text),
+                HarnessMessageKind::Question => format!("it asked: {}", message.text),
+                HarnessMessageKind::Answer => format!("{author} answered: {}", message.text),
+                HarnessMessageKind::Finished => format!("it finished: {}", message.text),
+                HarnessMessageKind::Failed => format!("it failed: {}", message.text),
+                HarnessMessageKind::Cancelled => format!("{author} stopped it"),
+            };
+            note.push_str("\n- ");
+            note.push_str(&line);
+        }
+        if let Some(result) = self.run.result()
+            && !result.outputs.is_empty()
+        {
+            note.push_str(&format!("\nIts files: {}", result.outputs.join(", ")));
+        }
+        note.push(']');
+        note
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessMessageView {
+    pub kind: HarnessMessageKind,
+    pub text: String,
+    pub author_name: Option<String>,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

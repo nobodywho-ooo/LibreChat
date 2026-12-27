@@ -3,18 +3,19 @@
 mod common;
 
 use chat_application::{
-    AnswerHarnessRunError, HarnessRunService, ReportHarnessRunError, StartHarnessRun, StartHarnessRunError,
+    AnswerHarnessRunError, CancelHarnessRunError, HarnessRunService, ReportHarnessRunError, StartHarnessRun,
+    StartHarnessRunError,
 };
 use chat_domain::{
     ConversationId, HarnessResult, HarnessRun, HarnessRunError, HarnessRunId, HarnessState, HarnessStatus,
 };
-use chat_infrastructure::PgHarnessRunRepository;
+use chat_infrastructure::{PgConversationRepository, PgHarnessRunRepository};
 use shared_application::Db;
 use shared_domain::{Actor, ProjectId};
 
 use common::{FakeModel, build_first_message, build_turn_service, create_project_with, create_user, start};
 
-type Runs = HarnessRunService<PgHarnessRunRepository>;
+type Runs = HarnessRunService<PgHarnessRunRepository, PgConversationRepository>;
 
 struct Setup {
     db: Db,
@@ -35,7 +36,7 @@ impl Setup {
             .conversation_id;
         Self {
             db,
-            runs: HarnessRunService::new(PgHarnessRunRepository),
+            runs: HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository),
             alice,
             conversation,
             project,
@@ -267,6 +268,44 @@ async fn a_finished_run_keeps_its_result_and_accepts_no_more_reports(pool: sqlx:
             .await,
         Err(ReportHarnessRunError::NotFound)
     ));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_run_is_cancelled_from_its_conversation_and_its_token_stops_working(pool: sqlx::PgPool) {
+    let setup = Setup::new(pool).await;
+    let mut tx = setup.db.write(Actor::System).await.unwrap();
+    let started = setup
+        .runs
+        .start(
+            &mut tx,
+            StartHarnessRun {
+                id: HarnessRunId::new(),
+                started_by: setup.alice.user_id().unwrap(),
+                conversation_id: setup.conversation,
+                project_id: setup.project,
+                harness: "hello".into(),
+                inputs: "{}".into(),
+                allowed_tools: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    let id = started.run.id();
+    let token = started.token.0.clone();
+    let elsewhere = setup.runs.cancel(&mut tx, ConversationId::new(), id).await;
+    assert!(setup.runs.verify_token(&mut tx, id, &token).await.unwrap());
+    let cancelled = setup.runs.cancel(&mut tx, setup.conversation, id).await.unwrap();
+    let again = setup.runs.cancel(&mut tx, setup.conversation, id).await;
+    let token_works = setup.runs.verify_token(&mut tx, id, &token).await.unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+
+    assert!(matches!(elsewhere, Err(CancelHarnessRunError::NotFound)));
+    assert_eq!(cancelled.to_status().state, HarnessState::Cancelled);
+    assert!(matches!(
+        again,
+        Err(CancelHarnessRunError::Rejected(HarnessRunError::Ended))
+    ));
+    assert!(!token_works);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

@@ -40,6 +40,7 @@ pub(crate) enum ToolRequestJson {
     HarnessStatus { run: String },
     HarnessAnswer { run: String, text: String },
     HarnessResults { run: String },
+    HarnessCancel { run: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,6 +115,7 @@ pub(crate) enum HarnessOutputJson {
     InvalidInputs {
         reason: String,
     },
+    Cancelled,
     NotFound,
 }
 
@@ -133,6 +135,7 @@ pub(crate) enum HarnessStateJson {
     WaitingForAnswer,
     Done,
     Failed,
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,6 +227,7 @@ impl From<&ToolRequest> for ToolRequestJson {
             ToolRequest::Harness(HarnessRequest::Results { run }) => {
                 Self::HarnessResults { run: run.clone() }
             }
+            ToolRequest::Harness(HarnessRequest::Cancel { run }) => Self::HarnessCancel { run: run.clone() },
         }
     }
 }
@@ -250,6 +254,7 @@ impl From<ToolRequestJson> for ToolRequest {
                 Self::Harness(HarnessRequest::Answer { run, text })
             }
             ToolRequestJson::HarnessResults { run } => Self::Harness(HarnessRequest::Results { run }),
+            ToolRequestJson::HarnessCancel { run } => Self::Harness(HarnessRequest::Cancel { run }),
         }
     }
 }
@@ -387,6 +392,7 @@ impl From<&HarnessOutput> for HarnessOutputJson {
             HarnessOutput::InvalidInputs(reason) => Self::InvalidInputs {
                 reason: reason.clone(),
             },
+            HarnessOutput::Cancelled => Self::Cancelled,
             HarnessOutput::NotFound => Self::NotFound,
         }
     }
@@ -414,6 +420,7 @@ impl From<HarnessOutputJson> for HarnessOutput {
             HarnessOutputJson::NotFinished { status } => Self::NotFinished(status.into()),
             HarnessOutputJson::UnknownHarness => Self::UnknownHarness,
             HarnessOutputJson::InvalidInputs { reason } => Self::InvalidInputs(reason),
+            HarnessOutputJson::Cancelled => Self::Cancelled,
             HarnessOutputJson::NotFound => Self::NotFound,
         }
     }
@@ -427,6 +434,7 @@ impl From<&HarnessStatus> for HarnessStatusJson {
                 HarnessState::WaitingForAnswer => HarnessStateJson::WaitingForAnswer,
                 HarnessState::Done => HarnessStateJson::Done,
                 HarnessState::Failed => HarnessStateJson::Failed,
+                HarnessState::Cancelled => HarnessStateJson::Cancelled,
             },
             phase: status.phase.clone(),
             progress: status.progress,
@@ -444,6 +452,7 @@ impl From<HarnessStatusJson> for HarnessStatus {
                 HarnessStateJson::WaitingForAnswer => HarnessState::WaitingForAnswer,
                 HarnessStateJson::Done => HarnessState::Done,
                 HarnessStateJson::Failed => HarnessState::Failed,
+                HarnessStateJson::Cancelled => HarnessState::Cancelled,
             },
             phase: status.phase,
             progress: status.progress,

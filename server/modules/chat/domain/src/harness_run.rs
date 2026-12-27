@@ -14,6 +14,34 @@ pub enum HarnessRunError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HarnessMessageKind {
+    Step,
+    Question,
+    Answer,
+    Finished,
+    Failed,
+    Cancelled,
+}
+
+// One entry of a run's thread in its conversation, produced by each change of the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessMessage {
+    pub kind: HarnessMessageKind,
+    pub text: String,
+    pub author: Option<UserId>,
+}
+
+impl HarnessMessage {
+    fn from_harness(kind: HarnessMessageKind, text: String) -> Self {
+        Self {
+            kind,
+            text,
+            author: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HarnessCallKind {
     Llm,
     Tool,
@@ -151,22 +179,36 @@ impl HarnessRun {
         }
     }
 
-    pub fn record_progress(&mut self, phase: String, progress: Option<u8>) -> Result<(), HarnessRunError> {
+    // Only a new phase is a step of the thread; a percentage alone is not.
+    pub fn record_progress(
+        &mut self,
+        phase: String,
+        progress: Option<u8>,
+    ) -> Result<Option<HarnessMessage>, HarnessRunError> {
         self.check_running()?;
+        let step = (!phase.is_empty() && phase != self.parts.phase)
+            .then(|| HarnessMessage::from_harness(HarnessMessageKind::Step, phase.clone()));
         self.parts.phase = phase;
         self.parts.progress = progress.map(|progress| progress.min(100));
-        Ok(())
+        Ok(step)
     }
 
-    pub fn ask(&mut self, question: String) -> Result<(), HarnessRunError> {
+    pub fn ask(&mut self, question: String) -> Result<HarnessMessage, HarnessRunError> {
         self.check_running()?;
         self.parts.status = HarnessState::WaitingForAnswer;
-        self.parts.question = Some(question);
+        self.parts.question = Some(question.clone());
         self.parts.answer = None;
-        Ok(())
+        Ok(HarnessMessage::from_harness(
+            HarnessMessageKind::Question,
+            question,
+        ))
     }
 
-    pub fn answer(&mut self, text: String) -> Result<(), HarnessRunError> {
+    pub fn answer(
+        &mut self,
+        text: String,
+        author: Option<UserId>,
+    ) -> Result<HarnessMessage, HarnessRunError> {
         if self.is_ended() {
             return Err(HarnessRunError::Ended);
         }
@@ -175,41 +217,68 @@ impl HarnessRun {
         }
         self.parts.status = HarnessState::Running;
         self.parts.question = None;
-        self.parts.answer = Some(text);
-        Ok(())
+        self.parts.answer = Some(text.clone());
+        Ok(HarnessMessage {
+            kind: HarnessMessageKind::Answer,
+            text,
+            author,
+        })
     }
 
     pub fn take_answer(&mut self) -> Option<String> {
         self.parts.answer.take()
     }
 
-    pub fn finish(&mut self, result: HarnessResult) -> Result<(), HarnessRunError> {
+    pub fn finish(&mut self, result: HarnessResult) -> Result<HarnessMessage, HarnessRunError> {
         self.check_running()?;
+        let summary = result.summary.clone();
         self.parts.status = HarnessState::Done;
         self.parts.result = Some(result);
-        Ok(())
+        Ok(HarnessMessage::from_harness(
+            HarnessMessageKind::Finished,
+            summary,
+        ))
     }
 
-    pub fn fail(&mut self, error: String) -> Result<(), HarnessRunError> {
+    pub fn fail(&mut self, error: String) -> Result<HarnessMessage, HarnessRunError> {
         if self.is_ended() {
             return Err(HarnessRunError::Ended);
         }
         self.parts.status = HarnessState::Failed;
         self.parts.question = None;
-        self.parts.error = Some(error);
-        Ok(())
+        self.parts.error = Some(error.clone());
+        Ok(HarnessMessage::from_harness(HarnessMessageKind::Failed, error))
+    }
+
+    pub fn cancel(&mut self, by: Option<UserId>) -> Result<HarnessMessage, HarnessRunError> {
+        if self.is_ended() {
+            return Err(HarnessRunError::Ended);
+        }
+        self.parts.status = HarnessState::Cancelled;
+        self.parts.question = None;
+        self.parts.answer = None;
+        Ok(HarnessMessage {
+            kind: HarnessMessageKind::Cancelled,
+            text: String::new(),
+            author: by,
+        })
     }
 
     fn check_running(&self) -> Result<(), HarnessRunError> {
         match self.parts.status {
             HarnessState::Running => Ok(()),
             HarnessState::WaitingForAnswer => Err(HarnessRunError::Waiting),
-            HarnessState::Done | HarnessState::Failed => Err(HarnessRunError::Ended),
+            HarnessState::Done | HarnessState::Failed | HarnessState::Cancelled => {
+                Err(HarnessRunError::Ended)
+            }
         }
     }
 
     fn is_ended(&self) -> bool {
-        matches!(self.parts.status, HarnessState::Done | HarnessState::Failed)
+        matches!(
+            self.parts.status,
+            HarnessState::Done | HarnessState::Failed | HarnessState::Cancelled
+        )
     }
 }
 
@@ -247,13 +316,13 @@ mod tests {
             Err(HarnessRunError::Waiting)
         );
 
-        run.answer("Yes".into()).unwrap();
+        run.answer("Yes".into(), None).unwrap();
 
         assert_eq!(run.to_status().state, HarnessState::Running);
         assert_eq!(run.to_status().question, None);
         assert_eq!(run.take_answer().as_deref(), Some("Yes"));
         assert_eq!(run.take_answer(), None);
-        assert_eq!(run.answer("Again".into()), Err(HarnessRunError::NotWaiting));
+        assert_eq!(run.answer("Again".into(), None), Err(HarnessRunError::NotWaiting));
     }
 
     #[test]
@@ -264,7 +333,7 @@ mod tests {
 
         assert_eq!(run.fail("late".into()), Err(HarnessRunError::Ended));
         assert_eq!(run.ask("?".into()), Err(HarnessRunError::Ended));
-        assert_eq!(run.answer("!".into()), Err(HarnessRunError::Ended));
+        assert_eq!(run.answer("!".into(), None), Err(HarnessRunError::Ended));
         assert_eq!(run, done);
     }
 
@@ -289,9 +358,53 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_run_drops_its_question_and_accepts_nothing_more() {
+        let mut run = start_run();
+        run.ask("Confirm?".into()).unwrap();
+
+        run.cancel(None).unwrap();
+
+        assert_eq!(run.to_status().state, HarnessState::Cancelled);
+        assert_eq!(run.to_status().question, None);
+        assert_eq!(run.cancel(None), Err(HarnessRunError::Ended));
+        assert_eq!(run.answer("late".into(), None), Err(HarnessRunError::Ended));
+        assert_eq!(run.record_progress("x".into(), None), Err(HarnessRunError::Ended));
+    }
+
+    #[test]
     fn progress_is_capped_at_a_hundred() {
         let mut run = start_run();
         run.record_progress("files".into(), Some(250)).unwrap();
         assert_eq!(run.to_status().progress, Some(100));
+    }
+
+    #[test]
+    fn each_change_adds_to_the_thread_and_a_repeated_phase_does_not() {
+        let mut run = start_run();
+        let someone = UserId::new();
+
+        let step = run.record_progress("reading".into(), Some(10)).unwrap();
+        let same = run.record_progress("reading".into(), Some(40)).unwrap();
+        let question = run.ask("Which one?".into()).unwrap();
+        let answer = run.answer("The first".into(), Some(someone)).unwrap();
+        let finished = run.finish(build_result()).unwrap();
+
+        assert_eq!(
+            step.map(|step| (step.kind, step.text)),
+            Some((HarnessMessageKind::Step, "reading".into()))
+        );
+        assert_eq!(same, None);
+        assert_eq!(
+            (question.kind, question.text),
+            (HarnessMessageKind::Question, "Which one?".into())
+        );
+        assert_eq!(
+            (answer.kind, answer.author),
+            (HarnessMessageKind::Answer, Some(someone))
+        );
+        assert_eq!(
+            (finished.kind, finished.text),
+            (HarnessMessageKind::Finished, "Done.".into())
+        );
     }
 }

@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use chat_application::{
-    Delta, HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, LanguageModel, LanguageModelError,
-    ModelEvent, ModelEventStream, ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL,
-    PromptMessage, RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL, START_HARNESS_NAME, ToolDefinition, WEB_SEARCH_TOOL,
+    Delta, HARNESS_ANSWER_TOOL, HARNESS_CANCEL_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL,
+    LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, ONEDRIVE_IMPORT_TOOL,
+    ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, PromptMessage, RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL,
+    START_HARNESS_NAME, ToolDefinition, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
     HarnessRequest, OneDriveRequest, RunBashRequest, SubagentRequest, ToolCall, ToolRequest, WebSearchRequest,
@@ -25,6 +26,7 @@ const START_HARNESS: &str = START_HARNESS_NAME;
 const HARNESS_STATUS: &str = HARNESS_STATUS_TOOL.name;
 const HARNESS_ANSWER: &str = HARNESS_ANSWER_TOOL.name;
 const HARNESS_RESULTS: &str = HARNESS_RESULTS_TOOL.name;
+const HARNESS_CANCEL: &str = HARNESS_CANCEL_TOOL.name;
 
 #[derive(Clone)]
 pub struct VllmClient {
@@ -289,6 +291,10 @@ impl ToolCallParser {
                 let arguments: HarnessRunArguments = Self::parse_arguments(arguments)?;
                 ToolRequest::Harness(HarnessRequest::Results { run: arguments.run })
             }
+            HARNESS_CANCEL => {
+                let arguments: HarnessRunArguments = Self::parse_arguments(arguments)?;
+                ToolRequest::Harness(HarnessRequest::Cancel { run: arguments.run })
+            }
             other => {
                 return Err(LanguageModelError(format!(
                     "model called an unknown tool {other}"
@@ -320,6 +326,7 @@ impl ToolCallParser {
                 (HARNESS_ANSWER, json!({ "run": run, "text": text }))
             }
             ToolRequest::Harness(HarnessRequest::Results { run }) => (HARNESS_RESULTS, json!({ "run": run })),
+            ToolRequest::Harness(HarnessRequest::Cancel { run }) => (HARNESS_CANCEL, json!({ "run": run })),
         }
     }
 

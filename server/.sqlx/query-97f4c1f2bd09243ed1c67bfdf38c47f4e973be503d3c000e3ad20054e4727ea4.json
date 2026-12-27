@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO harness_run_messages (id, run_id, kind, text, author) VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "harness_message_kind",
+            "kind": {
+              "Enum": ["step", "question", "answer", "finished", "failed", "cancelled"]
+            }
+          }
+        },
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97f4c1f2bd09243ed1c67bfdf38c47f4e973be503d3c000e3ad20054e4727ea4"
+}

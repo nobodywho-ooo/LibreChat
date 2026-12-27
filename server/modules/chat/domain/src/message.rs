@@ -1,6 +1,9 @@
 use shared_domain::UserId;
 
-use crate::{ConversationId, MessageId, MessageText, ToolCallPart};
+use crate::{
+    ConversationId, HarnessOutput, HarnessRunId, MessageId, MessageText, ToolCallPart, ToolOutcome,
+    ToolOutput,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Author {
@@ -104,6 +107,20 @@ impl Message {
 
     pub fn content(&self) -> &[ContentPart] {
         &self.content
+    }
+
+    pub fn list_started_harness_runs(&self) -> Vec<HarnessRunId> {
+        self.content
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::ToolCall(ToolCallPart {
+                    outcome:
+                        Some(ToolOutcome::Succeeded(ToolOutput::Harness(HarnessOutput::Started { run, .. }))),
+                    ..
+                }) => Some(*run),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn status(&self) -> MessageStatus {

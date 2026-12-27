@@ -5,10 +5,10 @@ use futures::future::{self, BoxFuture};
 use shared_domain::{ProjectId, UserId};
 
 use crate::{
-    BashService, HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, HarnessService,
-    ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, OneDriveService, PromptMessage,
-    RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL, START_HARNESS_NAME, SubagentService, ToolDefinition, ToolFailed,
-    ToolRunner, ToolScope, ToolService, TurnEvent, TurnPorts, WEB_SEARCH_TOOL, WebSearchService,
+    BashService, HARNESS_ANSWER_TOOL, HARNESS_CANCEL_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL,
+    HarnessService, ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, OneDriveService,
+    PromptMessage, RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL, START_HARNESS_NAME, SubagentService, ToolDefinition,
+    ToolFailed, ToolRunner, ToolScope, ToolService, TurnEvent, TurnPorts, WEB_SEARCH_TOOL, WebSearchService,
 };
 
 #[derive(Clone)]
@@ -77,6 +77,7 @@ impl<P: TurnPorts> Toolbox<P> {
             ToolRequest::Harness(HarnessRequest::Status { .. }) => HARNESS_STATUS_TOOL.name,
             ToolRequest::Harness(HarnessRequest::Answer { .. }) => HARNESS_ANSWER_TOOL.name,
             ToolRequest::Harness(HarnessRequest::Results { .. }) => HARNESS_RESULTS_TOOL.name,
+            ToolRequest::Harness(HarnessRequest::Cancel { .. }) => HARNESS_CANCEL_TOOL.name,
         }
     }
 

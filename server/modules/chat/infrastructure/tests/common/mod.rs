@@ -16,8 +16,8 @@ use chat_domain::{
     MessageId, MessageText, WebSource,
 };
 use chat_infrastructure::{
-    Chat, Conversations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
-    PgMessageRepository,
+    Chat, Conversations, PgChatJobs, PgConversationRepository, PgHarnessRunRepository,
+    PgMessageFeedbackRepository, PgMessageRepository,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -36,6 +36,7 @@ impl TurnPorts for TestTurnPorts {
     type Sandbox = FakeSandbox;
     type Drive = FakeOneDrive;
     type Harness = FakeHarnessRuntime;
+    type HarnessRuns = PgHarnessRunRepository;
     type Jobs = PgChatJobs;
 }
 
@@ -521,5 +522,9 @@ impl HarnessRuntime for FakeHarnessRuntime {
 
     async fn find_result(&self, _key: HarnessRunKey) -> Result<Option<HarnessResult>, HarnessError> {
         Ok(self.result.clone())
+    }
+
+    async fn cancel(&self, _key: HarnessRunKey) -> Result<bool, HarnessError> {
+        Ok(self.status.is_some())
     }
 }

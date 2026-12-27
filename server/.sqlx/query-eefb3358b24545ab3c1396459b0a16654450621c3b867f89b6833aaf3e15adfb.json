@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.run_id, m.kind AS \"kind: MessageKindRow\", m.text, u.name AS \"author_name?\", m.created_at\n               FROM harness_run_messages m\n               JOIN harness_runs r ON r.id = m.run_id\n               LEFT JOIN users u ON u.id = m.author\n               WHERE r.conversation_id = $1\n               ORDER BY m.created_at, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind: MessageKindRow",
+        "type_info": {
+          "Custom": {
+            "name": "harness_message_kind",
+            "kind": {
+              "Enum": ["step", "question", "answer", "finished", "failed", "cancelled"]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "text",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "author_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": [false, false, false, false, false]
+  },
+  "hash": "eefb3358b24545ab3c1396459b0a16654450621c3b867f89b6833aaf3e15adfb"
+}

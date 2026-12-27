@@ -5,13 +5,15 @@ use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 
 use crate::{
-    HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, LanguageModel, LanguageModelError,
-    PromptMessage, START_HARNESS_NAME, ToolDefinition, ToolRunner, ToolScope, Toolbox, TurnPorts,
+    HARNESS_ANSWER_TOOL, HARNESS_CANCEL_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, LanguageModel,
+    LanguageModelError, PromptMessage, START_HARNESS_NAME, ToolDefinition, ToolRunner, ToolScope, Toolbox,
+    TurnPorts,
 };
 
 // Harnesses never start harnesses, whatever their skill lists.
-const HARNESS_TOOLS: [&str; 4] = [
+const HARNESS_TOOLS: [&str; 5] = [
     START_HARNESS_NAME,
+    HARNESS_CANCEL_TOOL.name,
     HARNESS_STATUS_TOOL.name,
     HARNESS_ANSWER_TOOL.name,
     HARNESS_RESULTS_TOOL.name,

@@ -4,14 +4,20 @@ use axum::extract::{FromRef, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chat_application::{HarnessCompletion, ReportHarnessRunError, RunHarnessToolError};
-use chat_domain::{HarnessCall, HarnessCallKind, HarnessResult, HarnessRun, HarnessRunId, ToolOutcome};
+use chat_application::{
+    AnswerHarnessRunError, CancelHarnessRunError, HarnessCompletion, HarnessRunView, ReportHarnessRunError,
+    RunHarnessToolError,
+};
+use chat_domain::{
+    ConversationId, HarnessCall, HarnessCallKind, HarnessMessageKind, HarnessResult, HarnessRun,
+    HarnessRunId, HarnessState, ToolOutcome,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shared_application::{Committed, Db, Tx};
 use shared_domain::Actor;
-use shared_infrastructure::ApiError;
+use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use uuid::Uuid;
 
 use crate::Chat;
@@ -59,6 +65,11 @@ struct ModelBody {
     system: Option<String>,
     prompt: String,
     schema: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct ViewerAnswerBody {
+    text: String,
 }
 
 impl HarnessRunEndpoints {
@@ -193,6 +204,154 @@ impl HarnessRunEndpoints {
             .await
             .map_err(Self::to_api_error)?;
         Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+    }
+
+    pub fn build_viewer_router<S>() -> Router<S>
+    where
+        S: Authenticator,
+        Db: FromRef<S>,
+        Chat: FromRef<S>,
+    {
+        Router::new()
+            .route(
+                "/conversations/{conversation_id}/harness-runs",
+                get(Self::list_for_viewer),
+            )
+            .route(
+                "/conversations/{conversation_id}/harness-runs/{run_id}/answer",
+                post(Self::answer_for_viewer),
+            )
+            .route(
+                "/conversations/{conversation_id}/harness-runs/{run_id}/cancel",
+                post(Self::cancel_for_viewer),
+            )
+    }
+
+    async fn list_for_viewer(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path(conversation_id): Path<Uuid>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let mut tx = db.read(actor).await?;
+        let runs = chat
+            .harness_runs
+            .list_for_reader(&mut tx, ConversationId(conversation_id))
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        let runs: Vec<Value> = runs.iter().map(Self::serialize_view).collect();
+        Ok(tx.commit(Json(json!({ "runs": runs }))).await?)
+    }
+
+    async fn answer_for_viewer(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path((conversation_id, run_id)): Path<(Uuid, Uuid)>,
+        Json(body): Json<ViewerAnswerBody>,
+    ) -> Result<Committed<StatusCode>, ApiError> {
+        let text = body.text.trim();
+        if text.is_empty() {
+            return Err(ApiError::BadRequest { code: "empty_answer" });
+        }
+        let mut tx = db.write(actor).await?;
+        chat.harness_runs
+            .answer_for_participant(
+                &mut tx,
+                ConversationId(conversation_id),
+                HarnessRunId(run_id),
+                text.to_owned(),
+            )
+            .await
+            .map_err(|err| match err {
+                AnswerHarnessRunError::NotFound => ApiError::NotFound,
+                AnswerHarnessRunError::Rejected(_) => ApiError::Conflict {
+                    code: "harness_run_state",
+                },
+                AnswerHarnessRunError::Database(err) => err.into(),
+            })?;
+        Ok(tx.commit(StatusCode::NO_CONTENT).await?)
+    }
+
+    fn serialize_view(view: &HarnessRunView) -> Value {
+        let mut run = Self::serialize_run(&view.run);
+        run["startedBy"] = json!(view.started_by_name);
+        run["startedAt"] = json!(view.started_at);
+        run["updatedAt"] = json!(view.updated_at);
+        run["messages"] = view
+            .messages
+            .iter()
+            .map(|message| {
+                let kind = match message.kind {
+                    HarnessMessageKind::Step => "step",
+                    HarnessMessageKind::Question => "question",
+                    HarnessMessageKind::Answer => "answer",
+                    HarnessMessageKind::Finished => "finished",
+                    HarnessMessageKind::Failed => "failed",
+                    HarnessMessageKind::Cancelled => "cancelled",
+                };
+                json!({
+                    "kind": kind,
+                    "text": message.text,
+                    "author": message.author_name,
+                    "at": message.created_at,
+                })
+            })
+            .collect();
+        run
+    }
+
+    async fn cancel_for_viewer(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path((conversation_id, run_id)): Path<(Uuid, Uuid)>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let mut tx = db.write(actor).await?;
+        let run = chat
+            .harness_runs
+            .cancel_for_participant(&mut tx, ConversationId(conversation_id), HarnessRunId(run_id))
+            .await
+            .map_err(|err| match err {
+                CancelHarnessRunError::NotFound => ApiError::NotFound,
+                CancelHarnessRunError::Rejected(_) => ApiError::Conflict {
+                    code: "harness_run_state",
+                },
+                CancelHarnessRunError::Database(err) => err.into(),
+            })?;
+        let committed = tx.commit(Json(Self::serialize_run(&run))).await?;
+        if let Some(runtime) = &chat.harness_runtime {
+            runtime.stop_process(run.project_id(), run.id()).await;
+        }
+        Ok(committed)
+    }
+
+    fn serialize_run(run: &HarnessRun) -> Value {
+        let status = run.to_status();
+        let state = match status.state {
+            HarnessState::Running => "running",
+            HarnessState::WaitingForAnswer => "waiting_for_answer",
+            HarnessState::Done => "done",
+            HarnessState::Failed => "failed",
+            HarnessState::Cancelled => "cancelled",
+        };
+        let result = run.result().map(|result| {
+            json!({
+                "summary": result.summary,
+                "outputs": result.outputs,
+                "openQuestions": result.open_questions,
+            })
+        });
+        json!({
+            "id": run.id().to_string(),
+            "harness": run.harness(),
+            "state": state,
+            "phase": status.phase,
+            "progress": status.progress,
+            "question": status.question,
+            "error": status.error,
+            "result": result,
+        })
     }
 
     async fn call_model(

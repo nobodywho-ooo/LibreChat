@@ -72,6 +72,15 @@ pub const HARNESS_RESULTS_TOOL: ToolDefinition = ToolDefinition {
     parameters: &[RUN_PARAMETER],
 };
 
+pub const HARNESS_CANCEL_TOOL: ToolDefinition = ToolDefinition {
+    name: "harness_cancel",
+    description: Cow::Borrowed(concat!(
+        "Stop a harness run that has not finished. Only when the user asks to stop or cancel it; ",
+        "a stopped run cannot be resumed."
+    )),
+    parameters: &[RUN_PARAMETER],
+};
+
 #[derive(Clone)]
 pub struct HarnessService<H: HarnessRuntime> {
     runtime: Option<H>,
@@ -148,6 +157,7 @@ impl<H: HarnessRuntime> HarnessService<H> {
             HarnessState::WaitingForAnswer => "waiting for the user's answer",
             HarnessState::Done => "done; get its results with harness_results",
             HarnessState::Failed => "failed",
+            HarnessState::Cancelled => "cancelled",
         };
         let mut lines = vec![format!("The run is {state}.")];
         if !status.phase.is_empty() {
@@ -217,6 +227,7 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
             HARNESS_STATUS_TOOL,
             HARNESS_ANSWER_TOOL,
             HARNESS_RESULTS_TOOL,
+            HARNESS_CANCEL_TOOL,
         ]
     }
 
@@ -245,6 +256,16 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
             },
             HarnessRequest::Results { run } => match Self::to_key(run, scope) {
                 Some(key) => Self::find_results(runtime, key).await,
+                None => Ok(HarnessOutput::NotFound),
+            },
+            HarnessRequest::Cancel { run } => match Self::to_key(run, scope) {
+                Some(key) => runtime.cancel(key).await.map(|cancelled| {
+                    if cancelled {
+                        HarnessOutput::Cancelled
+                    } else {
+                        HarnessOutput::NotFound
+                    }
+                }),
                 None => Ok(HarnessOutput::NotFound),
             },
         };
@@ -277,6 +298,7 @@ impl<H: HarnessRuntime> ToolService for HarnessService<H> {
                 "There is no harness with that name; use one listed in start_harness.".to_owned()
             }
             HarnessOutput::InvalidInputs(reason) => format!("The harness rejected the inputs: {reason}"),
+            HarnessOutput::Cancelled => "The run was stopped.".to_owned(),
             HarnessOutput::NotFound => "No harness run with that id exists in this conversation.".to_owned(),
         }
     }

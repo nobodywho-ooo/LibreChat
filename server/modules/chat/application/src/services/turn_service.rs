@@ -9,8 +9,9 @@ use shared_application::{DbError, Tx};
 use shared_domain::{AuditEvent, ProjectId, UserId};
 
 use crate::{
-    ChatJobs, ConversationRepository, ConversationView, Delta, LanguageModel, LanguageModelError,
-    MessageRepository, ModelEvent, PromptMessage, ToolDefinition, ToolRunner, ToolScope, Toolbox, TurnPorts,
+    ChatJobs, ConversationRepository, ConversationView, Delta, HarnessRunRepository, HarnessRunView,
+    LanguageModel, LanguageModelError, MessageRepository, ModelEvent, PromptMessage, ToolDefinition,
+    ToolRunner, ToolScope, Toolbox, TurnPorts,
 };
 
 const MODEL_FAILED: &str = "The model could not finish this reply.";
@@ -25,6 +26,7 @@ pub struct TurnService<P: TurnPorts> {
     model: P::Model,
     tools: Toolbox<P>,
     jobs: P::Jobs,
+    harness_runs: P::HarnessRuns,
 }
 
 #[derive(Debug, Clone)]
@@ -143,7 +145,23 @@ impl<P: TurnPorts> TurnService<P> {
             model,
             tools,
             jobs,
+            harness_runs: P::HarnessRuns::default(),
         }
+    }
+
+    // A harness thread joins the message that started it, as text of that message: some chat
+    // templates refuse a system message in the middle of a conversation.
+    fn build_prompt_message(message: &Message, runs: &[HarnessRunView]) -> PromptMessage {
+        let mut prompt = PromptMessage::from_message(message);
+        if let PromptMessage::Assistant { text, .. } = &mut prompt {
+            for id in message.list_started_harness_runs() {
+                if let Some(run) = runs.iter().find(|run| run.run.id() == id) {
+                    text.push_str("\n\n");
+                    text.push_str(&run.to_prompt_note());
+                }
+            }
+        }
+        prompt
     }
 
     pub async fn start(&self, tx: &mut Tx, input: StartTurn) -> Result<StartedTurn, StartTurnError> {
@@ -225,11 +243,19 @@ impl<P: TurnPorts> TurnService<P> {
             None => None,
         };
         let mut prompt: Vec<PromptMessage> = brief.iter().cloned().map(PromptMessage::System).collect();
+        let runs = match input.conversation_id {
+            Some(_) => {
+                self.harness_runs
+                    .list_views_by_conversation(tx, conversation.id())
+                    .await?
+            }
+            None => Vec::new(),
+        };
         prompt.extend(
             thread
                 .collect_branch_to(user_message.id())
                 .into_iter()
-                .map(PromptMessage::from_message),
+                .map(|message| Self::build_prompt_message(message, &runs)),
         );
 
         Ok(StartedTurn {

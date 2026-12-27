@@ -1,7 +1,9 @@
-use chat_application::{HarnessRunRepository, HarnessRunToken};
+use std::collections::HashMap;
+
+use chat_application::{HarnessMessageView, HarnessRunRepository, HarnessRunToken, HarnessRunView};
 use chat_domain::{
-    ConversationId, HarnessCall, HarnessCallKind, HarnessResult, HarnessRun, HarnessRunId, HarnessRunParts,
-    HarnessState,
+    ConversationId, HarnessCall, HarnessCallKind, HarnessMessage, HarnessMessageKind, HarnessResult,
+    HarnessRun, HarnessRunId, HarnessRunParts, HarnessState,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ enum StatusRow {
     WaitingForAnswer,
     Done,
     Failed,
+    Cancelled,
 }
 
 impl From<HarnessState> for StatusRow {
@@ -29,6 +32,7 @@ impl From<HarnessState> for StatusRow {
             HarnessState::WaitingForAnswer => Self::WaitingForAnswer,
             HarnessState::Done => Self::Done,
             HarnessState::Failed => Self::Failed,
+            HarnessState::Cancelled => Self::Cancelled,
         }
     }
 }
@@ -40,6 +44,44 @@ impl From<StatusRow> for HarnessState {
             StatusRow::WaitingForAnswer => Self::WaitingForAnswer,
             StatusRow::Done => Self::Done,
             StatusRow::Failed => Self::Failed,
+            StatusRow::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, sqlx::Type)]
+#[sqlx(type_name = "harness_message_kind", rename_all = "snake_case")]
+enum MessageKindRow {
+    Step,
+    Question,
+    Answer,
+    Finished,
+    Failed,
+    Cancelled,
+}
+
+impl From<HarnessMessageKind> for MessageKindRow {
+    fn from(kind: HarnessMessageKind) -> Self {
+        match kind {
+            HarnessMessageKind::Step => Self::Step,
+            HarnessMessageKind::Question => Self::Question,
+            HarnessMessageKind::Answer => Self::Answer,
+            HarnessMessageKind::Finished => Self::Finished,
+            HarnessMessageKind::Failed => Self::Failed,
+            HarnessMessageKind::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+impl From<MessageKindRow> for HarnessMessageKind {
+    fn from(kind: MessageKindRow) -> Self {
+        match kind {
+            MessageKindRow::Step => Self::Step,
+            MessageKindRow::Question => Self::Question,
+            MessageKindRow::Answer => Self::Answer,
+            MessageKindRow::Finished => Self::Finished,
+            MessageKindRow::Failed => Self::Failed,
+            MessageKindRow::Cancelled => Self::Cancelled,
         }
     }
 }
@@ -165,10 +207,12 @@ impl HarnessRunRepository for PgHarnessRunRepository {
     }
 
     async fn check_token(&self, tx: &mut Tx, id: HarnessRunId, token: &str) -> Result<bool, DbError> {
+        // A token opens its run only while the run is active.
         let matches = sqlx::query_scalar!(
             r#"SELECT EXISTS (
                    SELECT 1 FROM harness_runs
-                   WHERE id = $1 AND $2 ~ '^[0-9a-f]{64}$' AND token_hash = digest(decode($2, 'hex'), 'sha256')
+                   WHERE id = $1 AND status IN ('running', 'waiting_for_answer')
+                     AND $2 ~ '^[0-9a-f]{64}$' AND token_hash = digest(decode($2, 'hex'), 'sha256')
                ) AS "matches!""#,
             id.0,
             token,
@@ -222,6 +266,110 @@ impl HarnessRunRepository for PgHarnessRunRepository {
         .execute(tx.conn())
         .await?;
         Ok(())
+    }
+
+    async fn list_active(
+        &self,
+        tx: &mut Tx,
+        started_before: DateTime<Utc>,
+    ) -> Result<Vec<HarnessRun>, DbError> {
+        let rows = sqlx::query_as!(
+            HarnessRunRow,
+            r#"SELECT id, conversation_id, project_id, started_by, harness, inputs::text AS "inputs!",
+                      allowed_tools, status AS "status: StatusRow", phase, progress, question, answer, result, error
+               FROM harness_runs
+               WHERE status IN ('running', 'waiting_for_answer') AND created_at < $1
+               ORDER BY created_at"#,
+            started_before,
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        rows.into_iter().map(HarnessRun::try_from).collect()
+    }
+
+    async fn insert_message(
+        &self,
+        tx: &mut Tx,
+        run: HarnessRunId,
+        message: &HarnessMessage,
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            "INSERT INTO harness_run_messages (id, run_id, kind, text, author) VALUES ($1, $2, $3, $4, $5)",
+            Uuid::now_v7(),
+            run.0,
+            MessageKindRow::from(message.kind) as MessageKindRow,
+            message.text,
+            message.author.map(|author| author.0),
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    async fn list_views_by_conversation(
+        &self,
+        tx: &mut Tx,
+        conversation: ConversationId,
+    ) -> Result<Vec<HarnessRunView>, DbError> {
+        let message_rows = sqlx::query!(
+            r#"SELECT m.run_id, m.kind AS "kind: MessageKindRow", m.text, u.name AS "author_name?", m.created_at
+               FROM harness_run_messages m
+               JOIN harness_runs r ON r.id = m.run_id
+               LEFT JOIN users u ON u.id = m.author
+               WHERE r.conversation_id = $1
+               ORDER BY m.created_at, m.id"#,
+            conversation.0,
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let mut messages: HashMap<Uuid, Vec<HarnessMessageView>> = HashMap::new();
+        for row in message_rows {
+            messages.entry(row.run_id).or_default().push(HarnessMessageView {
+                kind: row.kind.into(),
+                text: row.text,
+                author_name: row.author_name,
+                created_at: row.created_at,
+            });
+        }
+        let rows = sqlx::query!(
+            r#"SELECT r.id, r.conversation_id, r.project_id, r.started_by, r.harness, r.inputs::text AS "inputs!",
+                      r.allowed_tools, r.status AS "status: StatusRow", r.phase, r.progress, r.question, r.answer,
+                      r.result, r.error, r.created_at, r.updated_at, u.name AS started_by_name
+               FROM harness_runs r
+               JOIN users u ON u.id = r.started_by
+               WHERE r.conversation_id = $1
+               ORDER BY r.created_at"#,
+            conversation.0,
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let run = HarnessRun::try_from(HarnessRunRow {
+                    id: row.id,
+                    conversation_id: row.conversation_id,
+                    project_id: row.project_id,
+                    started_by: row.started_by,
+                    harness: row.harness,
+                    inputs: row.inputs,
+                    allowed_tools: row.allowed_tools,
+                    status: row.status,
+                    phase: row.phase,
+                    progress: row.progress,
+                    question: row.question,
+                    answer: row.answer,
+                    result: row.result,
+                    error: row.error,
+                })?;
+                Ok(HarnessRunView {
+                    messages: messages.remove(&row.id).unwrap_or_default(),
+                    run,
+                    started_by_name: row.started_by_name,
+                    started_at: row.created_at,
+                    updated_at: row.updated_at,
+                })
+            })
+            .collect()
     }
 
     async fn insert_call(

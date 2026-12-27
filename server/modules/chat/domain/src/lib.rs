@@ -24,7 +24,10 @@ pub use harness::{
     HarnessEntry, HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessSpec, HarnessState,
     HarnessStatus, InvalidHarnessEntry,
 };
-pub use harness_run::{HarnessCall, HarnessCallKind, HarnessRun, HarnessRunError, HarnessRunParts};
+pub use harness_run::{
+    HarnessCall, HarnessCallKind, HarnessMessage, HarnessMessageKind, HarnessRun, HarnessRunError,
+    HarnessRunParts,
+};
 pub use ids::MessageId;
 pub use message::{Author, ContentPart, Message, MessageStatus};
 pub use policy::ConversationPolicy;

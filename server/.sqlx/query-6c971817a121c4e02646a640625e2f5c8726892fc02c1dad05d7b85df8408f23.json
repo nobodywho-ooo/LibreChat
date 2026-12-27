@@ -22,7 +22,7 @@
           "Custom": {
             "name": "harness_run_status",
             "kind": {
-              "Enum": ["running", "waiting_for_answer", "done", "failed"]
+              "Enum": ["running", "waiting_for_answer", "done", "failed", "cancelled"]
             }
           }
         }

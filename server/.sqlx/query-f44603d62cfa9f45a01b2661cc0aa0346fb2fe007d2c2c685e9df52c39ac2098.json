@@ -1,0 +1,123 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.conversation_id, r.project_id, r.started_by, r.harness, r.inputs::text AS \"inputs!\",\n                      r.allowed_tools, r.status AS \"status: StatusRow\", r.phase, r.progress, r.question, r.answer,\n                      r.result, r.error, r.created_at, r.updated_at, u.name AS started_by_name\n               FROM harness_runs r\n               JOIN users u ON u.id = r.started_by\n               WHERE r.conversation_id = $1\n               ORDER BY r.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "conversation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "project_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "started_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "harness",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "inputs!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "allowed_tools",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 7,
+        "name": "status: StatusRow",
+        "type_info": {
+          "Custom": {
+            "name": "harness_run_status",
+            "kind": {
+              "Enum": ["running", "waiting_for_answer", "done", "failed", "cancelled"]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "phase",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "progress",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 10,
+        "name": "question",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "answer",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "result",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 13,
+        "name": "error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 16,
+        "name": "started_by_name",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f44603d62cfa9f45a01b2661cc0aa0346fb2fe007d2c2c685e9df52c39ac2098"
+}

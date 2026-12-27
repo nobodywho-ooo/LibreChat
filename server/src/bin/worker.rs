@@ -3,11 +3,17 @@
 
 use anyhow::Context;
 use audit_infrastructure::{Audit, RecordAuditEntryTask};
-use chat_infrastructure::{Chat, RemoveProjectConversationsTask};
+use std::time::Duration;
+
+use chat_infrastructure::{
+    Chat, EngineCodeSandbox, FsSkillCatalog, RemoveProjectConversationsTask, SandboxHarnessRuntime,
+};
 use projects_infrastructure::{EngineSandboxRuntime, SyncProjectSandboxTask};
 use server::Shutdown;
 use shared_application::Db;
 use shared_infrastructure::{Config, JobWorkers, SandboxEngine, SandboxWorkspaces, Telemetry};
+
+const HARNESS_CHECK_EVERY: Duration = Duration::from_secs(60);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -30,6 +36,16 @@ async fn main() -> anyhow::Result<()> {
             let engine = SandboxEngine::connect(sandbox, workspaces)
                 .await
                 .context("connecting to the container engine")?;
+            if let (Some(skills_dir), Some(api_url)) = (&config.harnesses_dir, &config.harness_api_url) {
+                let harnesses = SandboxHarnessRuntime::new(
+                    db.clone(),
+                    EngineCodeSandbox::new(engine.clone()),
+                    FsSkillCatalog::new(skills_dir.clone()),
+                    api_url,
+                );
+                // Runs whose harness stopped without reporting, as when its sandbox restarted.
+                tokio::spawn(harnesses.watch(HARNESS_CHECK_EVERY));
+            }
             workers.spawn(SyncProjectSandboxTask::new(db, EngineSandboxRuntime::new(engine)));
         }
         // Sandbox jobs stay queued until a worker with SANDBOX_SOCKET runs them.

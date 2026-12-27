@@ -24,6 +24,7 @@ impl TurnPorts for ChatTurnPorts {
     type Sandbox = EngineCodeSandbox;
     type Drive = GraphOneDrive;
     type Harness = SandboxHarnessRuntime<EngineCodeSandbox, FsSkillCatalog>;
+    type HarnessRuns = PgHarnessRunRepository;
     type Jobs = PgChatJobs;
 }
 
@@ -42,8 +43,9 @@ pub type Feedbacks =
     FeedbackService<PgConversationRepository, PgMessageRepository, PgMessageFeedbackRepository>;
 pub type Turns = TurnService<ChatTurnPorts>;
 pub type Runner = TurnRunner<ChatTurnPorts>;
-pub type HarnessRuns = HarnessRunService<PgHarnessRunRepository>;
+pub type HarnessRuns = HarnessRunService<PgHarnessRunRepository, PgConversationRepository>;
 pub type HarnessTools = HarnessToolService<ChatTurnPorts>;
+pub type HarnessRuntime = SandboxHarnessRuntime<EngineCodeSandbox, FsSkillCatalog>;
 
 const HARNESS_MODEL_CALLS: usize = 4;
 
@@ -57,6 +59,7 @@ pub struct Chat {
     pub(crate) events: UserEvents,
     pub(crate) harness_runs: HarnessRuns,
     pub(crate) harness_tools: HarnessTools,
+    pub(crate) harness_runtime: Option<HarnessRuntime>,
     // Harness model calls share the model with chat; this keeps a harness from crowding it out.
     pub(crate) harness_model_calls: Arc<Semaphore>,
 }
@@ -74,7 +77,7 @@ impl Chat {
             let skills = FsSkillCatalog::new(settings.skills_dir);
             SandboxHarnessRuntime::new(db.clone(), sandbox, skills, &settings.api_url)
         });
-        let toolbox = Toolbox::new(model.clone(), web_search, sandbox, onedrive, harness);
+        let toolbox = Toolbox::new(model.clone(), web_search, sandbox, onedrive, harness.clone());
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
@@ -95,8 +98,9 @@ impl Chat {
             turns,
             generations,
             events,
-            harness_runs: HarnessRunService::new(PgHarnessRunRepository),
+            harness_runs: HarnessRunService::new(PgHarnessRunRepository, PgConversationRepository),
             harness_tools: HarnessToolService::new(model, toolbox),
+            harness_runtime: harness,
             harness_model_calls: Arc::new(Semaphore::new(HARNESS_MODEL_CALLS)),
         }
     }

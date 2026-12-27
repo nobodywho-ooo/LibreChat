@@ -66,6 +66,7 @@ pub enum HarnessState {
     WaitingForAnswer,
     Done,
     Failed,
+    Cancelled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +91,7 @@ pub enum HarnessRequest {
     Status { run: String },
     Answer { run: String, text: String },
     Results { run: String },
+    Cancel { run: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +107,7 @@ pub enum HarnessOutput {
     NotFinished(HarnessStatus),
     UnknownHarness,
     InvalidInputs(String),
+    Cancelled,
     NotFound,
 }
 

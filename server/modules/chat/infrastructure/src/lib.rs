@@ -15,8 +15,8 @@ mod serializers;
 mod user_events;
 
 pub use chat::{
-    Chat, ChatConversationPorts, ChatTurnPorts, Conversations, Feedbacks, HarnessRuns, HarnessTools, Runner,
-    Turns,
+    Chat, ChatConversationPorts, ChatTurnPorts, Conversations, Feedbacks, HarnessRuns, HarnessRuntime,
+    HarnessTools, Runner, Turns,
 };
 pub use endpoints::ChatEndpoints;
 pub use external::{

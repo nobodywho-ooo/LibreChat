@@ -87,28 +87,7 @@ impl OpenAiJson {
     }
 
     fn serialize_tool_call(call: &ToolCall) -> Value {
-        let (name, arguments) = match &call.request {
-            ToolRequest::WebSearch(WebSearchRequest { query }) => (WEB_SEARCH, json!({ "query": query })),
-            ToolRequest::RunBash(RunBashRequest { command }) => (RUN_BASH, json!({ "command": command })),
-            ToolRequest::OneDrive(OneDriveRequest::Search { query }) => {
-                (ONEDRIVE_SEARCH, json!({ "query": query }))
-            }
-            ToolRequest::OneDrive(OneDriveRequest::List { folder }) => {
-                (ONEDRIVE_LIST, json!({ "folder": folder }))
-            }
-            ToolRequest::OneDrive(OneDriveRequest::Import { file, path }) => {
-                (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
-            }
-            ToolRequest::SpawnSubagent(SubagentRequest { task }) => (SPAWN_SUBAGENT, json!({ "task": task })),
-            ToolRequest::Harness(HarnessRequest::Start { harness, inputs }) => {
-                (START_HARNESS, json!({ "harness": harness, "inputs": inputs }))
-            }
-            ToolRequest::Harness(HarnessRequest::Status { run }) => (HARNESS_STATUS, json!({ "run": run })),
-            ToolRequest::Harness(HarnessRequest::Answer { run, text }) => {
-                (HARNESS_ANSWER, json!({ "run": run, "text": text }))
-            }
-            ToolRequest::Harness(HarnessRequest::Results { run }) => (HARNESS_RESULTS, json!({ "run": run })),
-        };
+        let (name, arguments) = ToolCallParser::to_arguments(&call.request);
         json!({
             "id": call.id,
             "type": "function",
@@ -317,6 +296,31 @@ impl ToolCallParser {
             }
         };
         Ok(request)
+    }
+
+    pub(crate) fn to_arguments(request: &ToolRequest) -> (&'static str, Value) {
+        match request {
+            ToolRequest::WebSearch(WebSearchRequest { query }) => (WEB_SEARCH, json!({ "query": query })),
+            ToolRequest::RunBash(RunBashRequest { command }) => (RUN_BASH, json!({ "command": command })),
+            ToolRequest::OneDrive(OneDriveRequest::Search { query }) => {
+                (ONEDRIVE_SEARCH, json!({ "query": query }))
+            }
+            ToolRequest::OneDrive(OneDriveRequest::List { folder }) => {
+                (ONEDRIVE_LIST, json!({ "folder": folder }))
+            }
+            ToolRequest::OneDrive(OneDriveRequest::Import { file, path }) => {
+                (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
+            }
+            ToolRequest::SpawnSubagent(SubagentRequest { task }) => (SPAWN_SUBAGENT, json!({ "task": task })),
+            ToolRequest::Harness(HarnessRequest::Start { harness, inputs }) => {
+                (START_HARNESS, json!({ "harness": harness, "inputs": inputs }))
+            }
+            ToolRequest::Harness(HarnessRequest::Status { run }) => (HARNESS_STATUS, json!({ "run": run })),
+            ToolRequest::Harness(HarnessRequest::Answer { run, text }) => {
+                (HARNESS_ANSWER, json!({ "run": run, "text": text }))
+            }
+            ToolRequest::Harness(HarnessRequest::Results { run }) => (HARNESS_RESULTS, json!({ "run": run })),
+        }
     }
 
     fn parse_arguments<T: serde::de::DeserializeOwned>(arguments: &str) -> Result<T, LanguageModelError> {

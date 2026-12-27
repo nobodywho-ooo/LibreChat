@@ -245,26 +245,42 @@ impl HarnessRunEndpoints {
     ) -> Result<Committed<Json<Value>>, ApiError> {
         let id = HarnessRunId(id);
         let run = Self::load_run(&db, &chat, id, &headers).await?;
-        let input = arguments.to_string();
-        let request = ToolCallParser::parse(&name, &input).map_err(|_| ApiError::BadRequest {
-            code: "invalid_tool_call",
-        })?;
-        let started_at = Utc::now();
+        let request =
+            ToolCallParser::parse(&name, &arguments.to_string()).map_err(|_| ApiError::BadRequest {
+                code: "invalid_tool_call",
+            })?;
         let result = chat
             .harness_tools
-            .run_tool(&run, &name, &request)
+            .run_tool(&run, &request)
             .await
             .map_err(|RunHarnessToolError::NotAllowed(_)| ApiError::Forbidden)?;
-        let (failed, output) = match &result.outcome {
+        let mut tx = db.write(Actor::System).await?;
+        for recorded in &result.calls {
+            let (_, input) = ToolCallParser::to_arguments(&recorded.request);
+            let output = Self::to_tool_response(&recorded.outcome, &recorded.text);
+            let call = HarnessCall::new(
+                id,
+                HarnessCallKind::Tool,
+                recorded.name.to_owned(),
+                input.to_string(),
+                Ok(output.to_string()),
+            );
+            chat.harness_runs
+                .record_call(&mut tx, &call, recorded.started_at, recorded.finished_at)
+                .await?;
+        }
+        let response = Self::to_tool_response(&result.outcome, &result.text);
+        Ok(tx.commit(Json(response)).await?)
+    }
+
+    fn to_tool_response(outcome: &ToolOutcome, text: &str) -> Value {
+        let (failed, output) = match outcome {
             ToolOutcome::Succeeded(output) => {
                 (false, serde_json::to_value(ToolOutputJson::from(output)).ok())
             }
             ToolOutcome::Failed => (true, None),
         };
-        let response = json!({ "text": result.text, "failed": failed, "output": output });
-        let call = HarnessCall::new(id, HarnessCallKind::Tool, name, input, Ok(response.to_string()));
-        let tx = Self::record_call(&db, &chat, &call, started_at).await?;
-        Ok(tx.commit(Json(response)).await?)
+        json!({ "text": text, "failed": failed, "output": output })
     }
 
     async fn load_run(

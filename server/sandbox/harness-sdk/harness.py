@@ -66,6 +66,14 @@ class Run:
         """Calls one of the chat agent's tools: {"text": what the model would see, "failed": bool, "output": ...}."""
         return self._call("POST", f"tools/{name}", arguments)
 
+    def subagent(self, task: str) -> str:
+        """Hands a task to a subagent, with the skill's allowed tools, and returns its answer.
+        The same as tool("spawn_subagent", task=task); the skill must allow spawn_subagent."""
+        reply = self.tool("spawn_subagent", task=task)
+        if reply["failed"]:
+            raise HarnessError(f"the subagent could not finish: {task}")
+        return reply["text"]
+
     def finish(self, summary: str, outputs: list[str] = (), open_questions: list[str] = ()) -> None:
         body = {"summary": summary, "outputs": list(outputs), "open_questions": list(open_questions)}
         self._call("POST", "finish", body)

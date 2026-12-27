@@ -1,6 +1,21 @@
-use chat_domain::{HarnessRun, ToolOutcome, ToolRequest};
+use std::sync::{Mutex, PoisonError};
 
-use crate::{LanguageModel, LanguageModelError, PromptMessage, ToolScope, Toolbox, TurnPorts};
+use chat_domain::{HarnessRun, ToolCall, ToolOutcome, ToolRequest};
+use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
+
+use crate::{
+    HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, LanguageModel, LanguageModelError,
+    PromptMessage, START_HARNESS_NAME, ToolDefinition, ToolRunner, ToolScope, Toolbox, TurnPorts,
+};
+
+// Harnesses never start harnesses, whatever their skill lists.
+const HARNESS_TOOLS: [&str; 4] = [
+    START_HARNESS_NAME,
+    HARNESS_STATUS_TOOL.name,
+    HARNESS_ANSWER_TOOL.name,
+    HARNESS_RESULTS_TOOL.name,
+];
 
 #[derive(Clone)]
 pub struct HarnessToolService<P: TurnPorts> {
@@ -16,9 +31,20 @@ pub struct HarnessCompletion {
 }
 
 #[derive(Debug, Clone)]
+pub struct RecordedToolCall {
+    pub request: ToolRequest,
+    pub name: &'static str,
+    pub outcome: ToolOutcome,
+    pub text: String,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
 pub struct HarnessToolResult {
     pub outcome: ToolOutcome,
     pub text: String,
+    pub calls: Vec<RecordedToolCall>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -46,23 +72,92 @@ impl<P: TurnPorts> HarnessToolService<P> {
     pub async fn run_tool(
         &self,
         run: &HarnessRun,
-        name: &str,
         request: &ToolRequest,
     ) -> Result<HarnessToolResult, RunHarnessToolError> {
-        // Harnesses cannot start harnesses or subagents, whatever their skill lists.
-        let delegates = matches!(request, ToolRequest::Harness(_) | ToolRequest::SpawnSubagent(_));
-        if delegates || !run.allows_tool(name) {
+        let allowed: Vec<String> = run
+            .parts()
+            .allowed_tools
+            .iter()
+            .filter(|name| !HARNESS_TOOLS.contains(&name.as_str()))
+            .cloned()
+            .collect();
+        let name = Toolbox::<P>::find_function_name(request);
+        if !allowed.iter().any(|allowed| allowed == name) {
             return Err(RunHarnessToolError::NotAllowed(name.to_owned()));
         }
+        let definitions: Vec<ToolDefinition> = self
+            .tools
+            .define_available(Some(run.project_id()), run.started_by())
+            .await
+            .into_iter()
+            .filter(|definition| allowed.iter().any(|name| name == definition.name))
+            .collect();
+        let runner = RecordingRunner {
+            tools: &self.tools,
+            allowed: &allowed,
+            calls: Mutex::default(),
+        };
         let scope = ToolScope {
             conversation: run.conversation_id(),
             project: Some(run.project_id()),
             user: run.started_by(),
             brief: None,
-            tools: &[],
-            spawner: None,
+            tools: &definitions,
+            spawner: Some(&runner),
         };
-        let (outcome, text) = self.tools.run_one(request, scope).await;
-        Ok(HarnessToolResult { outcome, text })
+        let call = ToolCall {
+            id: "harness".to_owned(),
+            request: request.clone(),
+        };
+        let (outcome, text) = runner.run(&call, 0, scope).await;
+        let calls = runner.calls.into_inner().unwrap_or_else(PoisonError::into_inner);
+        Ok(HarnessToolResult { outcome, text, calls })
+    }
+}
+
+struct RecordingRunner<'a, P: TurnPorts> {
+    tools: &'a Toolbox<P>,
+    allowed: &'a [String],
+    calls: Mutex<Vec<RecordedToolCall>>,
+}
+
+impl<P: TurnPorts> RecordingRunner<'_, P> {
+    async fn run(&self, call: &ToolCall, ordinal: usize, scope: ToolScope<'_>) -> (ToolOutcome, String) {
+        let name = Toolbox::<P>::find_function_name(&call.request);
+        let started_at = Utc::now();
+        let (outcome, text) = if self.allowed.iter().any(|allowed| allowed == name) {
+            self.tools.run_one(&call.request, ordinal, scope).await
+        } else {
+            (ToolOutcome::Failed, format!("{name} is not available to you."))
+        };
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(RecordedToolCall {
+                request: call.request.clone(),
+                name,
+                outcome: outcome.clone(),
+                text: text.clone(),
+                started_at,
+                finished_at: Utc::now(),
+            });
+        (outcome, text)
+    }
+}
+
+impl<P: TurnPorts> ToolRunner for RecordingRunner<'_, P> {
+    fn run_call<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        ordinal: usize,
+        scope: ToolScope<'a>,
+    ) -> BoxFuture<'a, PromptMessage> {
+        Box::pin(async move {
+            let (_, content) = self.run(call, ordinal, scope).await;
+            PromptMessage::ToolResult {
+                call_id: call.id.clone(),
+                content,
+            }
+        })
     }
 }

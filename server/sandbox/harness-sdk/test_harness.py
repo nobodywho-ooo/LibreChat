@@ -39,6 +39,9 @@ class FakeApi(BaseHTTPRequestHandler):
         elif method == "POST" and self.path == f"{prefix}/llm":
             text = '{"text": "Hello!"}' if body["schema"] is not None else "Hello!"
             self._reply(200, {"text": text})
+        elif method == "POST" and self.path == f"{prefix}/tools/spawn_subagent":
+            failed = body["task"] == "fail"
+            self._reply(200, {"text": "There are 3 files.", "failed": failed, "output": None})
         elif method == "POST" and self.path.startswith(f"{prefix}/tools/"):
             self._reply(
                 200,
@@ -138,6 +141,12 @@ class RunTest(unittest.TestCase):
                 )
             ],
         )
+
+    def test_subagent_returns_its_answer_and_raises_when_it_fails(self) -> None:
+        self.assertEqual(self.run_.subagent("Count the files."), "There are 3 files.")
+        self.assertEqual(FakeApi.requests[0][1:], (f"/api/harness-runs/{RUN}/tools/spawn_subagent", TOKEN, {"task": "Count the files."}))
+        with self.assertRaises(harness.HarnessError):
+            self.run_.subagent("fail")
 
     def test_an_exception_in_the_block_fails_the_run_and_still_raises(self) -> None:
         with self.assertRaises(KeyError):

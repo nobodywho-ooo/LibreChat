@@ -1,10 +1,14 @@
-use chat_domain::{Reply, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest};
+use chat_domain::{
+    HarnessRequest, OneDriveRequest, Reply, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest,
+};
 use futures::future::{self, BoxFuture};
 use shared_domain::{ProjectId, UserId};
 
 use crate::{
-    BashService, HarnessService, OneDriveService, PromptMessage, SubagentService, ToolDefinition, ToolFailed,
-    ToolRunner, ToolScope, ToolService, TurnEvent, TurnPorts, WebSearchService,
+    BashService, HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, HarnessService,
+    ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, OneDriveService, PromptMessage,
+    RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL, START_HARNESS_NAME, SubagentService, ToolDefinition, ToolFailed,
+    ToolRunner, ToolScope, ToolService, TurnEvent, TurnPorts, WEB_SEARCH_TOOL, WebSearchService,
 };
 
 #[derive(Clone)]
@@ -56,6 +60,26 @@ impl<P: TurnPorts> Toolbox<P> {
         tools
     }
 
+    pub async fn define_available(&self, project: Option<ProjectId>, user: UserId) -> Vec<ToolDefinition> {
+        let tools = self.select_available(&[Tool::WebSearch, Tool::RunCode], project);
+        self.define(&tools, user).await
+    }
+
+    pub fn find_function_name(request: &ToolRequest) -> &'static str {
+        match request {
+            ToolRequest::WebSearch(_) => WEB_SEARCH_TOOL.name,
+            ToolRequest::RunBash(_) => RUN_BASH_TOOL.name,
+            ToolRequest::OneDrive(OneDriveRequest::Search { .. }) => ONEDRIVE_SEARCH_TOOL.name,
+            ToolRequest::OneDrive(OneDriveRequest::List { .. }) => ONEDRIVE_LIST_TOOL.name,
+            ToolRequest::OneDrive(OneDriveRequest::Import { .. }) => ONEDRIVE_IMPORT_TOOL.name,
+            ToolRequest::SpawnSubagent(_) => SPAWN_SUBAGENT_TOOL.name,
+            ToolRequest::Harness(HarnessRequest::Start { .. }) => START_HARNESS_NAME,
+            ToolRequest::Harness(HarnessRequest::Status { .. }) => HARNESS_STATUS_TOOL.name,
+            ToolRequest::Harness(HarnessRequest::Answer { .. }) => HARNESS_ANSWER_TOOL.name,
+            ToolRequest::Harness(HarnessRequest::Results { .. }) => HARNESS_RESULTS_TOOL.name,
+        }
+    }
+
     pub async fn define(&self, tools: &[Tool], user: UserId) -> Vec<ToolDefinition> {
         let mut definitions = Vec::new();
         for tool in tools {
@@ -102,9 +126,14 @@ impl<P: TurnPorts> Toolbox<P> {
         results
     }
 
-    pub async fn run_one(&self, request: &ToolRequest, scope: ToolScope<'_>) -> (ToolOutcome, String) {
+    pub async fn run_one(
+        &self,
+        request: &ToolRequest,
+        ordinal: usize,
+        scope: ToolScope<'_>,
+    ) -> (ToolOutcome, String) {
         let outcome = self.run(request, scope).await;
-        let content = match self.describe_outcome("", 0, &outcome) {
+        let content = match self.describe_outcome("", ordinal, &outcome) {
             PromptMessage::ToolResult { content, .. } => content,
             _ => String::new(),
         };

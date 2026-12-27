@@ -26,7 +26,7 @@ pub use harness_service::{
     HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, HarnessService, START_HARNESS_NAME,
 };
 pub use harness_tool_service::{
-    HarnessCompletion, HarnessToolResult, HarnessToolService, RunHarnessToolError,
+    HarnessCompletion, HarnessToolResult, HarnessToolService, RecordedToolCall, RunHarnessToolError,
 };
 pub use onedrive_service::{ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, OneDriveService};
 pub use subagent_service::{SPAWN_SUBAGENT_TOOL, SubagentService};

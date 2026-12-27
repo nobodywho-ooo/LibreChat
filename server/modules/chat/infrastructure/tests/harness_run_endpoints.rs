@@ -80,6 +80,10 @@ impl TestApp {
     }
 
     async fn start_run(&self) -> (HarnessRunId, String) {
+        self.start_run_allowing(&["web_search"]).await
+    }
+
+    async fn start_run_allowing(&self, tools: &[&str]) -> (HarnessRunId, String) {
         let mut tx = self.db.write(Actor::System).await.unwrap();
         let started = HarnessRunService::new(PgHarnessRunRepository)
             .start(
@@ -91,7 +95,7 @@ impl TestApp {
                     project_id: self.project,
                     harness: "hello".into(),
                     inputs: "{}".into(),
-                    allowed_tools: vec!["web_search".into()],
+                    allowed_tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
                 },
             )
             .await
@@ -522,6 +526,49 @@ async fn a_harness_calls_only_its_allowed_tools_and_each_call_is_logged(pool: sq
             "tool".to_owned(),
             "web_search".to_owned(),
             json!({ "query": "Ørsted" }),
+            Some(response),
+            None,
+        )]
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_harness_hands_a_task_to_a_subagent_when_its_skill_allows_it(pool: sqlx::PgPool) {
+    let app = TestApp::start(pool).await;
+    let (refused_run, refused_token) = app.start_run().await;
+    let (run, token) = app.start_run_allowing(&["spawn_subagent"]).await;
+    let task = json!({ "task": "Say hello in Czech." });
+
+    let refused = app
+        .call(
+            Method::POST,
+            &format!("/api/harness-runs/{refused_run}/tools/spawn_subagent"),
+            Some(&refused_token),
+            Some(task.clone()),
+        )
+        .await;
+    let answered = app
+        .call(
+            Method::POST,
+            &format!("/api/harness-runs/{run}/tools/spawn_subagent"),
+            Some(&token),
+            Some(task),
+        )
+        .await;
+
+    assert_eq!(refused, (StatusCode::FORBIDDEN, json!({ "code": "forbidden" })));
+    let response = json!({
+        "text": "Ahoj, světe!",
+        "failed": false,
+        "output": { "tool": "subagent", "answer": "Ahoj, světe!" },
+    });
+    assert_eq!(answered, (StatusCode::OK, response.clone()));
+    assert_eq!(
+        app.list_calls(run).await,
+        [(
+            "tool".to_owned(),
+            "spawn_subagent".to_owned(),
+            json!({ "task": "Say hello in Czech." }),
             Some(response),
             None,
         )]

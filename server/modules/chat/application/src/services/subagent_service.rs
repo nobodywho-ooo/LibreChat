@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use chat_domain::{SubagentRequest, ToolCall};
 use futures::StreamExt;
 use futures::future;
@@ -18,14 +20,14 @@ const MAX_SUBAGENT_ROUNDS: usize = 10;
 
 pub const SPAWN_SUBAGENT_TOOL: ToolDefinition = ToolDefinition {
     name: "spawn_subagent",
-    description: concat!(
+    description: Cow::Borrowed(concat!(
         "Hand a task to a subagent: a separate assistant with your other tools and a fresh context ",
         "that sees nothing of this conversation except the task. Use it for work that takes many ",
         "steps or produces long intermediate output, such as searching through files, comparing ",
         "several sources or processing data, so that only its findings come back to you. Write ",
         "the task as a complete brief: what to find or do, what is already known, and what the ",
         "answer should contain. Subagents called together run at the same time."
-    ),
+    )),
     parameters: &[ToolParameter {
         name: "task",
         description: "The complete brief for the subagent.",
@@ -89,7 +91,7 @@ impl<M: LanguageModel> ToolService for SubagentService<M> {
             .tools
             .iter()
             .filter(|tool| tool.name != SPAWN_SUBAGENT_TOOL.name)
-            .copied()
+            .cloned()
             .collect();
         let inner = ToolScope {
             tools: &tools,

@@ -4,6 +4,7 @@
 mod conversation;
 mod drive;
 mod feedback;
+mod harness;
 mod ids;
 mod message;
 mod policy;
@@ -17,6 +18,9 @@ mod web_search;
 pub use conversation::{Conversation, JoinOutcome, ProjectAccess};
 pub use drive::{DriveItem, DriveListing, DriveUnavailable};
 pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
+pub use harness::{
+    HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessSpec, HarnessState, HarnessStatus,
+};
 pub use ids::MessageId;
 pub use message::{Author, ContentPart, Message, MessageStatus};
 pub use policy::ConversationPolicy;

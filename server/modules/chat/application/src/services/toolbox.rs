@@ -3,8 +3,8 @@ use futures::future::{self, BoxFuture};
 use shared_domain::{ProjectId, UserId};
 
 use crate::{
-    BashService, OneDriveService, PromptMessage, SubagentService, ToolDefinition, ToolFailed, ToolRunner,
-    ToolScope, ToolService, TurnEvent, TurnPorts, WebSearchService,
+    BashService, HarnessService, OneDriveService, PromptMessage, SubagentService, ToolDefinition, ToolFailed,
+    ToolRunner, ToolScope, ToolService, TurnEvent, TurnPorts, WebSearchService,
 };
 
 #[derive(Clone)]
@@ -13,6 +13,7 @@ pub struct Toolbox<P: TurnPorts> {
     bash: BashService<P::Sandbox>,
     onedrive: OneDriveService<P::Drive, P::Sandbox>,
     subagent: SubagentService<P::Model>,
+    harness: HarnessService<P::Harness>,
 }
 
 impl<P: TurnPorts> Toolbox<P> {
@@ -21,12 +22,14 @@ impl<P: TurnPorts> Toolbox<P> {
         web_search: Option<P::Search>,
         sandbox: Option<P::Sandbox>,
         onedrive: Option<P::Drive>,
+        harness: Option<P::Harness>,
     ) -> Self {
         Self {
             web_search: WebSearchService::new(web_search),
             bash: BashService::new(sandbox.clone()),
             onedrive: OneDriveService::new(onedrive, sandbox),
             subagent: SubagentService::new(model),
+            harness: HarnessService::new(harness),
         }
     }
 
@@ -37,7 +40,7 @@ impl<P: TurnPorts> Toolbox<P> {
             .filter(|tool| match tool {
                 Tool::WebSearch => self.web_search.is_enabled(project),
                 Tool::RunCode => self.bash.is_enabled(project),
-                Tool::OneDrive | Tool::Subagent => false,
+                Tool::OneDrive | Tool::Subagent | Tool::Harness => false,
             })
             .collect();
         // OneDrive imports land in the sandbox, so it comes with code, not on its own.
@@ -46,6 +49,9 @@ impl<P: TurnPorts> Toolbox<P> {
             if self.subagent.is_enabled(project) {
                 tools.push(Tool::Subagent);
             }
+        }
+        if self.harness.is_enabled(project) {
+            tools.push(Tool::Harness);
         }
         tools
     }
@@ -58,6 +64,7 @@ impl<P: TurnPorts> Toolbox<P> {
                 Tool::RunCode => self.bash.define(user).await,
                 Tool::OneDrive => self.onedrive.define(user).await,
                 Tool::Subagent => self.subagent.define(user).await,
+                Tool::Harness => self.harness.define(user).await,
             });
         }
         definitions
@@ -109,6 +116,9 @@ impl<P: TurnPorts> Toolbox<P> {
             ToolRequest::SpawnSubagent(request) => {
                 Self::to_outcome(self.subagent.run(request, scope).await, ToolOutput::Subagent)
             }
+            ToolRequest::Harness(request) => {
+                Self::to_outcome(self.harness.run(request, scope).await, ToolOutput::Harness)
+            }
         }
     }
 
@@ -130,6 +140,7 @@ impl<P: TurnPorts> Toolbox<P> {
             ToolOutcome::Succeeded(ToolOutput::RunBash(run)) => self.bash.describe(run, ordinal),
             ToolOutcome::Succeeded(ToolOutput::OneDrive(output)) => self.onedrive.describe(output, ordinal),
             ToolOutcome::Succeeded(ToolOutput::Subagent(answer)) => self.subagent.describe(answer, ordinal),
+            ToolOutcome::Succeeded(ToolOutput::Harness(output)) => self.harness.describe(output, ordinal),
             ToolOutcome::Failed => "The tool call failed.".to_owned(),
         };
         PromptMessage::ToolResult {

@@ -32,6 +32,7 @@ pub struct Config {
 pub struct TemporalConfig {
     pub address: String,
     pub namespace: String,
+    pub harnesses_file: Option<PathBuf>,
 }
 
 impl TemporalConfig {
@@ -40,6 +41,7 @@ impl TemporalConfig {
         Some(Self {
             address,
             namespace: Config::read_optional("TEMPORAL_NAMESPACE", "default"),
+            harnesses_file: Config::read_nonempty("HARNESSES_FILE").map(PathBuf::from),
         })
     }
 }

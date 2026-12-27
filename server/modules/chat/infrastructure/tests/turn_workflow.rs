@@ -50,7 +50,7 @@ async fn a_turn_run_by_temporal_stores_its_reply_and_title(pool: sqlx::PgPool) {
         .await
         .unwrap();
     let vllm = FakeVllm::start(None, TEXT_REPLY).await;
-    let chat = Chat::new(db.clone(), vllm.connect(None), None, None, None)
+    let chat = Chat::new(db.clone(), vllm.connect(None), None, None, None, None)
         .attach_turn_workflows(TurnWorkflows::from_client(env.client().clone()));
     let mut worker = chat.build_turn_worker().unwrap().unwrap();
 

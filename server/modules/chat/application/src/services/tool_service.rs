@@ -2,7 +2,7 @@ use std::future::Future;
 
 use chat_domain::ToolCall;
 use futures::future::BoxFuture;
-use shared_domain::{ProjectId, UserId};
+use shared_domain::{ConversationId, ProjectId, UserId};
 
 use crate::{PromptMessage, ToolDefinition};
 
@@ -11,6 +11,7 @@ pub struct ToolFailed;
 
 #[derive(Clone, Copy)]
 pub struct ToolScope<'a> {
+    pub conversation: ConversationId,
     pub project: Option<ProjectId>,
     pub user: UserId,
     pub brief: Option<&'a str>,

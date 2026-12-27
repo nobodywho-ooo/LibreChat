@@ -1,7 +1,7 @@
 use anyhow::Context;
 use chat_infrastructure::{
-    Chat, EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, TurnWorkflows, VllmClient,
-    WebSearchClient,
+    Chat, EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, TemporalHarnessRuntime,
+    TurnWorkflows, VllmClient, WebSearchClient,
 };
 use files_infrastructure::{
     Files, HostProjectWorkspace, PgFileJobs, PgProjectMemberRepository, PgUserNameRepository,
@@ -50,12 +50,28 @@ async fn main() -> anyhow::Result<()> {
         _ => None,
     };
 
-    let mut chat = Chat::new(db.clone(), model, web_search, sandbox, onedrive);
-    if let Some(temporal) = &config.temporal {
-        let workflows = TurnWorkflows::connect(&temporal.address, &temporal.namespace)
-            .await
-            .with_context(|| format!("connecting to Temporal at {}", temporal.address))?;
-        chat = chat.attach_turn_workflows(workflows);
+    let temporal = match &config.temporal {
+        Some(temporal) => Some(
+            TurnWorkflows::connect_client(&temporal.address, &temporal.namespace)
+                .await
+                .with_context(|| format!("connecting to Temporal at {}", temporal.address))?,
+        ),
+        None => None,
+    };
+    let harness = match (
+        &temporal,
+        config.temporal.as_ref().and_then(|t| t.harnesses_file.as_ref()),
+    ) {
+        (Some(client), Some(path)) => {
+            let harnesses = TemporalHarnessRuntime::read_harnesses(path)
+                .with_context(|| format!("reading {}", path.display()))?;
+            Some(TemporalHarnessRuntime::new(client.clone(), harnesses))
+        }
+        _ => None,
+    };
+    let mut chat = Chat::new(db.clone(), model, web_search, sandbox, onedrive, harness);
+    if let Some(client) = temporal {
+        chat = chat.attach_turn_workflows(TurnWorkflows::from_client(client));
     }
     let worker = chat.build_turn_worker().transpose()?;
 

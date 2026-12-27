@@ -165,15 +165,14 @@ pub struct TurnWorkflows {
 }
 
 impl TurnWorkflows {
-    pub async fn connect(address: &str, namespace: &str) -> Result<Self, TemporalError> {
+    pub async fn connect_client(address: &str, namespace: &str) -> Result<Client, TemporalError> {
         let target: Url = address.parse().map_err(Self::to_error)?;
-        let client = Client::connect(
+        Client::connect(
             ConnectionOptions::new(target).build(),
             ClientOptions::new(namespace).build(),
         )
         .await
-        .map_err(Self::to_error)?;
-        Ok(Self { client })
+        .map_err(Self::to_error)
     }
 
     pub fn from_client(client: Client) -> Self {

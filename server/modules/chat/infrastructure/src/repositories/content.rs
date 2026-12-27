@@ -1,9 +1,11 @@
 use chat_domain::{
-    CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, OneDriveOutput, OneDriveRequest,
+    CodeRun, ContentPart, DriveItem, DriveListing, DriveUnavailable, HarnessOutput, HarnessRequest,
+    HarnessResult, HarnessRunId, HarnessState, HarnessStatus, OneDriveOutput, OneDriveRequest,
     RunBashRequest, SubagentRequest, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
     WebSearchRequest, WebSource,
 };
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -34,6 +36,10 @@ pub(crate) enum ToolRequestJson {
     OneDriveList { folder: Option<String> },
     OneDriveImport { file: String, path: Option<String> },
     SpawnSubagent { task: String },
+    StartHarness { harness: String, inputs: String },
+    HarnessStatus { run: String },
+    HarnessAnswer { run: String, text: String },
+    HarnessResults { run: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +84,53 @@ pub(crate) enum ToolOutputJson {
     Subagent {
         answer: String,
     },
+    Harness {
+        result: HarnessOutputJson,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum HarnessOutputJson {
+    Started {
+        run: Uuid,
+        harness: String,
+    },
+    Status {
+        status: HarnessStatusJson,
+    },
+    Answered,
+    Results {
+        summary: String,
+        outputs: Vec<String>,
+        open_questions: Vec<String>,
+    },
+    NotFinished {
+        status: HarnessStatusJson,
+    },
+    UnknownHarness,
+    InvalidInputs {
+        reason: String,
+    },
+    NotFound,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct HarnessStatusJson {
+    state: HarnessStateJson,
+    phase: String,
+    progress: Option<u8>,
+    question: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HarnessStateJson {
+    Running,
+    WaitingForAnswer,
+    Done,
+    Failed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +210,18 @@ impl From<&ToolRequest> for ToolRequestJson {
             ToolRequest::SpawnSubagent(SubagentRequest { task }) => {
                 Self::SpawnSubagent { task: task.clone() }
             }
+            ToolRequest::Harness(HarnessRequest::Start { harness, inputs }) => Self::StartHarness {
+                harness: harness.clone(),
+                inputs: inputs.clone(),
+            },
+            ToolRequest::Harness(HarnessRequest::Status { run }) => Self::HarnessStatus { run: run.clone() },
+            ToolRequest::Harness(HarnessRequest::Answer { run, text }) => Self::HarnessAnswer {
+                run: run.clone(),
+                text: text.clone(),
+            },
+            ToolRequest::Harness(HarnessRequest::Results { run }) => {
+                Self::HarnessResults { run: run.clone() }
+            }
         }
     }
 }
@@ -175,6 +240,14 @@ impl From<ToolRequestJson> for ToolRequest {
                 Self::OneDrive(OneDriveRequest::Import { file, path })
             }
             ToolRequestJson::SpawnSubagent { task } => Self::SpawnSubagent(SubagentRequest { task }),
+            ToolRequestJson::StartHarness { harness, inputs } => {
+                Self::Harness(HarnessRequest::Start { harness, inputs })
+            }
+            ToolRequestJson::HarnessStatus { run } => Self::Harness(HarnessRequest::Status { run }),
+            ToolRequestJson::HarnessAnswer { run, text } => {
+                Self::Harness(HarnessRequest::Answer { run, text })
+            }
+            ToolRequestJson::HarnessResults { run } => Self::Harness(HarnessRequest::Results { run }),
         }
     }
 }
@@ -228,6 +301,9 @@ impl From<&ToolOutput> for ToolOutputJson {
             ToolOutput::Subagent(answer) => Self::Subagent {
                 answer: answer.clone(),
             },
+            ToolOutput::Harness(output) => Self::Harness {
+                result: output.into(),
+            },
         }
     }
 }
@@ -280,6 +356,95 @@ impl From<ToolOutputJson> for ToolOutput {
                 Self::OneDrive(OneDriveOutput::Unavailable(reason.into()))
             }
             ToolOutputJson::Subagent { answer } => Self::Subagent(answer),
+            ToolOutputJson::Harness { result } => Self::Harness(result.into()),
+        }
+    }
+}
+
+impl From<&HarnessOutput> for HarnessOutputJson {
+    fn from(output: &HarnessOutput) -> Self {
+        match output {
+            HarnessOutput::Started { run, harness } => Self::Started {
+                run: run.0,
+                harness: harness.clone(),
+            },
+            HarnessOutput::Status(status) => Self::Status {
+                status: status.into(),
+            },
+            HarnessOutput::Answered => Self::Answered,
+            HarnessOutput::Results(result) => Self::Results {
+                summary: result.summary.clone(),
+                outputs: result.outputs.clone(),
+                open_questions: result.open_questions.clone(),
+            },
+            HarnessOutput::NotFinished(status) => Self::NotFinished {
+                status: status.into(),
+            },
+            HarnessOutput::UnknownHarness => Self::UnknownHarness,
+            HarnessOutput::InvalidInputs(reason) => Self::InvalidInputs {
+                reason: reason.clone(),
+            },
+            HarnessOutput::NotFound => Self::NotFound,
+        }
+    }
+}
+
+impl From<HarnessOutputJson> for HarnessOutput {
+    fn from(output: HarnessOutputJson) -> Self {
+        match output {
+            HarnessOutputJson::Started { run, harness } => Self::Started {
+                run: HarnessRunId(run),
+                harness,
+            },
+            HarnessOutputJson::Status { status } => Self::Status(status.into()),
+            HarnessOutputJson::Answered => Self::Answered,
+            HarnessOutputJson::Results {
+                summary,
+                outputs,
+                open_questions,
+            } => Self::Results(HarnessResult {
+                summary,
+                outputs,
+                open_questions,
+            }),
+            HarnessOutputJson::NotFinished { status } => Self::NotFinished(status.into()),
+            HarnessOutputJson::UnknownHarness => Self::UnknownHarness,
+            HarnessOutputJson::InvalidInputs { reason } => Self::InvalidInputs(reason),
+            HarnessOutputJson::NotFound => Self::NotFound,
+        }
+    }
+}
+
+impl From<&HarnessStatus> for HarnessStatusJson {
+    fn from(status: &HarnessStatus) -> Self {
+        Self {
+            state: match status.state {
+                HarnessState::Running => HarnessStateJson::Running,
+                HarnessState::WaitingForAnswer => HarnessStateJson::WaitingForAnswer,
+                HarnessState::Done => HarnessStateJson::Done,
+                HarnessState::Failed => HarnessStateJson::Failed,
+            },
+            phase: status.phase.clone(),
+            progress: status.progress,
+            question: status.question.clone(),
+            error: status.error.clone(),
+        }
+    }
+}
+
+impl From<HarnessStatusJson> for HarnessStatus {
+    fn from(status: HarnessStatusJson) -> Self {
+        Self {
+            state: match status.state {
+                HarnessStateJson::Running => HarnessState::Running,
+                HarnessStateJson::WaitingForAnswer => HarnessState::WaitingForAnswer,
+                HarnessStateJson::Done => HarnessState::Done,
+                HarnessStateJson::Failed => HarnessState::Failed,
+            },
+            phase: status.phase,
+            progress: status.progress,
+            question: status.question,
+            error: status.error,
         }
     }
 }

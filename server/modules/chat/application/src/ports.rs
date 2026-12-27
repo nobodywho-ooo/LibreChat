@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::future::Future;
 
 use chat_domain::{
-    Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, Message,
-    MessageId, ProjectAccess, Thread, Title, ToolCall, WebSource,
+    Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, HarnessResult,
+    HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess, Thread, Title, ToolCall,
+    WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
@@ -195,10 +197,10 @@ impl PromptMessage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolDefinition {
     pub name: &'static str,
-    pub description: &'static str,
+    pub description: Cow<'static, str>,
     pub parameters: &'static [ToolParameter],
 }
 
@@ -274,6 +276,51 @@ pub struct DriveDownload {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HarnessRunKey {
+    pub conversation: ConversationId,
+    pub run: HarnessRunId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessStart {
+    pub key: HarnessRunKey,
+    pub spec: HarnessSpec,
+    pub inputs: String,
+    pub user: UserId,
+    pub project: Option<ProjectId>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum HarnessError {
+    #[error("invalid harness inputs: {0}")]
+    InvalidInputs(String),
+    #[error("harness runtime: {0}")]
+    Failed(String),
+}
+
+pub trait HarnessRuntime: Send + Sync {
+    fn list_harnesses(&self) -> &[HarnessSpec];
+
+    fn start(&self, start: HarnessStart) -> impl Future<Output = Result<(), HarnessError>> + Send;
+
+    fn find_status(
+        &self,
+        key: HarnessRunKey,
+    ) -> impl Future<Output = Result<Option<HarnessStatus>, HarnessError>> + Send;
+
+    fn send_answer(
+        &self,
+        key: HarnessRunKey,
+        text: &str,
+    ) -> impl Future<Output = Result<bool, HarnessError>> + Send;
+
+    fn find_result(
+        &self,
+        key: HarnessRunKey,
+    ) -> impl Future<Output = Result<Option<HarnessResult>, HarnessError>> + Send;
+}
+
 pub trait OneDrive: Send + Sync {
     fn check_connected(&self, user: UserId) -> impl Future<Output = Result<bool, OneDriveError>> + Send;
 
@@ -311,6 +358,7 @@ pub trait TurnPorts: Clone + Send + Sync + 'static {
     type Search: WebSearch + Clone;
     type Sandbox: CodeSandbox + Clone;
     type Drive: OneDrive + Clone;
+    type Harness: HarnessRuntime + Clone;
     type Jobs: ChatJobs + Clone;
 }
 

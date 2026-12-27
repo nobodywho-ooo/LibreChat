@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use chat_domain::{CodeRun, RunBashRequest};
 use shared_domain::{ProjectId, UserId};
 
@@ -5,7 +7,7 @@ use crate::{CodeSandbox, ToolDefinition, ToolFailed, ToolParameter, ToolScope, T
 
 pub const RUN_BASH_TOOL: ToolDefinition = ToolDefinition {
     name: "run_bash",
-    description: concat!(
+    description: Cow::Borrowed(concat!(
         "Run a Bash script on this project's sandbox, a Linux machine that keeps its files in the ",
         "working directory /workspace between runs. /workspace holds the project's files, which its ",
         "members also see in the project's file browser: save there what you make for them. Files ",
@@ -21,7 +23,7 @@ pub const RUN_BASH_TOOL: ToolDefinition = ToolDefinition {
         "addresses: download a file with `curl -fL -o <name> <url>`, and `pip install` puts ",
         "packages in your home directory. Standard output and standard error ",
         "are returned, each cut off after 16 KB, and a run is stopped after a time limit."
-    ),
+    )),
     parameters: &[ToolParameter {
         name: "command",
         description: "The Bash script to run.",

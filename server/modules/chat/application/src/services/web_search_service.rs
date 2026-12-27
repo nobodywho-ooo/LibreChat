@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use chat_domain::{WebSearchRequest, WebSource};
 use shared_domain::{ProjectId, UserId};
 
@@ -8,7 +10,7 @@ use crate::{ToolDefinition, ToolFailed, ToolParameter, ToolScope, ToolService, W
 // is the source's position within that search.
 pub const WEB_SEARCH_TOOL: ToolDefinition = ToolDefinition {
     name: "web_search",
-    description: concat!(
+    description: Cow::Borrowed(concat!(
         "Search the web for current information or anything beyond your own knowledge. ",
         "For questions you can answer reliably on your own, answer without searching.\n\n",
         "Every result has a citation anchor. Cite every non-obvious fact or quote with the anchor ",
@@ -18,7 +20,7 @@ pub const WEB_SEARCH_TOOL: ToolDefinition = ToolDefinition {
         "- A group: \"Statement. \\ue200\\ue202turn0search0\\ue202turn0search1\\ue201\"\n",
         "- A quoted passage: \"\\ue203Cited text.\\ue204\\ue202turn0search0\"\n\n",
         "Never cite with markdown links, [1] or footnotes.",
-    ),
+    )),
     parameters: &[ToolParameter {
         name: "query",
         description: "What to search for.",

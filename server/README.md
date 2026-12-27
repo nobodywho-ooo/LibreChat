@@ -47,7 +47,8 @@ private ones. The image points HTTP clients at the proxy.
 
 With `TEMPORAL_ADDRESS` set, the api runs chat turns as Temporal workflows and
 hosts their worker itself, so a turn survives an api restart; without it, turns
-run in memory as before.
+run in memory as before. `HARNESSES_FILE` lists the harnesses the agent can start
+as workflows of their own (`docs/harnesses.md`).
 
 Point the Vite dev server at it:
 

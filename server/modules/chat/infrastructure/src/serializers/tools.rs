@@ -1,6 +1,6 @@
 use chat_domain::{
-    CodeRun, ConversationId, MessageId, OneDriveOutput, OneDriveRequest, RunBashRequest, SubagentRequest,
-    Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSearchRequest,
+    CodeRun, ConversationId, HarnessOutput, HarnessRequest, MessageId, OneDriveOutput, OneDriveRequest,
+    RunBashRequest, SubagentRequest, Tool, ToolCall, ToolOutcome, ToolOutput, ToolRequest, WebSearchRequest,
 };
 use serde_json::{Value, json};
 
@@ -10,6 +10,10 @@ const ONEDRIVE_SEARCH: &str = "onedrive_search";
 const ONEDRIVE_LIST: &str = "onedrive_list";
 const ONEDRIVE_IMPORT: &str = "onedrive_import";
 const SPAWN_SUBAGENT: &str = "spawn_subagent";
+const START_HARNESS: &str = "start_harness";
+const HARNESS_STATUS: &str = "harness_status";
+const HARNESS_ANSWER: &str = "harness_answer";
+const HARNESS_RESULTS: &str = "harness_results";
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown tool")]
@@ -99,6 +103,14 @@ impl ToolSerializer {
                 (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
             }
             ToolRequest::SpawnSubagent(SubagentRequest { task }) => (SPAWN_SUBAGENT, json!({ "task": task })),
+            ToolRequest::Harness(HarnessRequest::Start { harness, inputs }) => {
+                (START_HARNESS, json!({ "harness": harness, "inputs": inputs }))
+            }
+            ToolRequest::Harness(HarnessRequest::Status { run }) => (HARNESS_STATUS, json!({ "run": run })),
+            ToolRequest::Harness(HarnessRequest::Answer { run, text }) => {
+                (HARNESS_ANSWER, json!({ "run": run, "text": text }))
+            }
+            ToolRequest::Harness(HarnessRequest::Results { run }) => (HARNESS_RESULTS, json!({ "run": run })),
         }
     }
 
@@ -125,7 +137,29 @@ impl ToolSerializer {
                 format!("Error processing tool {name}: OneDrive is not connected")
             }
             ToolOutcome::Succeeded(ToolOutput::Subagent(answer)) => answer.clone(),
+            ToolOutcome::Succeeded(ToolOutput::Harness(output)) => Self::summarize_harness(output),
             ToolOutcome::Failed => format!("Error processing tool {name}"),
+        }
+    }
+
+    fn summarize_harness(output: &HarnessOutput) -> String {
+        match output {
+            HarnessOutput::Started { run, harness } => format!("Started {harness} as run {run}."),
+            HarnessOutput::Status(status) | HarnessOutput::NotFinished(status) => {
+                let mut summary = status.phase.clone();
+                if let Some(progress) = status.progress {
+                    summary.push_str(&format!(" ({progress}%)"));
+                }
+                if let Some(question) = &status.question {
+                    summary.push_str(&format!("\n{question}"));
+                }
+                summary
+            }
+            HarnessOutput::Answered => "Answer recorded.".to_owned(),
+            HarnessOutput::Results(result) => result.summary.clone(),
+            HarnessOutput::UnknownHarness => "Unknown harness.".to_owned(),
+            HarnessOutput::InvalidInputs(reason) => format!("Inputs rejected: {reason}"),
+            HarnessOutput::NotFound => "Run not found.".to_owned(),
         }
     }
 

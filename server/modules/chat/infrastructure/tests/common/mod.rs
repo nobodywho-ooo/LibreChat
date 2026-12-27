@@ -6,12 +6,14 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use chat_application::{
-    CodeSandbox, CodeSandboxError, Delta, DriveDownload, FeedbackService, LanguageModel, LanguageModelError,
-    ModelEvent, ModelEventStream, OneDrive, OneDriveError, PromptMessage, StartTurn, StartedTurn,
-    ToolDefinition, Toolbox, TurnPorts, TurnService, WebSearch, WebSearchError,
+    CodeSandbox, CodeSandboxError, Delta, DriveDownload, FeedbackService, HarnessError, HarnessRunKey,
+    HarnessRuntime, HarnessStart, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, OneDrive,
+    OneDriveError, PromptMessage, StartTurn, StartedTurn, ToolDefinition, Toolbox, TurnPorts, TurnService,
+    WebSearch, WebSearchError,
 };
 use chat_domain::{
-    CodeRun, ConversationId, DriveListing, DriveUnavailable, MessageId, MessageText, WebSource,
+    CodeRun, ConversationId, DriveListing, DriveUnavailable, HarnessResult, HarnessSpec, HarnessStatus,
+    MessageId, MessageText, WebSource,
 };
 use chat_infrastructure::{
     Chat, Conversations, PgChatJobs, PgConversationRepository, PgMessageFeedbackRepository,
@@ -33,6 +35,7 @@ impl TurnPorts for TestTurnPorts {
     type Search = FakeWebSearch;
     type Sandbox = FakeSandbox;
     type Drive = FakeOneDrive;
+    type Harness = FakeHarnessRuntime;
     type Jobs = PgChatJobs;
 }
 
@@ -81,7 +84,7 @@ pub fn build_turn_service(model: FakeModel) -> Turns {
         PgConversationRepository,
         PgMessageRepository,
         model.clone(),
-        Toolbox::new(model, None, None, None),
+        Toolbox::new(model, None, None, None, None),
         PgChatJobs,
     )
 }
@@ -91,7 +94,7 @@ pub fn build_turn_service_with_search(model: FakeModel, web_search: FakeWebSearc
         PgConversationRepository,
         PgMessageRepository,
         model.clone(),
-        Toolbox::new(model, Some(web_search), None, None),
+        Toolbox::new(model, Some(web_search), None, None, None),
         PgChatJobs,
     )
 }
@@ -273,7 +276,7 @@ pub fn build_turn_service_with_sandbox(model: FakeModel, sandbox: FakeSandbox) -
         PgConversationRepository,
         PgMessageRepository,
         model.clone(),
-        Toolbox::new(model, None, Some(sandbox), None),
+        Toolbox::new(model, None, Some(sandbox), None, None),
         PgChatJobs,
     )
 }
@@ -343,7 +346,7 @@ pub fn build_turn_service_with_onedrive(
         PgConversationRepository,
         PgMessageRepository,
         model.clone(),
-        Toolbox::new(model, None, Some(sandbox), Some(onedrive)),
+        Toolbox::new(model, None, Some(sandbox), Some(onedrive), None),
         PgChatJobs,
     )
 }
@@ -410,5 +413,81 @@ impl OneDrive for FakeOneDrive {
     async fn find_download(&self, user: UserId, _file: &str) -> Result<DriveDownload, OneDriveError> {
         self.record_call(user)?;
         Ok(self.download.clone())
+    }
+}
+
+pub fn build_turn_service_with_harness(model: FakeModel, harness: FakeHarnessRuntime) -> Turns {
+    Turns::new(
+        PgConversationRepository,
+        PgMessageRepository,
+        model.clone(),
+        Toolbox::new(model, None, None, None, Some(harness)),
+        PgChatJobs,
+    )
+}
+
+#[derive(Clone, Default)]
+pub struct FakeHarnessRuntime {
+    harnesses: Vec<HarnessSpec>,
+    status: Option<HarnessStatus>,
+    result: Option<HarnessResult>,
+    starts: Arc<Mutex<Vec<HarnessStart>>>,
+    answers: Arc<Mutex<Vec<(HarnessRunKey, String)>>>,
+}
+
+impl FakeHarnessRuntime {
+    pub fn offering(harnesses: Vec<HarnessSpec>) -> Self {
+        Self {
+            harnesses,
+            ..Self::default()
+        }
+    }
+
+    pub fn reporting(self, status: HarnessStatus, result: Option<HarnessResult>) -> Self {
+        Self {
+            status: Some(status),
+            result,
+            ..self
+        }
+    }
+
+    pub fn take_starts(&self) -> Vec<HarnessStart> {
+        std::mem::take(&mut self.starts.lock().unwrap())
+    }
+
+    pub fn take_answers(&self) -> Vec<(HarnessRunKey, String)> {
+        std::mem::take(&mut self.answers.lock().unwrap())
+    }
+}
+
+impl HarnessRuntime for FakeHarnessRuntime {
+    fn list_harnesses(&self) -> &[HarnessSpec] {
+        &self.harnesses
+    }
+
+    async fn start(&self, start: HarnessStart) -> Result<(), HarnessError> {
+        if !start.inputs.trim_start().starts_with('{') {
+            return Err(HarnessError::InvalidInputs(
+                "the inputs must be a JSON object".into(),
+            ));
+        }
+        self.starts.lock().unwrap().push(start);
+        Ok(())
+    }
+
+    async fn find_status(&self, _key: HarnessRunKey) -> Result<Option<HarnessStatus>, HarnessError> {
+        Ok(self.status.clone())
+    }
+
+    async fn send_answer(&self, key: HarnessRunKey, text: &str) -> Result<bool, HarnessError> {
+        if self.status.is_none() {
+            return Ok(false);
+        }
+        self.answers.lock().unwrap().push((key, text.to_owned()));
+        Ok(true)
+    }
+
+    async fn find_result(&self, _key: HarnessRunKey) -> Result<Option<HarnessResult>, HarnessError> {
+        Ok(self.result.clone())
     }
 }

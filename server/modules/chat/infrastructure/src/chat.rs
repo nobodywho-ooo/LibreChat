@@ -8,8 +8,8 @@ use shared_domain::Actor;
 
 use crate::{
     EngineCodeSandbox, Frame, Generation, Generations, GraphOneDrive, PgChatJobs, PgConversationRepository,
-    PgMessageFeedbackRepository, PgMessageRepository, TemporalError, TurnInput, TurnRunner, TurnWorker,
-    TurnWorkflows, UserEvent, UserEvents, VllmClient, WebSearchClient,
+    PgMessageFeedbackRepository, PgMessageRepository, TemporalError, TemporalHarnessRuntime, TurnInput,
+    TurnRunner, TurnWorker, TurnWorkflows, UserEvent, UserEvents, VllmClient, WebSearchClient,
 };
 
 #[derive(Clone)]
@@ -22,6 +22,7 @@ impl TurnPorts for ChatTurnPorts {
     type Search = WebSearchClient;
     type Sandbox = EngineCodeSandbox;
     type Drive = GraphOneDrive;
+    type Harness = TemporalHarnessRuntime;
     type Jobs = PgChatJobs;
 }
 
@@ -59,12 +60,13 @@ impl Chat {
         web_search: Option<WebSearchClient>,
         sandbox: Option<EngineCodeSandbox>,
         onedrive: Option<GraphOneDrive>,
+        harness: Option<TemporalHarnessRuntime>,
     ) -> Self {
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,
             model.clone(),
-            Toolbox::new(model, web_search, sandbox, onedrive),
+            Toolbox::new(model, web_search, sandbox, onedrive, harness),
             PgChatJobs,
         );
         let generations = Generations::default();

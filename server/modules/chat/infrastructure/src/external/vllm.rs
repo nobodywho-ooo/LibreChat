@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use chat_application::{
-    Delta, LanguageModel, LanguageModelError, ModelEvent, ModelEventStream, ONEDRIVE_IMPORT_TOOL,
-    ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, PromptMessage, RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL,
-    ToolDefinition, WEB_SEARCH_TOOL,
+    Delta, HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, LanguageModel, LanguageModelError,
+    ModelEvent, ModelEventStream, ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL,
+    PromptMessage, RUN_BASH_TOOL, SPAWN_SUBAGENT_TOOL, START_HARNESS_NAME, ToolDefinition, WEB_SEARCH_TOOL,
 };
 use chat_domain::{
-    OneDriveRequest, RunBashRequest, SubagentRequest, ToolCall, ToolRequest, WebSearchRequest,
+    HarnessRequest, OneDriveRequest, RunBashRequest, SubagentRequest, ToolCall, ToolRequest, WebSearchRequest,
 };
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
@@ -21,6 +21,10 @@ const ONEDRIVE_SEARCH: &str = ONEDRIVE_SEARCH_TOOL.name;
 const ONEDRIVE_LIST: &str = ONEDRIVE_LIST_TOOL.name;
 const ONEDRIVE_IMPORT: &str = ONEDRIVE_IMPORT_TOOL.name;
 const SPAWN_SUBAGENT: &str = SPAWN_SUBAGENT_TOOL.name;
+const START_HARNESS: &str = START_HARNESS_NAME;
+const HARNESS_STATUS: &str = HARNESS_STATUS_TOOL.name;
+const HARNESS_ANSWER: &str = HARNESS_ANSWER_TOOL.name;
+const HARNESS_RESULTS: &str = HARNESS_RESULTS_TOOL.name;
 
 #[derive(Clone)]
 pub struct VllmClient {
@@ -96,6 +100,14 @@ impl OpenAiJson {
                 (ONEDRIVE_IMPORT, json!({ "file": file, "path": path }))
             }
             ToolRequest::SpawnSubagent(SubagentRequest { task }) => (SPAWN_SUBAGENT, json!({ "task": task })),
+            ToolRequest::Harness(HarnessRequest::Start { harness, inputs }) => {
+                (START_HARNESS, json!({ "harness": harness, "inputs": inputs }))
+            }
+            ToolRequest::Harness(HarnessRequest::Status { run }) => (HARNESS_STATUS, json!({ "run": run })),
+            ToolRequest::Harness(HarnessRequest::Answer { run, text }) => {
+                (HARNESS_ANSWER, json!({ "run": run, "text": text }))
+            }
+            ToolRequest::Harness(HarnessRequest::Results { run }) => (HARNESS_RESULTS, json!({ "run": run })),
         };
         json!({
             "id": call.id,
@@ -189,6 +201,23 @@ struct SpawnSubagentArguments {
     task: String,
 }
 
+#[derive(Deserialize)]
+struct StartHarnessArguments {
+    harness: String,
+    inputs: Value,
+}
+
+#[derive(Deserialize)]
+struct HarnessRunArguments {
+    run: String,
+}
+
+#[derive(Deserialize)]
+struct HarnessAnswerArguments {
+    run: String,
+    text: String,
+}
+
 #[derive(Default)]
 struct PendingToolCall {
     id: String,
@@ -248,6 +277,33 @@ impl PendingToolCall {
             SPAWN_SUBAGENT => {
                 let arguments: SpawnSubagentArguments = self.parse_arguments()?;
                 ToolRequest::SpawnSubagent(SubagentRequest { task: arguments.task })
+            }
+            START_HARNESS => {
+                let arguments: StartHarnessArguments = self.parse_arguments()?;
+                // The schema asks for a JSON string, but models often send the object itself.
+                let inputs = match arguments.inputs {
+                    Value::String(text) => text,
+                    other => other.to_string(),
+                };
+                ToolRequest::Harness(HarnessRequest::Start {
+                    harness: arguments.harness,
+                    inputs,
+                })
+            }
+            HARNESS_STATUS => {
+                let arguments: HarnessRunArguments = self.parse_arguments()?;
+                ToolRequest::Harness(HarnessRequest::Status { run: arguments.run })
+            }
+            HARNESS_ANSWER => {
+                let arguments: HarnessAnswerArguments = self.parse_arguments()?;
+                ToolRequest::Harness(HarnessRequest::Answer {
+                    run: arguments.run,
+                    text: arguments.text,
+                })
+            }
+            HARNESS_RESULTS => {
+                let arguments: HarnessRunArguments = self.parse_arguments()?;
+                ToolRequest::Harness(HarnessRequest::Results { run: arguments.run })
             }
             other => {
                 return Err(LanguageModelError(format!(

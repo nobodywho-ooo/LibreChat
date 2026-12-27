@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use chat_domain::{CodeRun, DriveListing, DriveUnavailable, OneDriveOutput, OneDriveRequest};
 use shared_domain::{ProjectId, UserId};
 
@@ -7,11 +9,11 @@ use crate::{
 
 pub const ONEDRIVE_SEARCH_TOOL: ToolDefinition = ToolDefinition {
     name: "onedrive_search",
-    description: concat!(
+    description: Cow::Borrowed(concat!(
         "Search the user's OneDrive and the files shared with them, by file name and content. ",
         "Each item has an id for onedrive_list (folders) and onedrive_import (files). ",
         "Only what the user can open is visible."
-    ),
+    )),
     parameters: &[ToolParameter {
         name: "query",
         description: "Words to search for.",
@@ -21,11 +23,11 @@ pub const ONEDRIVE_SEARCH_TOOL: ToolDefinition = ToolDefinition {
 
 pub const ONEDRIVE_LIST_TOOL: ToolDefinition = ToolDefinition {
     name: "onedrive_list",
-    description: concat!(
+    description: Cow::Borrowed(concat!(
         "List a folder of the user's OneDrive: its files and subfolders. ",
         "Each item has an id for onedrive_list (folders) and onedrive_import (files). ",
         "Only what the user can open is visible."
-    ),
+    )),
     parameters: &[ToolParameter {
         name: "folder",
         description: "The folder's id from an earlier listing or search. Omit it for the top of the user's OneDrive.",
@@ -35,10 +37,10 @@ pub const ONEDRIVE_LIST_TOOL: ToolDefinition = ToolDefinition {
 
 pub const ONEDRIVE_IMPORT_TOOL: ToolDefinition = ToolDefinition {
     name: "onedrive_import",
-    description: concat!(
+    description: Cow::Borrowed(concat!(
         "Copy a file from the user's OneDrive into the project's /workspace, where run_bash can ",
         "read it and members see it in the project's files. It never overwrites a file."
-    ),
+    )),
     parameters: &[
         ToolParameter {
             name: "file",

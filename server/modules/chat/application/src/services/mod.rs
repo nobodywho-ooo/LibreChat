@@ -1,6 +1,7 @@
 mod bash_service;
 mod conversation_service;
 mod feedback_service;
+mod harness_service;
 mod onedrive_service;
 mod subagent_service;
 mod tool_service;
@@ -15,6 +16,9 @@ pub use conversation_service::{
     RenameConversationError,
 };
 pub use feedback_service::{FeedbackService, RatedMessage, SetFeedbackError};
+pub use harness_service::{
+    HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, HarnessService, START_HARNESS_NAME,
+};
 pub use onedrive_service::{ONEDRIVE_IMPORT_TOOL, ONEDRIVE_LIST_TOOL, ONEDRIVE_SEARCH_TOOL, OneDriveService};
 pub use subagent_service::{SPAWN_SUBAGENT_TOOL, SubagentService};
 pub use tool_service::{ToolFailed, ToolRunner, ToolScope, ToolService};

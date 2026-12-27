@@ -1,4 +1,4 @@
-use crate::{DriveListing, DriveUnavailable, PartIndex, WebSource};
+use crate::{DriveListing, DriveUnavailable, HarnessOutput, HarnessRequest, PartIndex, WebSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Tool {
@@ -6,6 +6,7 @@ pub enum Tool {
     RunCode,
     OneDrive,
     Subagent,
+    Harness,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -20,6 +21,7 @@ pub enum ToolRequest {
     RunBash(RunBashRequest),
     OneDrive(OneDriveRequest),
     SpawnSubagent(SubagentRequest),
+    Harness(HarnessRequest),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -50,6 +52,7 @@ pub enum ToolOutput {
     RunBash(CodeRun),
     OneDrive(OneDriveOutput),
     Subagent(String),
+    Harness(HarnessOutput),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

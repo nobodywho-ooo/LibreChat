@@ -309,6 +309,7 @@ impl<P: TurnPorts> TurnService<P> {
     ) -> RoundEnd {
         let tools = self.tools.define(&turn.tools, turn.user).await;
         let scope = ToolScope {
+            conversation: turn.conversation_id,
             project: turn.project,
             user: turn.user,
             brief: turn.brief.as_deref(),

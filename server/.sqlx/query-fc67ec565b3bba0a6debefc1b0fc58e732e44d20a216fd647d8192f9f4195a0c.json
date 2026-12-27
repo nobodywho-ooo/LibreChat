@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, conversation_id, project_id, started_by, harness, inputs::text AS \"inputs!\",\n                      status AS \"status: StatusRow\", phase, progress, question, answer, result, error\n               FROM harness_runs WHERE id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "conversation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "project_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "started_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "harness",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "inputs!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "status: StatusRow",
+        "type_info": {
+          "Custom": {
+            "name": "harness_run_status",
+            "kind": {
+              "Enum": ["running", "waiting_for_answer", "done", "failed"]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "phase",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "progress",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 9,
+        "name": "question",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "answer",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "result",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 12,
+        "name": "error",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid"]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fc67ec565b3bba0a6debefc1b0fc58e732e44d20a216fd647d8192f9f4195a0c"
+}

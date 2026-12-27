@@ -5,6 +5,7 @@ mod conversation;
 mod drive;
 mod feedback;
 mod harness;
+mod harness_run;
 mod ids;
 mod message;
 mod policy;
@@ -21,6 +22,7 @@ pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
 pub use harness::{
     HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessSpec, HarnessState, HarnessStatus,
 };
+pub use harness_run::{HarnessRun, HarnessRunError, HarnessRunParts};
 pub use ids::MessageId;
 pub use message::{Author, ContentPart, Message, MessageStatus};
 pub use policy::ConversationPolicy;

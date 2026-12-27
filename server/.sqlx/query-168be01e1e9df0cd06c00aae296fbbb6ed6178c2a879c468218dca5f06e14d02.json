@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE harness_runs\n             SET status = $2, phase = $3, progress = $4, question = $5, answer = $6, result = $7, error = $8\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "harness_run_status",
+            "kind": {
+              "Enum": ["running", "waiting_for_answer", "done", "failed"]
+            }
+          }
+        },
+        "Text",
+        "Int2",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "168be01e1e9df0cd06c00aae296fbbb6ed6178c2a879c468218dca5f06e14d02"
+}

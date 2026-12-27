@@ -3,8 +3,8 @@ use std::future::Future;
 
 use chat_domain::{
     Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, HarnessResult,
-    HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess, Thread, Title, ToolCall,
-    WebSource,
+    HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess, Thread, Title,
+    ToolCall, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
@@ -297,6 +297,24 @@ pub enum HarnessError {
     InvalidInputs(String),
     #[error("harness runtime: {0}")]
     Failed(String),
+}
+
+pub trait HarnessRunRepository: Send + Sync {
+    fn insert(&self, tx: &mut Tx, run: &HarnessRun) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn find(
+        &self,
+        tx: &mut Tx,
+        id: HarnessRunId,
+    ) -> impl Future<Output = Result<Option<HarnessRun>, DbError>> + Send;
+
+    fn find_for_update(
+        &self,
+        tx: &mut Tx,
+        id: HarnessRunId,
+    ) -> impl Future<Output = Result<Option<HarnessRun>, DbError>> + Send;
+
+    fn update(&self, tx: &mut Tx, run: &HarnessRun) -> impl Future<Output = Result<(), DbError>> + Send;
 }
 
 pub trait HarnessRuntime: Send + Sync {

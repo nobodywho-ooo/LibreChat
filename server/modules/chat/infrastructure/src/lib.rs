@@ -22,6 +22,8 @@ pub use external::{
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};
 pub use jobs::{PgChatJobs, RemoveProjectConversationsTask};
-pub use repositories::{PgConversationRepository, PgMessageFeedbackRepository, PgMessageRepository};
+pub use repositories::{
+    PgConversationRepository, PgHarnessRunRepository, PgMessageFeedbackRepository, PgMessageRepository,
+};
 pub use serializers::{Frame, FrameEvent};
 pub use user_events::{UserEvent, UserEvents};

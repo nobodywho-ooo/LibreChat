@@ -1,6 +1,7 @@
 mod bash_service;
 mod conversation_service;
 mod feedback_service;
+mod harness_run_service;
 mod harness_service;
 mod onedrive_service;
 mod subagent_service;
@@ -16,6 +17,9 @@ pub use conversation_service::{
     RenameConversationError,
 };
 pub use feedback_service::{FeedbackService, RatedMessage, SetFeedbackError};
+pub use harness_run_service::{
+    AnswerHarnessRunError, HarnessRunService, ReportHarnessRunError, StartHarnessRun, StartHarnessRunError,
+};
 pub use harness_service::{
     HARNESS_ANSWER_TOOL, HARNESS_RESULTS_TOOL, HARNESS_STATUS_TOOL, HarnessService, START_HARNESS_NAME,
 };

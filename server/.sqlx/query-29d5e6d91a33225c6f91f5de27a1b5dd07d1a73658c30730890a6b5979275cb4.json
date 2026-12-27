@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO harness_runs (id, conversation_id, project_id, started_by, harness, inputs, status)\n             VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "harness_run_status",
+            "kind": {
+              "Enum": ["running", "waiting_for_answer", "done", "failed"]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29d5e6d91a33225c6f91f5de27a1b5dd07d1a73658c30730890a6b5979275cb4"
+}

@@ -82,6 +82,10 @@ impl<R: HarnessRunRepository> HarnessRunService<R> {
         Ok(StartedHarnessRun { run, token })
     }
 
+    pub async fn find(&self, tx: &mut Tx, id: HarnessRunId) -> Result<Option<HarnessRun>, DbError> {
+        self.runs.find(tx, id).await
+    }
+
     pub async fn verify_token(&self, tx: &mut Tx, id: HarnessRunId, token: &str) -> Result<bool, DbError> {
         self.runs.check_token(tx, id, token).await
     }

@@ -78,6 +78,14 @@ impl HarnessRun {
         self.parts.conversation_id
     }
 
+    pub fn harness(&self) -> &str {
+        &self.parts.harness
+    }
+
+    pub fn inputs(&self) -> &str {
+        &self.parts.inputs
+    }
+
     pub fn result(&self) -> Option<&HarnessResult> {
         self.parts.result.as_ref()
     }

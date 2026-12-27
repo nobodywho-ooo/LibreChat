@@ -26,6 +26,7 @@ pub struct Config {
     pub sandbox: Option<SandboxConfig>,
     pub oauth: Option<OAuthConfig>,
     pub harnesses_dir: Option<PathBuf>,
+    pub harness_api_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +77,7 @@ pub struct SandboxConfig {
     pub pids_limit: i64,
     pub run_timeout_secs: u64,
     pub workspaces_host_dir: Option<PathBuf>,
+    pub skills_host_dir: Option<PathBuf>,
 }
 
 impl SandboxConfig {
@@ -105,7 +107,23 @@ impl SandboxConfig {
             pids_limit,
             run_timeout_secs,
             workspaces_host_dir: Config::read_nonempty("SANDBOX_WORKSPACES_HOST_DIR").map(PathBuf::from),
+            skills_host_dir: Self::locate_skills_host_dir()?,
         }))
+    }
+
+    // Containers mount the harness skills from the host; the engine needs an absolute path.
+    fn locate_skills_host_dir() -> Result<Option<PathBuf>, ConfigError> {
+        let Some(dir) = Config::read_nonempty("SANDBOX_SKILLS_HOST_DIR")
+            .or_else(|| Config::read_nonempty("HARNESSES_DIR"))
+        else {
+            return Ok(None);
+        };
+        std::path::absolute(&dir)
+            .map(Some)
+            .map_err(|err| ConfigError::Invalid {
+                name: "HARNESSES_DIR",
+                reason: err.to_string(),
+            })
     }
 }
 
@@ -210,6 +228,7 @@ impl Config {
             sandbox: SandboxConfig::from_env()?,
             oauth: OAuthConfig::from_env()?,
             harnesses_dir: Self::read_nonempty("HARNESSES_DIR").map(PathBuf::from),
+            harness_api_url: Self::read_nonempty("HARNESS_API_URL"),
         })
     }
 

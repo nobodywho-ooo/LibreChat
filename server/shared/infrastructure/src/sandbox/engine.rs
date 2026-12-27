@@ -5,7 +5,8 @@ use std::time::Duration;
 use bollard::errors::Error as DockerError;
 use bollard::exec::{StartExecOptions, StartExecResults};
 use bollard::models::{
-    ContainerCreateBody, ExecConfig, HostConfig, Mount, MountType, RestartPolicy, RestartPolicyNameEnum,
+    ContainerCreateBody, ContainerInspectResponse, ExecConfig, HostConfig, Mount, MountType, RestartPolicy,
+    RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
     CreateContainerOptionsBuilder, CreateImageOptionsBuilder, InspectImageOptions,
@@ -22,6 +23,7 @@ use crate::SandboxConfig;
 const REQUEST_TIMEOUT_SECS: u64 = 120;
 const PROJECT_LABEL: &str = "librechat.project_id";
 const WORKSPACE: &str = "/workspace";
+const SKILLS: &str = "/opt/skills";
 const AGENT_USER: &str = "1000:1000";
 const MAX_OUTPUT_BYTES: usize = 16 * 1024;
 
@@ -75,25 +77,34 @@ impl SandboxEngine {
             .ensure_project_dirs(project)
             .await
             .map_err(|err| SandboxEngineError(err.to_string()))?;
-        match self.docker.inspect_container(&name, None).await {
-            Ok(_) => {}
-            Err(err) if Self::is_status(&err, 404) => {
-                self.pull_image_if_missing()
+        let exists = match self.docker.inspect_container(&name, None).await {
+            Ok(container) if self.config.skills_host_dir.is_some() && !Self::has_skills_mount(&container) => {
+                let options = RemoveContainerOptionsBuilder::default().force(true).build();
+                self.docker
+                    .remove_container(&name, Some(options))
                     .await
                     .map_err(Self::to_engine_error)?;
-                let options = CreateContainerOptionsBuilder::default().name(&name).build();
-                let created = self
-                    .docker
-                    .create_container(Some(options), self.build_container_body(project))
-                    .await;
-                match created {
-                    Ok(_) => {}
-                    // Another attempt created it in between; starting it below is all that is left.
-                    Err(err) if Self::is_status(&err, 409) => {}
-                    Err(err) => return Err(Self::to_engine_error(err)),
-                }
+                false
             }
+            Ok(_) => true,
+            Err(err) if Self::is_status(&err, 404) => false,
             Err(err) => return Err(Self::to_engine_error(err)),
+        };
+        if !exists {
+            self.pull_image_if_missing()
+                .await
+                .map_err(Self::to_engine_error)?;
+            let options = CreateContainerOptionsBuilder::default().name(&name).build();
+            let created = self
+                .docker
+                .create_container(Some(options), self.build_container_body(project))
+                .await;
+            match created {
+                Ok(_) => {}
+                // Another attempt created it in between; starting it below is all that is left.
+                Err(err) if Self::is_status(&err, 409) => {}
+                Err(err) => return Err(Self::to_engine_error(err)),
+            }
         }
         self.docker
             .start_container(&name, None::<StartContainerOptions>)
@@ -261,18 +272,40 @@ impl SandboxEngine {
                     name: Some(RestartPolicyNameEnum::UNLESS_STOPPED),
                     maximum_retry_count: None,
                 }),
-                mounts: Some(vec![Mount {
-                    target: Some(WORKSPACE.to_owned()),
-                    source: Some(Self::format_host_path(
-                        self.host_workspaces.locate_files_dir(project),
-                    )),
-                    typ: Some(MountType::BIND),
-                    ..Default::default()
-                }]),
+                mounts: Some(self.build_mounts(project)),
                 ..Default::default()
             }),
             ..Default::default()
         }
+    }
+
+    fn build_mounts(&self, project: ProjectId) -> Vec<Mount> {
+        let mut mounts = vec![Mount {
+            target: Some(WORKSPACE.to_owned()),
+            source: Some(Self::format_host_path(
+                self.host_workspaces.locate_files_dir(project),
+            )),
+            typ: Some(MountType::BIND),
+            ..Default::default()
+        }];
+        if let Some(skills) = &self.config.skills_host_dir {
+            mounts.push(Mount {
+                target: Some(SKILLS.to_owned()),
+                source: Some(Self::format_host_path(skills.clone())),
+                typ: Some(MountType::BIND),
+                read_only: Some(true),
+                ..Default::default()
+            });
+        }
+        mounts
+    }
+
+    fn has_skills_mount(container: &ContainerInspectResponse) -> bool {
+        container
+            .mounts
+            .iter()
+            .flatten()
+            .any(|mount| mount.destination.as_deref() == Some(SKILLS))
     }
 
     fn format_host_path(path: PathBuf) -> String {

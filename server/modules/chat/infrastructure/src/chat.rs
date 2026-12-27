@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use chat_application::{
     ConversationPorts, ConversationService, FeedbackService, HarnessRunService, Toolbox, TurnPorts,
     TurnService,
@@ -7,9 +5,9 @@ use chat_application::{
 use shared_application::Db;
 
 use crate::{
-    EngineCodeSandbox, Generations, GraphOneDrive, PgChatJobs, PgConversationRepository,
-    PgHarnessRunRepository, PgMessageFeedbackRepository, PgMessageRepository, SandboxHarnessRuntime,
-    TurnRunner, UserEvents, VllmClient, WebSearchClient,
+    EngineCodeSandbox, FsSkillCatalog, Generations, GraphOneDrive, HarnessSettings, PgChatJobs,
+    PgConversationRepository, PgHarnessRunRepository, PgMessageFeedbackRepository, PgMessageRepository,
+    SandboxHarnessRuntime, TurnRunner, UserEvents, VllmClient, WebSearchClient,
 };
 
 #[derive(Clone)]
@@ -22,7 +20,7 @@ impl TurnPorts for ChatTurnPorts {
     type Search = WebSearchClient;
     type Sandbox = EngineCodeSandbox;
     type Drive = GraphOneDrive;
-    type Harness = SandboxHarnessRuntime;
+    type Harness = SandboxHarnessRuntime<EngineCodeSandbox, FsSkillCatalog>;
     type Jobs = PgChatJobs;
 }
 
@@ -61,9 +59,12 @@ impl Chat {
         web_search: Option<WebSearchClient>,
         sandbox: Option<EngineCodeSandbox>,
         onedrive: Option<GraphOneDrive>,
-        harnesses_dir: Option<PathBuf>,
+        harnesses: Option<HarnessSettings>,
     ) -> Self {
-        let harness = harnesses_dir.map(|dir| SandboxHarnessRuntime::new(db.clone(), dir));
+        let harness = harnesses.zip(sandbox.clone()).map(|(settings, sandbox)| {
+            let skills = FsSkillCatalog::new(settings.skills_dir);
+            SandboxHarnessRuntime::new(db.clone(), sandbox, skills, &settings.api_url)
+        });
         let turns = Turns::new(
             PgConversationRepository,
             PgMessageRepository,

@@ -10,8 +10,8 @@ pub use ports::{
     ChatJobs, CodeSandbox, CodeSandboxError, ConversationPorts, ConversationRepository, Delta, DriveDownload,
     HarnessError, HarnessRunKey, HarnessRunRepository, HarnessRunToken, HarnessRuntime, HarnessStart,
     LanguageModel, LanguageModelError, MessageFeedbackRepository, MessageRepository, ModelEvent,
-    ModelEventStream, OneDrive, OneDriveError, PromptMessage, ToolDefinition, ToolParameter, TurnPorts,
-    WebSearch, WebSearchError,
+    ModelEventStream, OneDrive, OneDriveError, PromptMessage, SkillCatalog, ToolDefinition, ToolParameter,
+    TurnPorts, WebSearch, WebSearchError,
 };
 pub use services::*;
 pub use views::{ConversationView, MessageView, ProjectBrief, ProjectFilter};

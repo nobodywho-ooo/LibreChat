@@ -59,11 +59,30 @@ impl HarnessRunEndpoints {
         Chat: FromRef<S>,
     {
         Router::new()
+            .route("/harness-runs/{id}", get(Self::show_run))
             .route("/harness-runs/{id}/progress", post(Self::record_progress))
             .route("/harness-runs/{id}/ask", post(Self::ask))
             .route("/harness-runs/{id}/answer", get(Self::wait_for_answer))
             .route("/harness-runs/{id}/finish", post(Self::finish))
             .route("/harness-runs/{id}/fail", post(Self::fail))
+    }
+
+    async fn show_run(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        Path(id): Path<Uuid>,
+        headers: HeaderMap,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let id = HarnessRunId(id);
+        let mut tx = Self::authorize(&db, &chat, id, &headers).await?;
+        let run = chat
+            .harness_runs
+            .find(&mut tx, id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        let inputs: Value = serde_json::from_str(run.inputs()).map_err(anyhow::Error::from)?;
+        let body = json!({ "id": id.to_string(), "harness": run.harness(), "inputs": inputs });
+        Ok(tx.commit(Json(body)).await?)
     }
 
     async fn record_progress(

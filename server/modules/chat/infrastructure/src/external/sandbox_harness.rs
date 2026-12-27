@@ -1,78 +1,96 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use chat_application::{
-    AnswerHarnessRunError, HarnessError, HarnessRunKey, HarnessRunService, HarnessRuntime, HarnessStart,
-    StartHarnessRun,
+    AnswerHarnessRunError, CodeSandbox, HarnessError, HarnessRunKey, HarnessRunService, HarnessRunToken,
+    HarnessRuntime, HarnessStart, SkillCatalog, StartHarnessRun,
 };
-use chat_domain::{HarnessResult, HarnessSpec, HarnessStatus};
-use serde::Deserialize;
+use chat_domain::{HarnessEntry, HarnessResult, HarnessRunId, HarnessSpec, HarnessStatus};
 use serde_json::Value;
 use shared_application::Db;
-use shared_domain::Actor;
+use shared_domain::{Actor, ProjectId};
 
 use crate::PgHarnessRunRepository;
 
-#[derive(Deserialize)]
-struct SkillFrontmatter {
-    name: String,
-    description: String,
-    #[serde(default)]
-    metadata: HashMap<String, String>,
+const SANDBOX_SKILLS: &str = "/opt/skills";
+
+#[derive(Debug, Clone)]
+pub struct HarnessSettings {
+    pub skills_dir: PathBuf,
+    pub api_url: String,
 }
 
 #[derive(Clone)]
-pub struct SandboxHarnessRuntime {
+pub struct SandboxHarnessRuntime<C: CodeSandbox, S: SkillCatalog> {
     db: Db,
     runs: HarnessRunService<PgHarnessRunRepository>,
-    skills_dir: Arc<Path>,
+    sandbox: C,
+    skills: S,
+    api_url: Arc<str>,
 }
 
-impl SandboxHarnessRuntime {
-    pub fn new(db: Db, skills_dir: PathBuf) -> Self {
+impl<C: CodeSandbox, S: SkillCatalog> SandboxHarnessRuntime<C, S> {
+    pub fn new(db: Db, sandbox: C, skills: S, api_url: &str) -> Self {
         Self {
             db,
             runs: HarnessRunService::new(PgHarnessRunRepository),
-            skills_dir: skills_dir.into(),
+            sandbox,
+            skills,
+            api_url: api_url.trim_end_matches('/').into(),
         }
     }
 
-    pub fn read_skills(dir: &Path) -> Result<Vec<HarnessSpec>, HarnessError> {
-        let mut skills: Vec<_> = std::fs::read_dir(dir)
-            .map_err(Self::to_error)?
-            .filter_map(Result::ok)
-            .map(|entry| entry.path().join("SKILL.md"))
-            .filter(|path| path.is_file())
-            .collect();
-        skills.sort();
-        let mut harnesses = Vec::new();
-        for path in skills {
-            let text = std::fs::read_to_string(&path).map_err(Self::to_error)?;
-            let spec = Self::parse_skill(&text)
-                .map_err(|err| HarnessError::Failed(format!("{}: {err}", path.display())))?;
-            harnesses.extend(spec);
+    async fn launch(
+        &self,
+        project: ProjectId,
+        run: HarnessRunId,
+        token: &HarnessRunToken,
+        entry: &HarnessEntry,
+    ) -> Result<(), HarnessError> {
+        let command = Self::build_launch_command(run, token, &self.api_url, entry);
+        let launched = self
+            .sandbox
+            .run_bash(project, &command)
+            .await
+            .map_err(Self::to_error)?;
+        if launched.exit_code != Some(0) {
+            return Err(HarnessError::Failed(format!(
+                "the harness did not start: {}",
+                launched.stderr.trim()
+            )));
         }
-        Ok(harnesses)
+        Ok(())
     }
 
-    // Skills without harness metadata are plain skills, not harnesses.
-    fn parse_skill(text: &str) -> Result<Option<HarnessSpec>, HarnessError> {
-        let front = text
-            .strip_prefix("---")
-            .and_then(|rest| rest.split_once("\n---"))
-            .map(|(front, _)| front)
-            .ok_or_else(|| HarnessError::Failed("SKILL.md has no frontmatter".to_owned()))?;
-        let mut skill: SkillFrontmatter = serde_yaml_ng::from_str(front).map_err(Self::to_error)?;
-        let Some(entry) = skill.metadata.remove("harness-entry") else {
-            return Ok(None);
-        };
-        Ok(Some(HarnessSpec {
-            name: skill.name,
-            description: skill.description,
-            inputs: skill.metadata.remove("harness-inputs").unwrap_or_default(),
-            entry,
-        }))
+    fn build_launch_command(
+        run: HarnessRunId,
+        token: &HarnessRunToken,
+        api_url: &str,
+        entry: &HarnessEntry,
+    ) -> String {
+        let script = format!(
+            r#"export HARNESS_RUN_ID={run} HARNESS_RUN_TOKEN={token} HARNESS_API_URL={api_url}
+cd /workspace
+python3 {entry}
+code=$?
+curl -s -o /dev/null -X POST -H "X-Harness-Token: $HARNESS_RUN_TOKEN" -H "Content-Type: application/json" \
+  --data "{{\"error\": \"the harness exited with code $code\"}}" "$HARNESS_API_URL/api/harness-runs/$HARNESS_RUN_ID/fail"
+"#,
+            run = Self::quote_shell(&run.to_string()),
+            token = Self::quote_shell(&token.0),
+            api_url = Self::quote_shell(api_url),
+            entry = Self::quote_shell(&format!("{SANDBOX_SKILLS}/{}", entry.as_str())),
+        );
+        format!(
+            r#"mkdir -p /tmp/harness-runs
+nohup python3 -c 'import os, sys; os.setsid(); os.execvp("sh", ["sh", "-c", sys.argv[1]])' {script} \
+  > /tmp/harness-runs/{run}.log 2>&1 < /dev/null &"#,
+            script = Self::quote_shell(&script),
+        )
+    }
+
+    fn quote_shell(value: &str) -> String {
+        format!("'{}'", value.replace('\'', r"'\''"))
     }
 
     fn to_error(err: impl std::fmt::Display) -> HarnessError {
@@ -80,20 +98,14 @@ impl SandboxHarnessRuntime {
     }
 }
 
-impl HarnessRuntime for SandboxHarnessRuntime {
+impl<C: CodeSandbox, S: SkillCatalog> HarnessRuntime for SandboxHarnessRuntime<C, S> {
     async fn list_harnesses(&self) -> Vec<HarnessSpec> {
-        let dir = Arc::clone(&self.skills_dir);
-        match tokio::task::spawn_blocking(move || Self::read_skills(&dir)).await {
-            Ok(Ok(harnesses)) => harnesses,
-            Ok(Err(err)) => {
-                tracing::warn!(error = %err, "reading the harness skills failed");
-                Vec::new()
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, "reading the harness skills failed");
-                Vec::new()
-            }
-        }
+        self.skills
+            .list_skills()
+            .await
+            .into_iter()
+            .filter_map(|skill| skill.harness().cloned())
+            .collect()
     }
 
     async fn start(&self, start: HarnessStart) -> Result<(), HarnessError> {
@@ -108,7 +120,8 @@ impl HarnessRuntime for SandboxHarnessRuntime {
             .project
             .ok_or_else(|| HarnessError::InvalidInputs("harnesses run in a project".to_owned()))?;
         let mut tx = self.db.write(Actor::System).await.map_err(Self::to_error)?;
-        self.runs
+        let started = self
+            .runs
             .start(
                 &mut tx,
                 StartHarnessRun {
@@ -123,6 +136,18 @@ impl HarnessRuntime for SandboxHarnessRuntime {
             .await
             .map_err(Self::to_error)?;
         tx.commit(()).await.map_err(Self::to_error)?.into_inner();
+        if let Err(err) = self
+            .launch(project, start.key.run, &started.token, &start.spec.entry)
+            .await
+        {
+            let mut tx = self.db.write(Actor::System).await.map_err(Self::to_error)?;
+            self.runs
+                .fail(&mut tx, start.key.run, err.to_string())
+                .await
+                .map_err(Self::to_error)?;
+            tx.commit(()).await.map_err(Self::to_error)?.into_inner();
+            return Err(err);
+        }
         Ok(())
     }
 

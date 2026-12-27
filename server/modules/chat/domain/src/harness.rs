@@ -5,7 +5,32 @@ pub struct HarnessSpec {
     pub name: String,
     pub description: String,
     pub inputs: String,
-    pub entry: String,
+    pub entry: HarnessEntry,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid harness entry {0:?}: it must be a relative path inside the skills folder")]
+pub struct InvalidHarnessEntry(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessEntry(String);
+
+impl HarnessEntry {
+    pub fn parse(raw: &str) -> Result<Self, InvalidHarnessEntry> {
+        let stays_inside = !raw.contains(['\\', '\0'])
+            && raw
+                .split('/')
+                .all(|part| !part.is_empty() && part != "." && part != "..");
+        if stays_inside {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(InvalidHarnessEntry(raw.to_owned()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -75,4 +100,33 @@ pub enum HarnessOutput {
     UnknownHarness,
     InvalidInputs(String),
     NotFound,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_is_a_relative_path_that_stays_inside_the_skills_folder() {
+        assert_eq!(
+            HarnessEntry::parse("hello/harness/main.py").map(|entry| entry.as_str().to_owned()),
+            Ok("hello/harness/main.py".to_owned())
+        );
+        for raw in [
+            "",
+            "/etc/passwd",
+            "hello/../../etc/passwd",
+            "hello/./main.py",
+            "hello//main.py",
+            "hello/",
+            "hello\\main.py",
+            "hello/main\0.py",
+        ] {
+            assert_eq!(
+                HarnessEntry::parse(raw),
+                Err(InvalidHarnessEntry(raw.to_owned())),
+                "{raw:?}"
+            );
+        }
+    }
 }

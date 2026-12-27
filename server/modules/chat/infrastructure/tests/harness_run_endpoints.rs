@@ -6,10 +6,12 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::FromRef;
 use axum::http::{Method, Request, StatusCode};
-use chat_application::{HarnessRunKey, HarnessRunService, HarnessRuntime, HarnessStart, StartHarnessRun};
-use chat_domain::{ConversationId, HarnessResult, HarnessRunId, HarnessSpec, HarnessState};
+use chat_application::{
+    HarnessRunKey, HarnessRunService, HarnessRuntime, HarnessStart, SkillCatalog, StartHarnessRun,
+};
+use chat_domain::{ConversationId, HarnessEntry, HarnessResult, HarnessRunId, HarnessSpec, HarnessState};
 use chat_infrastructure::{
-    Chat, HarnessRunEndpoints, PgHarnessRunRepository, SandboxHarnessRuntime, VllmClient,
+    Chat, FsSkillCatalog, HarnessRunEndpoints, PgHarnessRunRepository, SandboxHarnessRuntime, VllmClient,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -17,7 +19,9 @@ use shared_application::Db;
 use shared_domain::{Actor, ProjectId};
 use tower::ServiceExt;
 
-use common::{FakeModel, build_first_message, build_turn_service, create_project_with, create_user, start};
+use common::{
+    FakeModel, FakeSandbox, build_first_message, build_turn_service, create_project_with, create_user, start,
+};
 
 #[derive(Clone)]
 struct TestState {
@@ -145,6 +149,21 @@ async fn a_harness_drives_its_run_with_its_token(pool: sqlx::PgPool) {
     let app = TestApp::start(pool).await;
     let (run, token) = app.start_run().await;
     let at = |action: &str| format!("/api/harness-runs/{run}/{action}");
+    let shown = app
+        .call(
+            Method::GET,
+            &format!("/api/harness-runs/{run}"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(
+        shown,
+        (
+            StatusCode::OK,
+            json!({ "id": run.to_string(), "harness": "hello", "inputs": {} })
+        )
+    );
 
     let progress = app
         .call(
@@ -273,18 +292,25 @@ async fn the_chat_tools_read_harness_skills_and_drive_the_same_rows(pool: sqlx::
         "notes",
         "---\nname: notes\ndescription: Writes notes.\n---\nA plain skill.\n",
     );
-    let runtime = SandboxHarnessRuntime::new(app.db.clone(), skills.path().to_path_buf());
+    let catalog = FsSkillCatalog::new(skills.path().to_path_buf());
+    let sandbox = FakeSandbox::printing("");
+    let runtime = SandboxHarnessRuntime::new(
+        app.db.clone(),
+        sandbox.clone(),
+        catalog.clone(),
+        "http://api.test/",
+    );
     let spec = HarnessSpec {
         name: "hello".into(),
         description: "Greets.".into(),
         inputs: "name (string).".into(),
-        entry: "harness/main.py".into(),
+        entry: HarnessEntry::parse("hello/harness/main.py").unwrap(),
     };
     let key = HarnessRunKey {
         conversation: app.conversation,
         run: HarnessRunId::new(),
     };
-    let start = |inputs: &str| HarnessStart {
+    let start = |key: HarnessRunKey, inputs: &str| HarnessStart {
         key,
         spec: spec.clone(),
         inputs: inputs.into(),
@@ -293,8 +319,18 @@ async fn the_chat_tools_read_harness_skills_and_drive_the_same_rows(pool: sqlx::
     };
 
     assert_eq!(runtime.list_harnesses().await, vec![spec.clone()]);
-    assert!(runtime.start(start("[1]")).await.is_err());
-    runtime.start(start(r#"{"name": "Ada"}"#)).await.unwrap();
+    assert!(runtime.start(start(key, "[1]")).await.is_err());
+    assert!(sandbox.take_runs().is_empty());
+    runtime.start(start(key, r#"{"name": "Ada"}"#)).await.unwrap();
+
+    let runs = sandbox.take_runs();
+    assert_eq!(runs.len(), 1);
+    let (project, command) = &runs[0];
+    assert_eq!(*project, app.project);
+    assert!(command.contains(&format!("HARNESS_RUN_ID='\\''{}'\\''", key.run)));
+    assert!(command.contains("HARNESS_API_URL='\\''http://api.test'\\''"));
+    assert!(command.contains("/opt/skills/hello/harness/main.py"));
+    assert!(command.contains("os.setsid()"));
     assert_eq!(
         runtime.find_status(key).await.unwrap().unwrap().state,
         HarnessState::Running
@@ -306,4 +342,56 @@ async fn the_chat_tools_read_harness_skills_and_drive_the_same_rows(pool: sqlx::
     };
     assert_eq!(runtime.find_status(elsewhere).await.unwrap(), None);
     assert_eq!(runtime.find_result(key).await.unwrap(), None);
+
+    let broken = SandboxHarnessRuntime::new(
+        app.db.clone(),
+        FakeSandbox::exiting(127, "python3: not found"),
+        catalog,
+        "http://api.test",
+    );
+    let failed_key = HarnessRunKey {
+        run: HarnessRunId::new(),
+        ..key
+    };
+    assert!(broken.start(start(failed_key, "{}")).await.is_err());
+    let failed = runtime.find_status(failed_key).await.unwrap().unwrap();
+    assert_eq!(failed.state, HarnessState::Failed);
+    assert!(failed.error.unwrap().contains("python3: not found"));
+}
+
+#[tokio::test]
+async fn the_skill_catalog_reads_each_folder_and_leaves_out_broken_skills() {
+    let skills = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        std::fs::create_dir(skills.path().join(name)).unwrap();
+        std::fs::write(skills.path().join(name).join("SKILL.md"), text).unwrap();
+    };
+    write(
+        "hello",
+        "---\nname: hello\ndescription: Greets.\nmetadata:\n  harness-entry: harness/main.py\n---\n\n# How to run it\n",
+    );
+    write(
+        "notes",
+        "---\nname: notes\ndescription: Writes notes.\n---\nA plain skill.\n",
+    );
+    write(
+        "escape",
+        "---\nname: escape\ndescription: Breaks out.\nmetadata:\n  harness-entry: ../x.py\n---\n",
+    );
+    write("no-frontmatter", "Just text.\n");
+    std::fs::create_dir(skills.path().join("empty")).unwrap();
+
+    let listed = FsSkillCatalog::new(skills.path().to_path_buf())
+        .list_skills()
+        .await;
+
+    let names: Vec<&str> = listed.iter().map(|skill| skill.name()).collect();
+    assert_eq!(names, ["hello", "notes"]);
+    assert_eq!(
+        listed[0].harness().map(|harness| harness.entry.as_str()),
+        Some("hello/harness/main.py")
+    );
+    assert_eq!(listed[0].body(), "# How to run it");
+    assert_eq!(listed[1].harness(), None);
+    assert_eq!(listed[1].body(), "A plain skill.");
 }

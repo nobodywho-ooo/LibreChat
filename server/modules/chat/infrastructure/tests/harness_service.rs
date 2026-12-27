@@ -7,8 +7,8 @@ use chat_application::{
     START_HARNESS_NAME, StartTurn,
 };
 use chat_domain::{
-    ContentPart, HarnessOutput, HarnessRequest, HarnessResult, HarnessSpec, HarnessState, HarnessStatus,
-    ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
+    ContentPart, HarnessEntry, HarnessOutput, HarnessRequest, HarnessResult, HarnessSpec, HarnessState,
+    HarnessStatus, ToolCall, ToolCallPart, ToolOutcome, ToolOutput, ToolRequest,
 };
 use shared_application::Db;
 use shared_domain::Actor;
@@ -23,7 +23,7 @@ fn build_spec() -> HarnessSpec {
         name: "esg-dd".into(),
         description: "ESG due diligence of a company from its annual report.".into(),
         inputs: "company (string) and annual_report (a project file path).".into(),
-        entry: "harness/main.py".into(),
+        entry: HarnessEntry::parse("esg-dd/harness/main.py").unwrap(),
     }
 }
 

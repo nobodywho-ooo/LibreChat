@@ -1,6 +1,7 @@
 use anyhow::Context;
 use chat_infrastructure::{
-    Chat, EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, VllmClient, WebSearchClient,
+    Chat, EngineCodeSandbox, GraphOneDrive, HarnessSettings, OAuthProvider, OAuthTokens, VllmClient,
+    WebSearchClient,
 };
 use files_infrastructure::{
     Files, HostProjectWorkspace, PgFileJobs, PgProjectMemberRepository, PgUserNameRepository,
@@ -49,6 +50,18 @@ async fn main() -> anyhow::Result<()> {
         _ => None,
     };
 
+    let harnesses = match (&config.harnesses_dir, &config.harness_api_url) {
+        (Some(skills_dir), Some(api_url)) => Some(HarnessSettings {
+            skills_dir: skills_dir.clone(),
+            api_url: api_url.clone(),
+        }),
+        (Some(_), None) => {
+            tracing::warn!("HARNESSES_DIR is set without HARNESS_API_URL; harnesses are off");
+            None
+        }
+        _ => None,
+    };
+
     let listener = tokio::net::TcpListener::bind(config.bind_addr)
         .await
         .with_context(|| format!("binding {}", config.bind_addr))?;
@@ -60,14 +73,7 @@ async fn main() -> anyhow::Result<()> {
             db: db.clone(),
             kratos,
             user_management: user_management_infrastructure::Service::default(),
-            chat: Chat::new(
-                db.clone(),
-                model,
-                web_search,
-                sandbox,
-                onedrive,
-                config.harnesses_dir.clone(),
-            ),
+            chat: Chat::new(db.clone(), model, web_search, sandbox, onedrive, harnesses),
             projects: projects_infrastructure::Projects::default(),
             files: Files::new(
                 PgProjectMemberRepository,

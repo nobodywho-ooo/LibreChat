@@ -19,8 +19,8 @@ pub use chat::{
 };
 pub use endpoints::ChatEndpoints;
 pub use external::{
-    EngineCodeSandbox, GraphOneDrive, OAuthProvider, OAuthTokens, SandboxHarnessRuntime, VllmClient,
-    WebSearchClient,
+    EngineCodeSandbox, FsSkillCatalog, GraphOneDrive, HarnessSettings, OAuthProvider, OAuthTokens,
+    SandboxHarnessRuntime, VllmClient, WebSearchClient,
 };
 pub use generation::TurnRunner;
 pub use generations::{AlreadyGenerating, Generation, Generations};

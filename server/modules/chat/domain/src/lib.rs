@@ -10,6 +10,7 @@ mod ids;
 mod message;
 mod policy;
 mod reply;
+mod skill;
 mod text;
 mod thread;
 mod title;
@@ -20,7 +21,8 @@ pub use conversation::{Conversation, JoinOutcome, ProjectAccess};
 pub use drive::{DriveItem, DriveListing, DriveUnavailable};
 pub use feedback::{Feedback, FeedbackError, FeedbackTag, Rating};
 pub use harness::{
-    HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessSpec, HarnessState, HarnessStatus,
+    HarnessEntry, HarnessOutput, HarnessRequest, HarnessResult, HarnessRunId, HarnessSpec, HarnessState,
+    HarnessStatus, InvalidHarnessEntry,
 };
 pub use harness_run::{HarnessRun, HarnessRunError, HarnessRunParts};
 pub use ids::MessageId;
@@ -28,6 +30,7 @@ pub use message::{Author, ContentPart, Message, MessageStatus};
 pub use policy::ConversationPolicy;
 pub use reply::{PartIndex, Reply};
 pub use shared_domain::ConversationId;
+pub use skill::{Skill, SkillError};
 pub use text::{MessageText, MessageTextError};
 pub use thread::{Thread, UnknownParent};
 pub use title::{Title, TitleError};

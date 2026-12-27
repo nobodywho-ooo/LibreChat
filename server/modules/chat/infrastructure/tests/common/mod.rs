@@ -300,6 +300,18 @@ impl FakeSandbox {
         }
     }
 
+    pub fn exiting(code: i64, stderr: &str) -> Self {
+        Self {
+            run: CodeRun {
+                stdout: String::new(),
+                stderr: stderr.to_owned(),
+                exit_code: Some(code),
+                timed_out: false,
+            },
+            runs: Arc::default(),
+        }
+    }
+
     pub fn take_runs(&self) -> Vec<(ProjectId, String)> {
         std::mem::take(&mut self.runs.lock().unwrap())
     }

@@ -3,8 +3,8 @@ use std::future::Future;
 
 use chat_domain::{
     Author, CodeRun, Conversation, ConversationId, DriveListing, DriveUnavailable, Feedback, HarnessResult,
-    HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess, Thread, Title,
-    ToolCall, WebSource,
+    HarnessRun, HarnessRunId, HarnessSpec, HarnessStatus, Message, MessageId, ProjectAccess, Skill, Thread,
+    Title, ToolCall, WebSource,
 };
 use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
@@ -335,6 +335,10 @@ pub trait HarnessRunRepository: Send + Sync {
     ) -> impl Future<Output = Result<Option<HarnessRun>, DbError>> + Send;
 
     fn update(&self, tx: &mut Tx, run: &HarnessRun) -> impl Future<Output = Result<(), DbError>> + Send;
+}
+
+pub trait SkillCatalog: Send + Sync {
+    fn list_skills(&self) -> impl Future<Output = Vec<Skill>> + Send;
 }
 
 pub trait HarnessRuntime: Send + Sync {

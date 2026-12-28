@@ -234,7 +234,6 @@ impl From<&ToolRequest> for ToolRequestJson {
     }
 }
 
-// Replies from before run_bash ran Python; they are shown as the script they ran.
 impl From<ToolRequestJson> for ToolRequest {
     fn from(request: ToolRequestJson) -> Self {
         match request {

@@ -24,8 +24,6 @@ pub struct HarnessRunView {
 }
 
 impl HarnessRunView {
-    // What the model sees of a run in later turns: its id, so it can ask about it, and
-    // the thread the user had with it, which never passed through the model.
     pub fn to_prompt_note(&self) -> String {
         let state = match self.run.to_status().state {
             HarnessState::Running => "running",
@@ -63,6 +61,13 @@ impl HarnessRunView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LatestHarnessRun {
+    pub harness: String,
+    pub state: HarnessState,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessMessageView {
     pub kind: HarnessMessageKind,
     pub text: String,
@@ -75,7 +80,6 @@ pub struct HarnessMessageView {
 pub enum ProjectFilter {
     Any,
     Only(ProjectId),
-    Unassigned,
 }
 
 impl ConversationView {

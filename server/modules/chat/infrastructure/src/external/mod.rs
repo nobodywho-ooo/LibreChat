@@ -1,6 +1,4 @@
 //! Clients for the systems outside our process that the application ports name: the
-//! language model, web search, the project sandbox that runs code, the user's OneDrive and the
-//! harnesses that run in project sandboxes.
 
 mod code_sandbox;
 mod oauth_tokens;

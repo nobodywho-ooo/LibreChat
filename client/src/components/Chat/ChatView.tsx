@@ -126,6 +126,19 @@ function ChatViewPane({
    * Human continuation is a separate future fork/promotion flow, never an
    * in-place mutation of this canonical child transcript. */
   const isSubagentThreadReadOnly = activeSubagentThread != null;
+  /** Chats live in projects: one from before that rule, outside any project, can be read but
+   *  takes no new messages, which the server refuses anyway. */
+  const isOutsideProjects =
+    activeConversation != null &&
+    !isLandingPage &&
+    chatProjectId == null &&
+    !isSubagentThreadReadOnly;
+  let readOnlyNote: string | undefined;
+  if (isSubagentThreadReadOnly) {
+    readOnlyNote = localize('com_ui_subagent_thread_read_only');
+  } else if (isOutsideProjects) {
+    readOnlyNote = localize('com_ui_chat_outside_projects_read_only');
+  }
   /** A project conversation opens under the project's band and draws its turns as cards on
    *  the paper ground the project workspace uses. */
   const isProjectConversation = chatProjectId != null && !isLandingPage;
@@ -223,11 +236,7 @@ function ChatViewPane({
                       </OwnerTextProvider>
                     )}
                     starters={<ConversationStarters />}
-                    readOnlyNote={
-                      isSubagentThreadReadOnly
-                        ? localize('com_ui_subagent_thread_read_only')
-                        : undefined
-                    }
+                    readOnlyNote={readOnlyNote}
                     composer={
                       <ChatForm
                         index={index}

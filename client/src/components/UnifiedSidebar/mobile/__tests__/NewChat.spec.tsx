@@ -34,6 +34,12 @@ jest.mock('~/Providers', () => ({
 /** The heavy reset itself is the unit under order-test; only the navigation
  *  internals below useNewChat are stubbed. */
 const mockNewConversation = jest.fn();
+/** Chats live in projects: on a project's page, New chat starts a chat in it. */
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useLocation: () => ({ pathname: '/projects/project-1' }),
+  useNavigate: () => jest.fn(),
+}));
 jest.mock('~/hooks/useNewConvo', () => ({
   __esModule: true,
   default: () => ({ newConversation: mockNewConversation }),

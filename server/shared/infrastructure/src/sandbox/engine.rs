@@ -101,7 +101,6 @@ impl SandboxEngine {
                 .await;
             match created {
                 Ok(_) => {}
-                // Another attempt created it in between; starting it below is all that is left.
                 Err(err) if Self::is_status(&err, 409) => {}
                 Err(err) => return Err(Self::to_engine_error(err)),
             }

@@ -33,13 +33,8 @@ impl ConversationPolicy {
         actor.user_id().is_some() && access == ProjectAccess::Edit
     }
 
-    pub fn can_move_to_project(
-        actor: &Actor,
-        conversation: &Conversation,
-        target: Option<ProjectAccess>,
-    ) -> bool {
-        Self::is_participant(actor, conversation)
-            && target.is_none_or(|access| Self::can_place_in_project(actor, access))
+    pub fn can_move_to_project(actor: &Actor, conversation: &Conversation, target: ProjectAccess) -> bool {
+        Self::is_participant(actor, conversation) && Self::can_place_in_project(actor, target)
     }
 
     pub fn can_remove_by_project(actor: &Actor) -> bool {
@@ -119,11 +114,10 @@ mod tests {
         assert!(!ConversationPolicy::can_start_conversation(&Actor::System));
         let can_move =
             |actor: &Actor, target| ConversationPolicy::can_move_to_project(actor, &conversation, target);
-        assert!(can_move(&act_as(member), Some(ProjectAccess::Edit)));
-        assert!(!can_move(&act_as(member), Some(ProjectAccess::Read)));
-        assert!(!can_move(&act_as(member), Some(ProjectAccess::None)));
-        assert!(can_move(&act_as(member), None));
-        assert!(!can_move(&act_as(stranger), Some(ProjectAccess::Edit)));
+        assert!(can_move(&act_as(member), ProjectAccess::Edit));
+        assert!(!can_move(&act_as(member), ProjectAccess::Read));
+        assert!(!can_move(&act_as(member), ProjectAccess::None));
+        assert!(!can_move(&act_as(stranger), ProjectAccess::Edit));
         assert!(ConversationPolicy::can_remove_by_project(&Actor::System));
         assert!(!ConversationPolicy::can_remove_by_project(&act_as(creator)));
     }
@@ -161,7 +155,7 @@ mod tests {
         assert!(!ConversationPolicy::can_move_to_project(
             &act_as(colleague),
             &conversation,
-            None
+            ProjectAccess::Edit
         ));
     }
 

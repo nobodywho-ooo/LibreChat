@@ -5,8 +5,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chat_application::{
-    AnswerHarnessRunError, CancelHarnessRunError, HarnessCompletion, HarnessRunView, HarnessWatchers,
-    ReportHarnessRunError, RunHarnessToolError,
+    AnswerHarnessRunError, CancelHarnessRunError, HarnessCompletion, HarnessRunView, HarnessRuntime as _,
+    HarnessWatchers, ReportHarnessRunError, RunHarnessToolError,
 };
 use chat_domain::{
     ConversationId, HarnessCall, HarnessCallKind, HarnessMessageKind, HarnessResult, HarnessRun,
@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shared_application::{Committed, Db, Tx};
-use shared_domain::Actor;
+use shared_domain::{Actor, ProjectId};
 use shared_infrastructure::{ApiError, Authenticator, CurrentActor};
 use uuid::Uuid;
 
@@ -147,7 +147,6 @@ impl HarnessRunEndpoints {
         Ok(committed)
     }
 
-    // Holds the request until the user answers or the wait runs out; the harness then asks again.
     async fn wait_for_answer(
         State(db): State<Db>,
         State(chat): State<Chat>,
@@ -231,6 +230,10 @@ impl HarnessRunEndpoints {
                 get(Self::list_for_viewer),
             )
             .route(
+                "/projects/{project_id}/harnesses",
+                get(Self::list_project_harnesses),
+            )
+            .route(
                 "/conversations/{conversation_id}/harness-runs/{run_id}/answer",
                 post(Self::answer_for_viewer),
             )
@@ -254,6 +257,52 @@ impl HarnessRunEndpoints {
             .ok_or(ApiError::NotFound)?;
         let runs: Vec<Value> = runs.iter().map(Self::serialize_view).collect();
         Ok(tx.commit(Json(json!({ "runs": runs }))).await?)
+    }
+
+    async fn list_project_harnesses(
+        State(db): State<Db>,
+        State(chat): State<Chat>,
+        CurrentActor { actor, .. }: CurrentActor,
+        Path(project_id): Path<Uuid>,
+    ) -> Result<Committed<Json<Value>>, ApiError> {
+        let mut tx = db.read(actor).await?;
+        let latest = chat
+            .harness_runs
+            .list_latest_in_project(&mut tx, ProjectId(project_id))
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        let specs = match &chat.harness_runtime {
+            Some(runtime) => runtime.list_harnesses().await,
+            None => Vec::new(),
+        };
+        let harnesses: Vec<Value> = specs
+            .iter()
+            .map(|spec| {
+                let last_run = latest.iter().find(|run| run.harness == spec.name).map(|run| {
+                    json!({
+                        "state": Self::name_state(run.state),
+                        "at": run.updated_at,
+                    })
+                });
+                json!({
+                    "name": spec.name,
+                    "description": spec.description,
+                    "tools": spec.allowed_tools,
+                    "lastRun": last_run,
+                })
+            })
+            .collect();
+        Ok(tx.commit(Json(json!({ "harnesses": harnesses }))).await?)
+    }
+
+    fn name_state(state: HarnessState) -> &'static str {
+        match state {
+            HarnessState::Running => "running",
+            HarnessState::WaitingForAnswer => "waiting_for_answer",
+            HarnessState::Done => "done",
+            HarnessState::Failed => "failed",
+            HarnessState::Cancelled => "cancelled",
+        }
     }
 
     async fn answer_for_viewer(
@@ -361,14 +410,7 @@ impl HarnessRunEndpoints {
 
     fn serialize_run(run: &HarnessRun) -> Value {
         let status = run.to_status();
-        let state = match status.state {
-            HarnessState::Running => "running",
-            HarnessState::WaitingForAnswer => "waiting_for_answer",
-            HarnessState::Done => "done",
-            HarnessState::Failed => "failed",
-            HarnessState::Cancelled => "cancelled",
-        };
-        // The sandbox mounts the project's files at /workspace; a path outside it is not a project file.
+        let state = Self::name_state(status.state);
         let result = run.result().map(|result| {
             let files: Vec<&str> = result
                 .outputs
@@ -512,7 +554,6 @@ impl HarnessRunEndpoints {
         Ok(tx)
     }
 
-    // The harness process acts as the system; its run token is all it can show.
     async fn authorize(db: &Db, chat: &Chat, id: HarnessRunId, headers: &HeaderMap) -> Result<Tx, ApiError> {
         let token = headers
             .get(TOKEN_HEADER)

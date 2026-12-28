@@ -1,9 +1,8 @@
 import { useMemo } from 'react';
+import { Folder, Users } from 'lucide-react';
 import { SystemRoles } from 'librechat-data-provider';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Folder, MessagesSquare, Users } from 'lucide-react';
 import type { NavLink } from '~/common';
-import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import { useAuthContext } from '~/hooks';
 
 export default function useUnifiedSidebarLinks() {
@@ -12,14 +11,8 @@ export default function useUnifiedSidebarLinks() {
   const { user } = useAuthContext();
 
   return useMemo(() => {
+    // Chats live in projects, so there is no chat history panel: the rail leads to the projects.
     const links: NavLink[] = [
-      {
-        title: 'com_ui_chat_history',
-        label: '',
-        icon: MessagesSquare,
-        id: 'conversations',
-        Component: ConversationsSection,
-      },
       {
         title: 'com_ui_projects',
         label: '',

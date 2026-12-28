@@ -82,8 +82,6 @@ impl<M: LanguageModel> ToolService for SubagentService<M> {
     }
 
     async fn run(&self, request: &SubagentRequest, scope: ToolScope<'_>) -> Result<String, ToolFailed> {
-        // A subagent's own scope has no spawner and no spawn tool, so only a model that
-        // calls a tool it was not offered gets here.
         let Some(spawner) = scope.spawner else {
             return Err(ToolFailed);
         };
@@ -109,7 +107,6 @@ impl<M: LanguageModel> ToolService for SubagentService<M> {
         ];
         let mut calls_made = 0;
         for round in 1..=MAX_SUBAGENT_ROUNDS {
-            // The last round offers no tools, so the subagent answers with what it has found.
             let is_last = round == MAX_SUBAGENT_ROUNDS;
             let offered = if is_last { &[][..] } else { &tools[..] };
             let round = self.collect_round(prompt.clone(), offered).await.map_err(|err| {

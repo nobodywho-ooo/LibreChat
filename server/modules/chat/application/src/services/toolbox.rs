@@ -47,7 +47,6 @@ impl<P: TurnPorts> Toolbox<P> {
                 Tool::OneDrive | Tool::Subagent | Tool::Harness => false,
             })
             .collect();
-        // OneDrive imports land in the sandbox, so it comes with code, not on its own.
         if tools.contains(&Tool::RunCode) && self.onedrive.is_enabled(project) {
             tools.push(Tool::OneDrive);
             if self.subagent.is_enabled(project) {

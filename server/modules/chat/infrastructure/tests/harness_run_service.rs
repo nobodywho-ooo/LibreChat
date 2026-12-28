@@ -330,3 +330,41 @@ async fn a_waiting_run_can_fail_with_its_error(pool: sqlx::PgPool) {
     assert_eq!(failed.question, None);
     assert_eq!(failed.error.as_deref(), Some("the process exited"));
 }
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_project_lists_each_harness_with_its_latest_run_for_its_members_only(pool: sqlx::PgPool) {
+    let setup = Setup::new(pool).await;
+    let first = setup.start_run().await;
+    let mut tx = setup.db.write(Actor::System).await.unwrap();
+    setup
+        .runs
+        .fail(&mut tx, first.id(), "crashed".into())
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    setup.start_run().await;
+    let stranger = create_user(&setup.db).await;
+
+    let mut tx = setup.db.read(setup.alice).await.unwrap();
+    let latest = setup
+        .runs
+        .list_latest_in_project(&mut tx, setup.project)
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+    let mut tx = setup.db.read(stranger).await.unwrap();
+    let hidden = setup
+        .runs
+        .list_latest_in_project(&mut tx, setup.project)
+        .await
+        .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+
+    let latest = latest.unwrap();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(
+        (latest[0].harness.as_str(), latest[0].state),
+        ("hello", HarnessState::Running)
+    );
+    assert!(hidden.is_none());
+}

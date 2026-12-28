@@ -43,7 +43,6 @@ async fn main() -> anyhow::Result<()> {
                     FsSkillCatalog::new(skills_dir.clone()),
                     api_url,
                 );
-                // Runs whose harness stopped without reporting, as when its sandbox restarted.
                 tokio::spawn(harnesses.watch(HARNESS_CHECK_EVERY));
             }
             workers.spawn(SyncProjectSandboxTask::new(db, EngineSandboxRuntime::new(engine)));

@@ -85,7 +85,7 @@ export const router = createBrowserRouter(
               children: [
                 {
                   index: true,
-                  element: <Navigate to="/c/new" replace={true} />,
+                  element: <Navigate to="/projects" replace={true} />,
                 },
                 {
                   path: 'c/:conversationId?',
@@ -109,6 +109,10 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: 'projects/:projectId/files',
+                  lazy: loadProjectWorkspace,
+                },
+                {
+                  path: 'projects/:projectId/harnesses',
                   lazy: loadProjectWorkspace,
                 },
                 {

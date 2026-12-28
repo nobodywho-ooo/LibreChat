@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.title, c.created_at, c.updated_at, c.last_message_at,\n                      pc.project_id AS \"project_id?\",\n                      (SELECT r.status FROM harness_runs r\n                       WHERE r.conversation_id = c.id AND r.status IN ('running', 'waiting_for_answer')\n                       ORDER BY r.status = 'waiting_for_answer' DESC\n                       LIMIT 1) AS \"harness: StatusRow\"\n               FROM conversations c\n               LEFT JOIN project_conversations pc ON pc.conversation_id = c.id\n               WHERE (\n                   EXISTS (\n                       SELECT 1 FROM conversation_participants p\n                       WHERE p.conversation_id = c.id AND p.user_id = $1\n                   )\n                   -- Project members see the project's chats in the project, not in\n                   -- their own list until they join by posting.\n                   OR ($5::uuid IS NOT NULL AND EXISTS (\n                       SELECT 1 FROM project_members m\n                       WHERE m.project_id = $5 AND m.user_id = $1\n                   ))\n               )\n                 AND ($2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid))\n                 AND ($5::uuid IS NULL OR pc.project_id = $5)\n                 AND pc.project_id IS NOT NULL\n               ORDER BY c.last_message_at DESC, c.id DESC\n               LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_message_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "project_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "harness: StatusRow",
+        "type_info": {
+          "Custom": {
+            "name": "harness_run_status",
+            "kind": {
+              "Enum": ["running", "waiting_for_answer", "done", "failed", "cancelled"]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": ["Uuid", "Timestamptz", "Uuid", "Int8", "Uuid"]
+    },
+    "nullable": [false, true, false, false, false, false, null]
+  },
+  "hash": "554621ab4025179e2b55cf8902c69f6c1a3dc4a84f2239df557e4100eccdedf8"
+}

@@ -205,20 +205,12 @@ describe('useChatOptions', () => {
     );
   });
 
-  it('folds project removal into the change project submenu instead of a top-level item', () => {
+  it('offers no way out of the project, since chats live in projects', () => {
+    mockState.projects = [{ _id: 'project-1', name: 'Alpha' }];
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-1' };
     const { result } = setup(false, true);
 
     expect(labels(result.current.items)).not.toContain('com_ui_remove_from_project');
-    expect(labels(find(result.current.items, 'com_ui_change_project').subItems ?? [])).toContain(
-      'com_ui_remove_from_project',
-    );
-  });
-
-  it('offers removal inside the submenu only when the chat is in a project', () => {
-    mockState.projects = [{ _id: 'project-1', name: 'Alpha' }];
-    const { result } = setup(false, true);
-
     expect(
       labels(find(result.current.items, 'com_ui_change_project').subItems ?? []),
     ).not.toContain('com_ui_remove_from_project');
@@ -465,7 +457,6 @@ describe('useChatOptions', () => {
 
     expect(find(subItems, 'Alpha').disabled).toBe(true);
     expect(find(subItems, 'Beta').disabled).toBe(true);
-    expect(find(subItems, 'com_ui_remove_from_project').disabled).toBe(true);
   });
 
   it('does not fetch projects for a chat whose options group is not shown', () => {
@@ -526,22 +517,6 @@ describe('useChatOptions', () => {
     const [updater] = mockSetConversation.mock.calls[0];
     const other = { conversationId: 'convo-2', pinned: false };
     expect(updater(other)).toBe(other);
-  });
-
-  it('mirrors a landed project removal into the open chat', () => {
-    mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-1' };
-    const { result } = setup(false, true);
-
-    const subItems = find(result.current.items, 'com_ui_change_project').subItems ?? [];
-    act(() => find(subItems, 'com_ui_remove_from_project').onClick?.({} as never));
-    act(() => mockAssign.mock.calls[0][1].onSuccess());
-
-    expect(mockAssign.mock.calls[0][0]).toEqual({ conversationId: 'convo-1', projectId: null });
-    const [updater] = mockSetConversation.mock.calls[0];
-    expect(updater({ conversationId: 'convo-1', chatProjectId: 'project-1' })).toEqual({
-      conversationId: 'convo-1',
-      chatProjectId: null,
-    });
   });
 
   it('offers only share and export on a read-only subagent thread', () => {

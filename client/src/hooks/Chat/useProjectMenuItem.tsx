@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
+import { Check, Folder, FolderInput } from 'lucide-react';
 import { Spinner, useToastContext } from '@librechat/client';
-import { Check, Folder, FolderInput, FolderX } from 'lucide-react';
 import type * as t from '~/common';
 import { useAssignConversationToProjectMutation, useProjectsInfiniteQuery } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
@@ -158,24 +158,6 @@ export default function useProjectMenuItem({
       onClick: busy ? undefined : () => request(true),
       hideOnClick: false,
     });
-  }
-
-  if (chatProjectId != null) {
-    subItems.push(
-      { separate: true },
-      {
-        id: rowId('remove'),
-        label: localize('com_ui_remove_from_project'),
-        onClick: () => assign(null),
-        disabled: pending,
-        icon:
-          pending && pendingProjectId === null ? (
-            <Spinner className="size-4" />
-          ) : (
-            <FolderX className={iconClass} aria-hidden="true" />
-          ),
-      },
-    );
   }
 
   return { ...trigger, subItems };

@@ -114,7 +114,6 @@ nohup python3 -c 'import os, sys; os.setsid(); os.execvp("sh", ["sh", "-c", sys.
         )
     }
 
-    // The harness's session leader writes its pid here, which is also its process group.
     fn locate_pid_file(run: HarnessRunId) -> String {
         format!("/tmp/harness-runs/{run}.pid")
     }
@@ -129,8 +128,6 @@ nohup python3 -c 'import os, sys; os.setsid(); os.execvp("sh", ["sh", "-c", sys.
         format!(r#"pid=$(cat {pid_file} 2>/dev/null) && kill -TERM -- "-$pid" 2>/dev/null; rm -f {pid_file}"#)
     }
 
-    // Marks runs failed whose process is gone, as after their sandbox restarted; a process that
-    // exits by itself reports its own end. A sandbox that cannot be reached leaves the run be.
     pub async fn fail_stopped_runs(&self) -> Result<(), HarnessError> {
         let started_before = Utc::now() - TimeDelta::seconds(STARTUP_GRACE_SECS);
         let mut tx = self.db.read(Actor::System).await.map_err(Self::to_error)?;
@@ -165,7 +162,6 @@ nohup python3 -c 'import os, sys; os.setsid(); os.execvp("sh", ["sh", "-c", sys.
         Ok(())
     }
 
-    // The run is cancelled whatever happens here; its token no longer opens it either way.
     pub async fn stop_process(&self, project: ProjectId, run: HarnessRunId) {
         if let Err(err) = self
             .sandbox

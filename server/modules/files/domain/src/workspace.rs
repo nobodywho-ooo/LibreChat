@@ -95,7 +95,6 @@ pub struct WorkspaceEntry {
 }
 
 impl WorkspaceEntry {
-    // Dot-entries are machinery, such as a harness's checkpoints, not files members keep.
     pub fn is_hidden(&self) -> bool {
         self.path
             .as_str()

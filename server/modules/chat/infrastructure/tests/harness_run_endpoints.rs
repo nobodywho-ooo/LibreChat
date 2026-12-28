@@ -558,7 +558,6 @@ async fn a_harness_calls_only_its_allowed_tools_and_each_call_is_logged(pool: sq
             Some(json!({})),
         )
         .await;
-    // Web search is not configured in this app, so the allowed call runs and fails.
     let searched = app
         .call(
             Method::POST,

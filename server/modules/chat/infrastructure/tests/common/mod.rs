@@ -59,9 +59,22 @@ pub fn build_feedback_service() -> Feedbacks {
 
 pub async fn link_conversation(db: &Db, project: ProjectId, conversation: ConversationId) {
     let mut tx = db.write(Actor::System).await.unwrap();
-    sqlx::query("INSERT INTO project_conversations (conversation_id, project_id) VALUES ($1, $2)")
+    sqlx::query(
+        "INSERT INTO project_conversations (conversation_id, project_id) VALUES ($1, $2)
+         ON CONFLICT (conversation_id) DO UPDATE SET project_id = EXCLUDED.project_id",
+    )
+    .bind(conversation.0)
+    .bind(project.0)
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit(()).await.unwrap().into_inner();
+}
+
+pub async fn unlink_conversation(db: &Db, conversation: ConversationId) {
+    let mut tx = db.write(Actor::System).await.unwrap();
+    sqlx::query("DELETE FROM project_conversations WHERE conversation_id = $1")
         .bind(conversation.0)
-        .bind(project.0)
         .execute(tx.conn())
         .await
         .unwrap();
@@ -130,7 +143,10 @@ pub fn build_first_message(text: &str) -> StartTurn {
     }
 }
 
-pub async fn start(db: &Db, turns: &Turns, actor: Actor, input: StartTurn) -> StartedTurn {
+pub async fn start(db: &Db, turns: &Turns, actor: Actor, mut input: StartTurn) -> StartedTurn {
+    if input.conversation_id.is_none() && input.project.is_none() {
+        input.project = Some(create_project_with(db, &[(actor, "member")]).await);
+    }
     let mut tx = db.write(actor).await.unwrap();
     let turn = turns.start(&mut tx, input).await.unwrap();
     tx.commit(turn).await.unwrap().into_inner()

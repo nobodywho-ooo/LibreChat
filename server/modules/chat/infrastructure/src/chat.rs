@@ -60,7 +60,6 @@ pub struct Chat {
     pub(crate) harness_runs: HarnessRuns,
     pub(crate) harness_tools: HarnessTools,
     pub(crate) harness_runtime: Option<HarnessRuntime>,
-    // Harness model calls share the model with chat; this keeps a harness from crowding it out.
     pub(crate) harness_model_calls: Arc<Semaphore>,
 }
 

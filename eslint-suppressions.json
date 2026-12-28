@@ -439,11 +439,6 @@
       "count": 5
     }
   },
-  "client/src/components/Conversations/ChatFilterMenu.tsx": {
-    "design/disabled-recipe": {
-      "count": 3
-    }
-  },
   "client/src/components/Conversations/Convo.tsx": {
     "shadcn/no-inline-styles": {
       "count": 1
@@ -873,7 +868,7 @@
   },
   "client/src/components/UnifiedSidebar/ExpandedPanel.tsx": {
     "shadcn/no-restyle": {
-      "count": 2
+      "count": 1
     }
   },
   "client/src/components/UnifiedSidebar/Sidebar.tsx": {

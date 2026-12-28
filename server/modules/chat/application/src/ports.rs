@@ -11,7 +11,7 @@ use futures::stream::BoxStream;
 use shared_application::{DbError, PageCursor, Tx};
 use shared_domain::{AuditEvent, ProjectId, UserId};
 
-use crate::{ConversationView, HarnessRunView, MessageView, ProjectBrief, ProjectFilter};
+use crate::{ConversationView, HarnessRunView, LatestHarnessRun, MessageView, ProjectBrief, ProjectFilter};
 
 pub trait ConversationRepository: Send + Sync {
     fn find(
@@ -362,6 +362,12 @@ pub trait HarnessRunRepository: Send + Sync {
         run: HarnessRunId,
         detail: &str,
     ) -> impl Future<Output = Result<(), DbError>> + Send;
+
+    fn list_latest_by_project(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> impl Future<Output = Result<Vec<LatestHarnessRun>, DbError>> + Send;
 
     fn list_views_by_conversation(
         &self,

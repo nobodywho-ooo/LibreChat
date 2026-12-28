@@ -120,8 +120,6 @@ impl<D: OneDrive, C: CodeSandbox> OneDriveService<D, C> {
         }
     }
 
-    // The download URL is pre-authenticated for this one file and expires within the hour,
-    // so the user's token itself never reaches the sandbox.
     fn build_import_command(path: &str, url: &str) -> String {
         format!(
             r#"set -eu

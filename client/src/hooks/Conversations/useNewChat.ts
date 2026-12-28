@@ -4,6 +4,7 @@ import { useRecoilValue } from 'recoil';
 import { filesFamily } from '@librechat/chat/react';
 import { QueryKeys } from 'librechat-data-provider';
 import { useQueryClient } from '@tanstack/react-query';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import type { FileSources, TFile } from 'librechat-data-provider';
 import type { MouseEvent } from 'react';
 import type { ExtendedFile } from '~/common';
@@ -123,6 +124,15 @@ export default function useNewChat({
   const queryClient = useQueryClient();
   const { newConversation } = useNewConvo(index);
   const conversationId = useRecoilValue(store.conversationIdByIndex(index));
+  const conversation = useRecoilValue(store.conversationByIndex(index));
+  const location = useLocation();
+  const navigate = useNavigate();
+  /** Chats live in projects: a new chat starts in the project the user is in, the open chat's
+   *  or the project page's, and outside any project the user picks one first. */
+  const projectId =
+    conversation?.chatProjectId ??
+    matchPath('/projects/:projectId/*', location.pathname)?.params.projectId ??
+    null;
   const files = useAtomValue(filesFamily(index));
   const { saveDrafts } = useChatSettings();
   const { data: fileList } = useGetFiles<TFile[]>();
@@ -459,12 +469,18 @@ export default function useNewChat({
       ]),
     );
     removeTabAttachmentPresence(discardedFileIds, index);
-    newConversation();
+    if (projectId) {
+      newConversation({ template: { chatProjectId: projectId } });
+    } else {
+      navigate('/projects');
+    }
     onNewChat?.();
   }, [
     queryClient,
     conversationId,
     newConversation,
+    projectId,
+    navigate,
     onNewChat,
     index,
     saveDrafts,

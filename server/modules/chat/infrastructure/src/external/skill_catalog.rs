@@ -18,7 +18,6 @@ struct SkillFrontmatter {
     allowed_tools: AllowedTools,
 }
 
-// The skills format writes allowed-tools as one space-separated string; a list reads too.
 #[derive(Default, Deserialize)]
 #[serde(untagged)]
 enum AllowedTools {
@@ -55,7 +54,6 @@ impl FsSkillCatalog {
         Self { dir: dir.into() }
     }
 
-    // A skill that cannot be read is left out, so one broken folder does not hide the rest.
     fn read_all(dir: &Path) -> Vec<Skill> {
         let folders = match std::fs::read_dir(dir) {
             Ok(entries) => entries.filter_map(Result::ok).map(|entry| entry.path()),

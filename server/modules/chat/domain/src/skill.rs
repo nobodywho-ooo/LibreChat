@@ -24,7 +24,6 @@ pub struct Skill {
 }
 
 impl Skill {
-    // A skill declares a harness through its metadata; its entry lives in the skill's folder.
     pub fn new(
         folder: &str,
         name: String,

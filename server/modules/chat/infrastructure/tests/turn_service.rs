@@ -19,7 +19,7 @@ use shared_domain::{Actor, ProjectId};
 use common::{
     FakeModel, FakeOneDrive, FakeSandbox, FakeWebSearch, Turns, build_first_message, build_turn_service,
     build_turn_service_with_onedrive, build_turn_service_with_sandbox, build_turn_service_with_search,
-    create_project_with, create_user, link_conversation, start,
+    create_project_with, create_user, link_conversation, start, unlink_conversation,
 };
 
 fn ask_with_search(text: &str) -> StartTurn {
@@ -279,7 +279,7 @@ async fn a_web_search_feeds_its_sources_back_to_the_model_and_the_reply_keeps_th
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].tools, [WEB_SEARCH_TOOL]);
     assert_eq!(
-        requests[1].prompt[1..],
+        requests[1].prompt[2..],
         [
             PromptMessage::Assistant {
                 text: "Let me look.".into(),
@@ -495,26 +495,6 @@ async fn bash_runs_in_the_projects_sandbox_and_its_output_goes_back(pool: sqlx::
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn code_is_not_run_outside_a_project(pool: sqlx::PgPool) {
-    let db = Db::from_pool(pool);
-    let alice = create_user(&db).await;
-    let model = FakeModel::replying(Vec::new());
-    let turns = build_turn_service_with_sandbox(model.clone(), FakeSandbox::printing(""));
-    let first = start(&db, &turns, alice, build_first_message("Hi")).await;
-
-    let turn = start(
-        &db,
-        &turns,
-        alice,
-        ask_with_code(&first.user_message, "Run something"),
-    )
-    .await;
-    turns.generate(&turn, |_| {}, std::future::pending()).await;
-
-    assert!(model.take_requests()[0].tools.is_empty());
-}
-
-#[sqlx::test(migrations = "../../../migrations")]
 async fn a_first_message_in_a_project_starts_a_project_conversation_with_bash(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
@@ -556,6 +536,12 @@ async fn a_first_message_in_a_project_starts_a_project_conversation_with_bash(po
     drop(tx);
 
     let elsewhere = start(&db, &turns, alice, build_first_message("Elsewhere")).await;
+    let mut tx = db.read(alice).await.unwrap();
+    let its_project = PgConversationRepository
+        .find_project(&mut tx, elsewhere.conversation_id)
+        .await
+        .unwrap();
+    drop(tx);
     let follow_up = StartTurn {
         conversation_id: Some(elsewhere.conversation_id),
         parent_id: Some(elsewhere.user_message.id()),
@@ -564,11 +550,15 @@ async fn a_first_message_in_a_project_starts_a_project_conversation_with_bash(po
     };
     start(&db, &turns, alice, follow_up).await;
     let mut tx = db.read(alice).await.unwrap();
-    let unlinked = PgConversationRepository
+    let kept = PgConversationRepository
         .find_project(&mut tx, elsewhere.conversation_id)
         .await
         .unwrap();
-    assert_eq!(unlinked, None);
+    assert_eq!(
+        kept, its_project,
+        "a follow-up does not move the chat to another project"
+    );
+    assert_ne!(kept, Some(project));
 }
 
 fn import_from_onedrive(id: &str, file: &str) -> ToolCall {
@@ -900,4 +890,29 @@ async fn subagents_are_not_offered_without_other_tools(pool: sqlx::PgPool) {
     turns.generate(&turn, |_| {}, std::future::pending()).await;
 
     assert!(model.take_requests()[0].tools.is_empty());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn chats_live_in_projects_and_one_from_before_takes_no_new_turns(pool: sqlx::PgPool) {
+    let db = Db::from_pool(pool);
+    let alice = create_user(&db).await;
+    let turns = build_turn_service(FakeModel::replying(Vec::new()));
+    let old = start(&db, &turns, alice, build_first_message("Before projects")).await;
+    unlink_conversation(&db, old.conversation_id).await;
+
+    let mut tx = db.write(alice).await.unwrap();
+    let new_outside = turns.start(&mut tx, build_first_message("Nowhere")).await;
+    let follow_up = turns
+        .start(
+            &mut tx,
+            StartTurn {
+                conversation_id: Some(old.conversation_id),
+                parent_id: Some(old.user_message.id()),
+                ..build_first_message("Still here?")
+            },
+        )
+        .await;
+
+    assert!(matches!(new_outside, Err(StartTurnError::ProjectRequired)));
+    assert!(matches!(follow_up, Err(StartTurnError::ProjectRequired)));
 }

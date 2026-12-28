@@ -112,7 +112,7 @@ beforeEach(() => {
 });
 
 it('reconciles Back and Forward with each route, including new chat', async () => {
-  const { router } = setup(['/c/new', '/c/chat-b', '/c/chat-a']);
+  const { router } = setup(['/c/new?projectId=project-1', '/c/chat-b', '/c/chat-a']);
   await act(async () => {
     await router.navigate(-1);
   });
@@ -127,9 +127,14 @@ it('reconciles Back and Forward with each route, including new chat', async () =
   await waitFor(() => expect(screen.getByTestId('composer')).toHaveTextContent('chat-b'));
 });
 
+it('sends a new chat outside any project to the projects, where chats live', async () => {
+  const { router } = setup(['/c/new']);
+  await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
+});
+
 it('does not reset a new conversation when its server id arrives before the URL', async () => {
   mockConversation = { conversationId: 'new' };
-  const { router } = setup(['/c/new']);
+  const { router } = setup(['/c/new?projectId=project-1']);
   act(() => {
     mockConversation = { conversationId: 'created-chat' };
     mockSetConversation();

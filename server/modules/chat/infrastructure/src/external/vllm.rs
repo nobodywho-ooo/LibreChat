@@ -266,7 +266,6 @@ impl ToolCallParser {
             }
             START_HARNESS => {
                 let arguments: StartHarnessArguments = Self::parse_arguments(arguments)?;
-                // The schema asks for a JSON string, but models often send the object itself.
                 let inputs = match arguments.inputs {
                     Value::String(text) => text,
                     other => other.to_string(),
@@ -490,7 +489,6 @@ impl LanguageModel for VllmClient {
         });
         if let Some(schema) = schema {
             let schema: Value = serde_json::from_str(schema).map_err(Self::to_model_error)?;
-            // vLLM holds the answer to the schema while decoding.
             body["response_format"] = json!({
                 "type": "json_schema",
                 "json_schema": { "name": "answer", "schema": schema },

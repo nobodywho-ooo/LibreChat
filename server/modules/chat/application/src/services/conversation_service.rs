@@ -205,7 +205,7 @@ impl<P: ConversationPorts> ConversationService<P> {
         &self,
         tx: &mut Tx,
         id: ConversationId,
-        project: Option<ProjectId>,
+        project: ProjectId,
     ) -> Result<MovedConversation, MoveConversationError> {
         let access = self.find_access(tx, id).await?;
         let conversation = self
@@ -214,23 +214,20 @@ impl<P: ConversationPorts> ConversationService<P> {
             .await?
             .filter(|c| ConversationPolicy::can_read(tx.actor(), c, access))
             .ok_or(MoveConversationError::NotFound)?;
-        let target = match (project, tx.actor().user_id()) {
-            (Some(project), Some(user)) => {
-                Some(self.conversations.find_project_access(tx, project, user).await?)
-            }
-            (Some(_), None) => Some(ProjectAccess::None),
-            (None, _) => None,
+        let target = match tx.actor().user_id() {
+            Some(user) => self.conversations.find_project_access(tx, project, user).await?,
+            None => ProjectAccess::None,
         };
         if !ConversationPolicy::can_move_to_project(tx.actor(), &conversation, target) {
             return Err(MoveConversationError::Forbidden);
         }
         let previous_project = self.conversations.find_project(tx, id).await?;
-        self.conversations.set_project(tx, id, project).await?;
-        if previous_project != project {
+        self.conversations.set_project(tx, id, Some(project)).await?;
+        if previous_project != Some(project) {
             let event = AuditEvent::ConversationMoved {
                 conversation: id,
                 from: previous_project,
-                to: project,
+                to: Some(project),
             };
             self.jobs.enqueue_audit_entry(tx, event).await?;
         }
@@ -242,7 +239,7 @@ impl<P: ConversationPorts> ConversationService<P> {
         Ok(MovedConversation {
             conversation,
             previous_project,
-            project,
+            project: Some(project),
         })
     }
 

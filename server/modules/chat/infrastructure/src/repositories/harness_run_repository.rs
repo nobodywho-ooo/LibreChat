@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use chat_application::{HarnessMessageView, HarnessRunRepository, HarnessRunToken, HarnessRunView};
+use chat_application::{
+    HarnessMessageView, HarnessRunRepository, HarnessRunToken, HarnessRunView, LatestHarnessRun,
+};
 use chat_domain::{
     ConversationId, HarnessCall, HarnessCallKind, HarnessMessage, HarnessMessageKind, HarnessResult,
     HarnessRun, HarnessRunId, HarnessRunParts, HarnessState,
@@ -207,7 +209,6 @@ impl HarnessRunRepository for PgHarnessRunRepository {
     }
 
     async fn check_token(&self, tx: &mut Tx, id: HarnessRunId, token: &str) -> Result<bool, DbError> {
-        // A token opens its run only while the run is active.
         let matches = sqlx::query_scalar!(
             r#"SELECT EXISTS (
                    SELECT 1 FROM harness_runs
@@ -327,6 +328,30 @@ impl HarnessRunRepository for PgHarnessRunRepository {
         .execute(tx.conn())
         .await?;
         Ok(())
+    }
+
+    async fn list_latest_by_project(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> Result<Vec<LatestHarnessRun>, DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT DISTINCT ON (harness) harness, status AS "status: StatusRow", updated_at
+               FROM harness_runs
+               WHERE project_id = $1
+               ORDER BY harness, created_at DESC"#,
+            project.0,
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| LatestHarnessRun {
+                harness: row.harness,
+                state: row.status.into(),
+                updated_at: row.updated_at,
+            })
+            .collect())
     }
 
     async fn list_views_by_conversation(

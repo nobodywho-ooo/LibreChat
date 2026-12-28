@@ -216,38 +216,11 @@ describe('ExpandedPanel', () => {
       expect(active).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('hovers the sidebar toggle and new chat link in the navigation role', () => {
+    it('shows neither a panel toggle nor a new chat link in the rail', () => {
       renderPanel({ expanded: true });
 
-      expect(screen.getByTestId('close-sidebar-button')).toHaveClass('hover:bg-surface-nav-hover');
-      expect(screen.getByTestId('new-chat-button')).toHaveClass('hover:bg-surface-nav-hover');
-      expect(screen.getByTestId('new-chat-button')).not.toHaveClass('hover:bg-surface-hover');
-    });
-  });
-
-  describe('NewChatButton panel switch', () => {
-    it('switches to chat history panel on new chat click when setting is enabled', () => {
-      renderPanel({ expanded: true, initialPanel: 'prompts' });
-
-      const newChatLink = screen.getByTestId('new-chat-button');
-      fireEvent.click(newChatLink);
-
-      expect(mockNewConversation).toHaveBeenCalledTimes(1);
-      expect(getDefaultStore().get(activePanelAtom)).toBe(DEFAULT_PANEL);
-    });
-
-    it('does not switch panel on new chat click when setting is disabled', () => {
-      renderPanel({
-        expanded: true,
-        initialPanel: 'prompts',
-        switchToHistory: false,
-      });
-
-      const newChatLink = screen.getByTestId('new-chat-button');
-      fireEvent.click(newChatLink);
-
-      expect(mockNewConversation).toHaveBeenCalledTimes(1);
-      expect(getDefaultStore().get(activePanelAtom)).toBe('prompts');
+      expect(screen.queryByTestId('close-sidebar-button')).toBeNull();
+      expect(screen.queryByTestId('new-chat-button')).toBeNull();
     });
   });
 });

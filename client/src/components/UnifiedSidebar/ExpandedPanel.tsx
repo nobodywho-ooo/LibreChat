@@ -1,58 +1,14 @@
 import { memo, useCallback, Suspense } from 'react';
-import { SquarePen } from 'lucide-react';
-import { Skeleton, Sidebar, Button, TooltipAnchor } from '@librechat/client';
+import { Skeleton, Button, TooltipAnchor } from '@librechat/client';
 import type { NavLink } from '~/common';
-import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
-import { useActivePanel, resolveActivePanel, DEFAULT_PANEL } from '~/Providers';
-import { CLOSE_SIDEBAR_ID } from '~/components/Chat/Menus/OpenSidebar';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
-import useNewChat from '~/hooks/Conversations/useNewChat';
+import { useActivePanel, resolveActivePanel } from '~/Providers';
 import usePageRouteId from '~/hooks/Nav/usePageRouteId';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 const AccountSettings = lazyWithRecovery(() => import('~/components/Nav/AccountSettings'));
-
-const NewChatButton = memo(function NewChatButton({
-  setActive,
-  switchToHistory,
-}: {
-  setActive: (id: string) => void;
-  switchToHistory: boolean;
-}) {
-  const localize = useLocalize();
-  const tooltipSide = inlineSide(useDirection(), 'end');
-  const tooltipDescription = useShortcutHint('newChat', localize('com_ui_new_chat'));
-  const ariaKey = useShortcutAriaKey('newChat');
-
-  const handlePanelSwitch = useCallback(() => {
-    if (switchToHistory) {
-      setActive(DEFAULT_PANEL);
-    }
-  }, [switchToHistory, setActive]);
-
-  const { handleNewChatClick } = useNewChat({ onNewChat: handlePanelSwitch });
-
-  return (
-    <TooltipAnchor
-      side={tooltipSide}
-      description={tooltipDescription}
-      render={
-        <a
-          href="/c/new"
-          data-testid="new-chat-button"
-          aria-label={localize('com_ui_new_chat')}
-          aria-keyshortcuts={ariaKey}
-          className="hover:bg-surface-nav-hover flex h-9 w-9 items-center justify-center rounded-lg transition-colors"
-          onClick={handleNewChatClick}
-        >
-          <SquarePen className="text-text-primary h-5 w-5" />
-        </a>
-      }
-    />
-  );
-});
 
 const NavIconButton = memo(function NavIconButton({
   link,
@@ -128,7 +84,6 @@ function ExpandedPanel({
   onExpand,
   onNavigate,
   onLeaveInsights,
-  switchToHistory,
 }: {
   links: NavLink[];
   expanded?: boolean;
@@ -138,17 +93,10 @@ function ExpandedPanel({
   onLeaveInsights?: () => void;
   switchToHistory: boolean;
 }) {
-  const localize = useLocalize();
-  const tooltipSide = inlineSide(useDirection(), 'end');
   const { active, setActive } = useActivePanel();
   const effectiveActive = resolveActivePanel(active, links);
   const pageRouteId = usePageRouteId();
   const isInsightsRoute = pageRouteId != null;
-
-  const toggleLabel = expanded ? 'com_nav_close_sidebar' : 'com_nav_open_sidebar';
-  const toggleClick = expanded ? onCollapse : onExpand;
-  const toggleSidebarHint = useShortcutHint('toggleSidebar', localize(toggleLabel));
-  const toggleSidebarAriaKey = useShortcutAriaKey('toggleSidebar');
 
   return (
     /* Beside a full page the rail stands alone, on the page's own ground rather than the
@@ -159,27 +107,6 @@ function ExpandedPanel({
         isInsightsRoute ? 'bg-presentation' : 'bg-surface-sidebar',
       )}
     >
-      <TooltipAnchor
-        side={tooltipSide}
-        description={toggleSidebarHint}
-        render={
-          <Button
-            id={expanded ? CLOSE_SIDEBAR_ID : undefined}
-            data-testid={expanded ? 'close-sidebar-button' : 'open-sidebar-button'}
-            size="icon"
-            variant="nav"
-            aria-label={localize(toggleLabel)}
-            aria-expanded={expanded}
-            aria-keyshortcuts={toggleSidebarAriaKey}
-            className="h-9 w-9"
-            onClick={toggleClick}
-          >
-            <Sidebar aria-hidden="true" className="text-text-primary h-5 w-5 rtl:-scale-x-100" />
-          </Button>
-        }
-      />
-      <NewChatButton setActive={setActive} switchToHistory={switchToHistory} />
-      <div className="border-border-inset mx-2 border-b" />
       <div className="flex flex-col gap-1 overflow-y-auto">
         {links.map((link) => (
           <NavIconButton

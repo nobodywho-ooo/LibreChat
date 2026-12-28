@@ -5,9 +5,6 @@ use shared_domain::{ProjectId, UserId};
 
 use crate::{ToolDefinition, ToolFailed, ToolParameter, ToolScope, ToolService, WebSearch};
 
-// The citation rules here and the anchors in `describe` are one contract, and the
-// client resolves the same anchors: `turn` counts the searches in a reply, the last number
-// is the source's position within that search.
 pub const WEB_SEARCH_TOOL: ToolDefinition = ToolDefinition {
     name: "web_search",
     description: Cow::Borrowed(concat!(

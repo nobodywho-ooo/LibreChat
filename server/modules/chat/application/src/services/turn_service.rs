@@ -115,6 +115,8 @@ pub enum StartTurnError {
     NotFound,
     #[error("project not found")]
     ProjectNotFound,
+    #[error("chats live in projects")]
+    ProjectRequired,
     #[error("parent message not found")]
     ParentNotFound,
     #[error("message already exists")]
@@ -149,8 +151,6 @@ impl<P: TurnPorts> TurnService<P> {
         }
     }
 
-    // A harness thread joins the message that started it, as text of that message: some chat
-    // templates refuse a system message in the middle of a conversation.
     fn build_prompt_message(message: &Message, runs: &[HarnessRunView]) -> PromptMessage {
         let mut prompt = PromptMessage::from_message(message);
         if let PromptMessage::Assistant { text, .. } = &mut prompt {
@@ -184,29 +184,30 @@ impl<P: TurnPorts> TurnService<P> {
                     self.conversations.insert_participant(tx, id, user).await?;
                 }
                 let thread = self.messages.load_thread(tx, id).await?;
-                let project = self.conversations.find_project(tx, id).await?;
-                (conversation, thread, project)
+                let Some(project) = self.conversations.find_project(tx, id).await? else {
+                    return Err(StartTurnError::ProjectRequired);
+                };
+                (conversation, thread, Some(project))
             }
             None => {
                 if !ConversationPolicy::can_start_conversation(tx.actor()) {
                     return Err(StartTurnError::Forbidden);
                 }
-                if let Some(project) = input.project {
-                    match self.conversations.find_project_access(tx, project, user).await? {
-                        ProjectAccess::None => return Err(StartTurnError::ProjectNotFound),
-                        access if !ConversationPolicy::can_place_in_project(tx.actor(), access) => {
-                            return Err(StartTurnError::Forbidden);
-                        }
-                        _ => {}
+                let Some(project) = input.project else {
+                    return Err(StartTurnError::ProjectRequired);
+                };
+                match self.conversations.find_project_access(tx, project, user).await? {
+                    ProjectAccess::None => return Err(StartTurnError::ProjectNotFound),
+                    access if !ConversationPolicy::can_place_in_project(tx.actor(), access) => {
+                        return Err(StartTurnError::Forbidden);
                     }
+                    _ => {}
                 }
                 let conversation = Conversation::start(user);
                 self.conversations.insert(tx, &conversation).await?;
-                if input.project.is_some() {
-                    self.conversations
-                        .set_project(tx, conversation.id(), input.project)
-                        .await?;
-                }
+                self.conversations
+                    .set_project(tx, conversation.id(), Some(project))
+                    .await?;
                 let event = AuditEvent::ConversationCreated {
                     conversation: conversation.id(),
                     project: input.project,

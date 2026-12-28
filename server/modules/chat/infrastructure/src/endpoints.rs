@@ -168,7 +168,13 @@ impl ChatEndpoints {
         let mut tx = db.write(actor).await?;
         let moved = chat
             .conversations
-            .move_to_project(&mut tx, ConversationId(id), body.project_id.map(ProjectId))
+            .move_to_project(
+                &mut tx,
+                ConversationId(id),
+                ProjectId(body.project_id.ok_or(ApiError::BadRequest {
+                    code: "project_required",
+                })?),
+            )
             .await
             .map_err(|err| match err {
                 MoveConversationError::NotFound => ApiError::NotFound,
@@ -310,6 +316,9 @@ impl ChatEndpoints {
         let turn = chat.turns.start(&mut tx, input).await.map_err(|err| match err {
             StartTurnError::Forbidden => ApiError::Forbidden,
             StartTurnError::NotFound | StartTurnError::ProjectNotFound => ApiError::NotFound,
+            StartTurnError::ProjectRequired => ApiError::BadRequest {
+                code: "project_required",
+            },
             StartTurnError::ParentNotFound => ApiError::BadRequest {
                 code: "parent_not_found",
             },
@@ -393,7 +402,6 @@ impl ChatEndpoints {
     fn parse_project_filter(raw: Option<&str>) -> Result<ProjectFilter, ApiError> {
         match raw {
             None | Some("") => Ok(ProjectFilter::Any),
-            Some("unassigned") => Ok(ProjectFilter::Unassigned),
             Some(id) => id
                 .parse()
                 .map(|id| ProjectFilter::Only(ProjectId(id)))

@@ -10,7 +10,6 @@ use crate::{
     TurnPorts,
 };
 
-// Harnesses never start harnesses, whatever their skill lists.
 const HARNESS_TOOLS: [&str; 5] = [
     START_HARNESS_NAME,
     HARNESS_CANCEL_TOOL.name,
@@ -60,8 +59,6 @@ impl<P: TurnPorts> HarnessToolService<P> {
         Self { model, tools }
     }
 
-    // Runs between the transactions that load the run and record the call: the model is
-    // an external system, so no transaction stays open while it answers.
     pub async fn complete(&self, completion: HarnessCompletion) -> Result<String, LanguageModelError> {
         let mut prompt = Vec::new();
         if let Some(system) = completion.system {

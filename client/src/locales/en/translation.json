@@ -3825,5 +3825,15 @@
   "com_ui_harness_undo_file": "Undo, delete the file",
   "com_ui_harness_file_gone": "The file is no longer in the project.",
   "com_ui_harness_running": "Harness running",
-  "com_ui_harness_waiting_for_you": "Waiting for you"
+  "com_ui_harness_waiting_for_you": "Waiting for you",
+  "com_ui_chat_outside_projects_read_only": "This chat is from before chats moved into projects. You can read it, but new messages go in a project.",
+  "com_ui_project_tab_harnesses": "Harnesses",
+  "com_ui_no_harnesses": "No harnesses are installed yet.",
+  "com_ui_harness_manual": "Manual, add it to a chat",
+  "com_ui_harness_never_run": "Not run here yet",
+  "com_ui_harness_last_run": "Last run {{when}}",
+  "com_ui_harness_failed_when": "Failed {{when}}",
+  "com_ui_harness_tool_web_search": "Web search",
+  "com_ui_harness_tool_code": "Code",
+  "com_ui_harness_tool_subagents": "Subagents"
 }

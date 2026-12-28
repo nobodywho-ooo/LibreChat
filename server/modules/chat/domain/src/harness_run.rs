@@ -23,7 +23,6 @@ pub enum HarnessMessageKind {
     Cancelled,
 }
 
-// One entry of a run's thread in its conversation, produced by each change of the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessMessage {
     pub kind: HarnessMessageKind,

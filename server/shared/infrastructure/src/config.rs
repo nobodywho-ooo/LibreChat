@@ -111,7 +111,6 @@ impl SandboxConfig {
         }))
     }
 
-    // Containers mount the harness skills from the host; the engine needs an absolute path.
     fn locate_skills_host_dir() -> Result<Option<PathBuf>, ConfigError> {
         let Some(dir) = Config::read_nonempty("SANDBOX_SKILLS_HOST_DIR")
             .or_else(|| Config::read_nonempty("HARNESSES_DIR"))

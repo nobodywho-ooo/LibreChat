@@ -76,7 +76,8 @@ function UnifiedSidebar({
   const links = useUnifiedSidebarLinks();
   const pageRouteId = usePageRouteId();
   const isInsightsRoute = pageRouteId != null;
-  const panelExpanded = expanded && !isInsightsRoute;
+  // Just the rail: with chats living in projects there is no list panel to open beside it.
+  const panelExpanded = false;
 
   /** The aside's max width is a viewport percentage, so the announced range has to track
    *  the viewport rather than a render-time snapshot of it. */

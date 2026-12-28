@@ -20,7 +20,7 @@ use chat_infrastructure::{
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use shared_application::{Committed, Db};
-use shared_domain::Actor;
+use shared_domain::{Actor, ProjectId};
 use shared_infrastructure::kratos::Identity;
 use shared_infrastructure::{ApiError, Authenticator, KratosClient, WebSearchConfig};
 use tower::ServiceExt;
@@ -90,6 +90,7 @@ impl Authenticator for TestState {
 struct TestApp {
     router: Router,
     vllm: FakeVllm,
+    projects: HashMap<String, ProjectId>,
 }
 
 impl TestApp {
@@ -108,6 +109,13 @@ impl TestApp {
         )
         .await;
         let vllm = FakeVllm::start(None, REPLY).await;
+        let mut projects = HashMap::new();
+        for (token, _, actor) in &identities {
+            projects.insert(
+                token.clone(),
+                create_project_with(&db, &[(*actor, "member")]).await,
+            );
+        }
 
         let state = TestState {
             chat: Chat::new(
@@ -127,6 +135,7 @@ impl TestApp {
                 .nest("/api", ChatEndpoints::build_router())
                 .with_state(state),
             vllm,
+            projects,
         }
     }
 
@@ -157,7 +166,14 @@ impl TestApp {
         read_sse_events(stream, usize::MAX).await;
     }
 
-    async fn send(&self, method: Method, uri: &str, token: &str, body: Option<Value>) -> Response {
+    async fn send(&self, method: Method, uri: &str, token: &str, mut body: Option<Value>) -> Response {
+        if let (true, Some(Value::Object(fields))) = (uri == "/api/turns", body.as_mut())
+            && !fields.contains_key("conversationId")
+            && !fields.contains_key("projectId")
+            && let Some(project) = self.projects.get(token)
+        {
+            fields.insert("projectId".into(), json!(project.to_string()));
+        }
         let request = Request::builder()
             .method(method)
             .uri(uri)
@@ -586,7 +602,7 @@ async fn an_unknown_tool_is_rejected(pool: sqlx::PgPool) {
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn a_conversation_is_moved_into_a_project_and_out_again(pool: sqlx::PgPool) {
+async fn a_conversation_moves_between_projects_but_never_out_of_them(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let project = create_project_with(&db, &[(alice, "admin")]).await;
@@ -607,14 +623,16 @@ async fn a_conversation_is_moved_into_a_project_and_out_again(pool: sqlx::PgPool
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(moved["conversation"]["conversationId"], id.as_str());
-    assert_eq!(moved["previousProjectId"], Value::Null);
+    assert_eq!(moved["previousProjectId"], app.projects["alice"].to_string());
     assert_eq!(moved["projectId"], project.0.to_string());
 
-    let (_, out) = app
+    let out = app
         .call(Method::PUT, &uri, "alice", Some(json!({ "projectId": null })))
         .await;
-    assert_eq!(out["previousProjectId"], project.0.to_string());
-    assert_eq!(out["projectId"], Value::Null);
+    assert_eq!(
+        out,
+        (StatusCode::BAD_REQUEST, json!({ "code": "project_required" }))
+    );
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -628,7 +646,7 @@ async fn a_chat_started_in_a_project_is_listed_under_it(pool: sqlx::PgPool) {
     assert_eq!(status, StatusCode::CREATED);
     let id = started["conversationId"].as_str().unwrap().to_owned();
     app.wait_for_reply(&id).await;
-    let (_, outside) = app
+    let (_, elsewhere) = app
         .call(
             Method::POST,
             "/api/turns",
@@ -636,7 +654,15 @@ async fn a_chat_started_in_a_project_is_listed_under_it(pool: sqlx::PgPool) {
             Some(json!({ "messageId": Uuid::now_v7(), "text": "Elsewhere" })),
         )
         .await;
-    app.wait_for_reply(outside["conversationId"].as_str().unwrap())
+    app.wait_for_reply(elsewhere["conversationId"].as_str().unwrap())
+        .await;
+    let outside = app
+        .call(
+            Method::POST,
+            "/api/turns",
+            "alice",
+            Some(json!({ "messageId": Uuid::now_v7(), "text": "Nowhere", "projectId": null, "conversationId": null })),
+        )
         .await;
 
     let listed = |query: String| {
@@ -657,8 +683,8 @@ async fn a_chat_started_in_a_project_is_listed_under_it(pool: sqlx::PgPool) {
     let in_project = (json!(id), json!(project.0.to_string()));
     assert_eq!(listed(format!("?projectId={}", project.0)).await, [in_project]);
     assert_eq!(
-        listed("?projectId=unassigned".to_owned()).await,
-        [(outside["conversationId"].clone(), Value::Null)]
+        outside,
+        (StatusCode::BAD_REQUEST, json!({ "code": "project_required" }))
     );
     assert_eq!(listed(String::new()).await.len(), 2);
     assert_eq!(
@@ -748,6 +774,9 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
     let events = tokio::spawn(read_sse_events(events, 1));
     let shown = app.call(Method::GET, &list, "alice", None).await;
     let unseen = app.call(Method::GET, &list, "bob", None).await;
+    let harnesses = format!("/api/projects/{project}/harnesses");
+    let offered = app.call(Method::GET, &harnesses, "alice", None).await;
+    let offered_to_stranger = app.call(Method::GET, &harnesses, "bob", None).await;
     let answered_by_stranger = app
         .call(Method::POST, &answer, "bob", Some(json!({ "text": "Hi" })))
         .await;
@@ -781,6 +810,11 @@ async fn participants_follow_answer_and_stop_a_harness_run_and_strangers_see_not
     assert!(listed["startedBy"].is_string());
     assert!(listed["startedAt"].is_string());
     assert_eq!(unseen, (StatusCode::NOT_FOUND, json!({ "code": "not_found" })));
+    assert_eq!(offered, (StatusCode::OK, json!({ "harnesses": [] })));
+    assert_eq!(
+        offered_to_stranger,
+        (StatusCode::NOT_FOUND, json!({ "code": "not_found" }))
+    );
     assert_eq!(
         answered_by_stranger,
         (StatusCode::NOT_FOUND, json!({ "code": "not_found" }))

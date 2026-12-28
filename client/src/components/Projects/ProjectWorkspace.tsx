@@ -2,6 +2,8 @@ import { Button, Spinner } from '@librechat/client';
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { TChatProject } from 'librechat-data-provider';
 import PageBarContent from '~/components/PageBar/PageBarContent';
+import { useProjectHarnesses } from './useProjectHarnesses';
+import ProjectHarnessesTab from './ProjectHarnessesTab';
 import ProjectSettingsTab from './ProjectSettingsTab';
 import { useProjectQuery } from '~/data-provider';
 import ProjectFilesTab from './ProjectFilesTab';
@@ -9,7 +11,7 @@ import ProjectChatsTab from './ProjectChatsTab';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-type ProjectTab = 'chats' | 'files' | 'settings';
+type ProjectTab = 'chats' | 'files' | 'harnesses' | 'settings';
 
 function readProjectTab(pathname: string): ProjectTab {
   if (pathname.endsWith('/settings')) {
@@ -17,6 +19,9 @@ function readProjectTab(pathname: string): ProjectTab {
   }
   if (pathname.endsWith('/files')) {
     return 'files';
+  }
+  if (pathname.endsWith('/harnesses')) {
+    return 'harnesses';
   }
   return 'chats';
 }
@@ -52,6 +57,7 @@ function ProjectTabLink({
 function ProjectHeader({ project, tab }: { project: TChatProject; tab: ProjectTab }) {
   const localize = useLocalize();
   const base = `/projects/${encodeURIComponent(project._id)}`;
+  const { data: harnesses } = useProjectHarnesses(project._id);
 
   return (
     <header className="border-border-light bg-presentation flex shrink-0 flex-col border-b px-4 md:px-6">
@@ -74,6 +80,14 @@ function ProjectHeader({ project, tab }: { project: TChatProject; tab: ProjectTa
         </ProjectTabLink>
         <ProjectTabLink to={`${base}/files`} selected={tab === 'files'}>
           {localize('com_ui_project_tab_files')}
+        </ProjectTabLink>
+        <ProjectTabLink to={`${base}/harnesses`} selected={tab === 'harnesses'}>
+          {localize('com_ui_project_tab_harnesses')}
+          {harnesses ? (
+            <span className="text-text-secondary text-3xs font-normal tabular-nums">
+              {harnesses.length}
+            </span>
+          ) : null}
         </ProjectTabLink>
         <ProjectTabLink to={`${base}/settings`} selected={tab === 'settings'}>
           {localize('com_ui_project_tab_settings')}
@@ -127,6 +141,7 @@ export default function ProjectWorkspace() {
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {tab === 'settings' ? <ProjectSettingsTab key={project._id} project={project} /> : null}
         {tab === 'files' ? <ProjectFilesTab key={project._id} project={project} /> : null}
+        {tab === 'harnesses' ? <ProjectHarnessesTab key={project._id} project={project} /> : null}
         {tab === 'chats' ? <ProjectChatsTab key={project._id} project={project} /> : null}
       </div>
     </main>

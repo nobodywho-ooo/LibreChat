@@ -6,7 +6,9 @@ use chrono::{DateTime, Utc};
 use shared_application::{DbError, Tx};
 use shared_domain::{Actor, ProjectId, UserId};
 
-use crate::{ConversationRepository, HarnessRunRepository, HarnessRunToken, HarnessRunView};
+use crate::{
+    ConversationRepository, HarnessRunRepository, HarnessRunToken, HarnessRunView, LatestHarnessRun,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct HarnessWatchers {
@@ -80,7 +82,6 @@ impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C>
         Self { runs, conversations }
     }
 
-    // Who follows the run's conversation, to be told when the run asks, ends or is answered.
     pub async fn list_watchers(&self, tx: &mut Tx, id: HarnessRunId) -> Result<HarnessWatchers, DbError> {
         let Some(run) = self.runs.find(tx, id).await? else {
             return Ok(HarnessWatchers::default());
@@ -93,6 +94,20 @@ impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C>
             conversation: Some(run.conversation_id()),
             users,
         })
+    }
+
+    pub async fn list_latest_in_project(
+        &self,
+        tx: &mut Tx,
+        project: ProjectId,
+    ) -> Result<Option<Vec<LatestHarnessRun>>, DbError> {
+        let Some(user) = tx.actor().user_id() else {
+            return Ok(None);
+        };
+        if self.conversations.find_project_access(tx, project, user).await? == ProjectAccess::None {
+            return Ok(None);
+        }
+        Ok(Some(self.runs.list_latest_by_project(tx, project).await?))
     }
 
     pub async fn list_for_reader(
@@ -127,7 +142,6 @@ impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C>
         self.answer(tx, conversation_id, id, text).await
     }
 
-    // Whoever may post in the conversation may stop its runs, as they may start them.
     pub async fn cancel_for_participant(
         &self,
         tx: &mut Tx,
@@ -250,7 +264,6 @@ impl<R: HarnessRunRepository, C: ConversationRepository> HarnessRunService<R, C>
         Ok(run)
     }
 
-    // Runs started just now are left out: their process may not be up yet.
     pub async fn list_active(
         &self,
         tx: &mut Tx,

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilCallback, useRecoilValue } from 'recoil';
-import { useParams, useSearchParams } from 'react-router-dom';
 import { Button, Spinner, useToastContext } from '@librechat/client';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useGetModelsQuery } from 'librechat-data-provider/react-query';
 import {
   Constants,
@@ -349,6 +349,11 @@ export default function ChatRoute() {
 
   if (!isAuthenticated) {
     return null;
+  }
+
+  // Chats live in projects: a new chat outside one starts by picking a project.
+  if (conversationId === Constants.NEW_CONVO && !projectIdParam) {
+    return <Navigate to="/projects" replace={true} />;
   }
 
   // if not a conversation

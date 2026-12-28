@@ -324,7 +324,7 @@ impl ConversationRepository for PgConversationRepository {
                )
                  AND ($2::timestamptz IS NULL OR (c.last_message_at, c.id) < ($2, $3::uuid))
                  AND ($5::uuid IS NULL OR pc.project_id = $5)
-                 AND (NOT $6::boolean OR pc.project_id IS NULL)
+                 AND pc.project_id IS NOT NULL
                ORDER BY c.last_message_at DESC, c.id DESC
                LIMIT $4"#,
             viewer.0,
@@ -333,9 +333,8 @@ impl ConversationRepository for PgConversationRepository {
             i64::from(limit),
             match filter {
                 ProjectFilter::Only(project) => Some(project.0),
-                ProjectFilter::Any | ProjectFilter::Unassigned => None,
+                ProjectFilter::Any => None,
             },
-            filter == ProjectFilter::Unassigned,
         )
         .fetch_all(tx.conn())
         .await?;

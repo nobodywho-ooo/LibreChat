@@ -12,7 +12,7 @@ use shared_domain::{Actor, ConversationsOnProjectDelete, ProjectId};
 
 use common::{
     FakeModel, build_conversation_service, build_first_message, build_turn_service, create_project_with,
-    create_user, link_conversation, list_audit_events, start,
+    create_user, link_conversation, list_audit_events, start, unlink_conversation,
 };
 use serde_json::json;
 
@@ -129,6 +129,7 @@ async fn a_deleted_projects_conversations_are_deleted_or_archived_by_a_job(pool:
         .conversation_id;
     link_conversation(&db, purge, purged).await;
     link_conversation(&db, keep, kept).await;
+    unlink_conversation(&db, outside).await;
     let conversations = build_conversation_service();
 
     let mut tx = db.write(alice).await.unwrap();
@@ -172,39 +173,41 @@ async fn participants_move_a_conversation_into_projects_they_may_edit(pool: sqlx
     let gina = create_user(&db).await;
     let launch = create_project_with(&db, &[(alice, "admin"), (gina, "guest")]).await;
     let hiring = create_project_with(&db, &[(gina, "admin")]).await;
+    let home = create_project_with(&db, &[(alice, "admin")]).await;
     let turns = build_turn_service(FakeModel::replying(Vec::new()));
-    let conversation = start(&db, &turns, alice, build_first_message("hi"))
-        .await
-        .conversation_id;
+    let mut first = build_first_message("hi");
+    first.project = Some(home);
+    let conversation = start(&db, &turns, alice, first).await.conversation_id;
     let conversations = build_conversation_service();
 
     let mut tx = db.write(alice).await.unwrap();
     let moved = conversations
-        .move_to_project(&mut tx, conversation, Some(launch))
+        .move_to_project(&mut tx, conversation, launch)
         .await
         .unwrap();
     tx.commit(()).await.unwrap().into_inner();
-    assert_eq!((moved.previous_project, moved.project), (None, Some(launch)));
+    assert_eq!(
+        (moved.previous_project, moved.project),
+        (Some(home), Some(launch))
+    );
 
     let mut tx = db.write(alice).await.unwrap();
-    let not_a_member = conversations
-        .move_to_project(&mut tx, conversation, Some(hiring))
-        .await;
+    let not_a_member = conversations.move_to_project(&mut tx, conversation, hiring).await;
     assert!(matches!(not_a_member, Err(MoveConversationError::Forbidden)));
     drop(tx);
 
     let mut tx = db.write(gina).await.unwrap();
-    let not_a_participant = conversations.move_to_project(&mut tx, conversation, None).await;
+    let not_a_participant = conversations.move_to_project(&mut tx, conversation, launch).await;
     assert!(matches!(not_a_participant, Err(MoveConversationError::Forbidden)));
     drop(tx);
 
     let mut tx = db.write(alice).await.unwrap();
-    let out = conversations
-        .move_to_project(&mut tx, conversation, None)
+    let back = conversations
+        .move_to_project(&mut tx, conversation, home)
         .await
         .unwrap();
     tx.commit(()).await.unwrap().into_inner();
-    assert_eq!((out.previous_project, out.project), (Some(launch), None));
+    assert_eq!((back.previous_project, back.project), (Some(launch), Some(home)));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -275,30 +278,26 @@ async fn list_with_projects(
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn conversations_are_listed_by_project_or_without_one(pool: sqlx::PgPool) {
+async fn conversations_are_listed_by_project_and_chats_outside_projects_nowhere(pool: sqlx::PgPool) {
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let turns = build_turn_service(FakeModel::replying(Vec::new()));
-    let project = ProjectId::new();
-    let inside = start(&db, &turns, alice, build_first_message("inside"))
-        .await
-        .conversation_id;
+    let project = create_project_with(&db, &[(alice, "member")]).await;
+    let mut first = build_first_message("inside");
+    first.project = Some(project);
+    let inside = start(&db, &turns, alice, first).await.conversation_id;
     let outside = start(&db, &turns, alice, build_first_message("outside"))
         .await
         .conversation_id;
-    link_conversation(&db, project, inside).await;
+    unlink_conversation(&db, outside).await;
 
     assert_eq!(
         list_with_projects(&db, alice, ProjectFilter::Only(project)).await,
         [(inside, Some(project))]
     );
     assert_eq!(
-        list_with_projects(&db, alice, ProjectFilter::Unassigned).await,
-        [(outside, None)]
-    );
-    assert_eq!(
         list_with_projects(&db, alice, ProjectFilter::Any).await,
-        [(outside, None), (inside, Some(project))]
+        [(inside, Some(project))]
     );
 }
 
@@ -307,6 +306,7 @@ async fn conversation_changes_are_published_to_the_audit_log(pool: sqlx::PgPool)
     let db = Db::from_pool(pool);
     let alice = create_user(&db).await;
     let launch = create_project_with(&db, &[(alice, "admin")]).await;
+    let hiring = create_project_with(&db, &[(alice, "admin")]).await;
     let turns = build_turn_service(FakeModel::replying(Vec::new()));
     let mut first = build_first_message("hi");
     first.project = Some(launch);
@@ -320,8 +320,8 @@ async fn conversation_changes_are_published_to_the_audit_log(pool: sqlx::PgPool)
             .await
             .unwrap();
     }
-    conversations.move_to_project(&mut tx, id, None).await.unwrap();
-    conversations.move_to_project(&mut tx, id, None).await.unwrap();
+    conversations.move_to_project(&mut tx, id, hiring).await.unwrap();
+    conversations.move_to_project(&mut tx, id, hiring).await.unwrap();
     conversations.delete(&mut tx, id).await.unwrap();
     tx.commit(()).await.unwrap().into_inner();
 
@@ -340,12 +340,12 @@ async fn conversation_changes_are_published_to_the_audit_log(pool: sqlx::PgPool)
                 "action": "conversation_moved",
                 "conversation_id": id.0,
                 "from_project_id": launch.0,
-                "to_project_id": null,
+                "to_project_id": hiring.0,
             }),
             json!({
                 "action": "conversation_deleted",
                 "conversation_id": id.0,
-                "project_id": null,
+                "project_id": hiring.0,
                 "title": "Plans",
             }),
         ]

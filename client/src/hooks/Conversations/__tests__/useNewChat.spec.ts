@@ -6,6 +6,9 @@ import type { ExtendedFile } from '~/common';
 import type { FilesDraft } from '~/utils';
 
 const mockNewConversation = jest.fn();
+const mockNavigate = jest.fn();
+/** Chats live in projects: the open chat's project is where a new chat starts. */
+const mockProject: { id: string | null } = { id: 'project-1' };
 const mockClearMessagesCache = jest.fn();
 const mockInvalidateQueries = jest.fn();
 const mockClearAllDrafts = jest.fn();
@@ -70,11 +73,20 @@ jest.mock('recoil', () => ({
     if (typeof key === 'string' && key.startsWith('conversationIdByIndex')) {
       return 'convo-1';
     }
+    if (typeof key === 'string' && key.startsWith('conversationByIndex')) {
+      return { conversationId: 'convo-1', chatProjectId: mockProject.id };
+    }
     if (typeof key === 'string' && key.startsWith('isSubmitting')) {
       return mockState.isSubmitting;
     }
     return undefined;
   },
+}));
+
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useLocation: () => ({ pathname: '/c/convo-1' }),
+  useNavigate: () => mockNavigate,
 }));
 
 jest.mock('~/Providers/ChatSettingsContext', () => ({
@@ -231,6 +243,7 @@ jest.mock('~/store', () => ({
   __esModule: true,
   default: {
     conversationIdByIndex: (index: number) => `conversationIdByIndex-${index}`,
+    conversationByIndex: (index: number) => `conversationByIndex-${index}`,
   },
 }));
 
@@ -273,6 +286,26 @@ describe('useNewChat', () => {
     mockState.retainedPassInFlight = false;
     mockState.fileConfig = { deletionRetryLimit: 5 };
     mockScheduleRetainedRetry.mockClear();
+    mockProject.id = 'project-1';
+  });
+
+  it("starts the new chat in the open chat's project", () => {
+    const { result } = renderHook(() => useNewChat());
+
+    act(() => result.current.startNewChat());
+
+    expect(mockNewConversation).toHaveBeenCalledWith({ template: { chatProjectId: 'project-1' } });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('sends the user to pick a project when no project is open', () => {
+    mockProject.id = null;
+    const { result } = renderHook(() => useNewChat());
+
+    act(() => result.current.startNewChat());
+
+    expect(mockNewConversation).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
   });
 
   it('clears the outgoing conversation before resetting', () => {

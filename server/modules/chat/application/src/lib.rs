@@ -15,5 +15,6 @@ pub use ports::{
 };
 pub use services::*;
 pub use views::{
-    ConversationView, HarnessMessageView, HarnessRunView, MessageView, ProjectBrief, ProjectFilter,
+    ConversationView, HarnessMessageView, HarnessRunView, LatestHarnessRun, MessageView, ProjectBrief,
+    ProjectFilter,
 };
